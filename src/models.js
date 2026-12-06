@@ -9,7 +9,8 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 const BASE = 'assets/models/';
 const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
 const cache = {}; let glbOk = true;
-export const CORE = ['anim_medium', 'anim_large', 'weapons', 'env', 'nature', 'mon_ghost'];
+export const CORE = ['anim_medium', 'anim_large', 'anim_ual', 'weapons', 'env', 'nature', 'mon_ghost'];
+export const UAL = new Set(['imp', 'puglin']); // Quaternius Bestiary, animated with the Universal Animation Library
 export const LARGE = new Set(['blackknight', 'frostgolem', 'monstrosity', 'skeleton_golem']);
 const parse = (name) => new Promise((res) => {
   const b64 = window.__HF_MODELS && window.__HF_MODELS[name]; if (!b64) { res(false); return; }
@@ -64,11 +65,11 @@ export function pieceParts(name) {
 }
 
 // ---------- characters ----------
-const CLIP = { idle: ['Idle_A'], idle2: ['Idle_B'], walk: ['Walking_A'], run: ['Running_A'], hit: ['Hit_A'], die: ['Death_A'], spawn: ['Spawn_Ground', 'Skeletons_Awaken_Floor'], cheer: ['Cheering', 'Idle_B'],
-  chop: ['Chopping', 'Melee_1H_Attack_Chop'], slash: ['Melee_1H_Attack_Slice_Diagonal', 'Melee_1H_Attack_Chop'], chop1: ['Melee_1H_Attack_Chop'], heavy: ['Melee_2H_Attack_Chop', 'Melee_1H_Attack_Chop'],
-  spin: ['Melee_2H_Attack_Spin', 'Melee_1H_Attack_Chop'], dual: ['Melee_Dualwield_Attack_Slice', 'Melee_1H_Attack_Chop'], punch: ['Melee_Unarmed_Attack_Punch_A', 'Melee_1H_Attack_Chop'], block: ['Melee_Block_Attack', 'Melee_1H_Attack_Chop'],
-  bow: ['Ranged_Bow_Release', 'Ranged_1H_Shoot', 'Throw'], shoot: ['Ranged_1H_Shoot', 'Throw'], shoot2: ['Ranged_2H_Shoot', 'Ranged_1H_Shoot'], cast: ['Ranged_Magic_Shoot', 'Throw'], spell: ['Ranged_Magic_Spellcasting', 'Ranged_Magic_Shoot'],
-  summon: ['Ranged_Magic_Summon', 'Ranged_Magic_Raise', 'Ranged_Magic_Shoot'], throw: ['Throw'], wave: ['Waving', 'Idle_B'], sit: ['Sit_Floor_Idle', 'Idle_A'], taunt: ['Skeletons_Taunt', 'Idle_B'] };
+const CLIP = { idle: ['Idle_A', 'Idle_Loop'], idle2: ['Idle_B'], walk: ['Walking_A', 'Walk_Loop'], run: ['Running_A', 'Jog_Fwd_Loop'], hit: ['Hit_A', 'Hit_Chest'], die: ['Death_A', 'Death01'], spawn: ['Spawn_Ground', 'Skeletons_Awaken_Floor'], cheer: ['Cheering', 'Idle_B'],
+  chop: ['Chopping', 'Melee_1H_Attack_Chop'], slash: ['Melee_1H_Attack_Slice_Diagonal', 'Melee_1H_Attack_Chop', 'Sword_Attack'], chop1: ['Melee_1H_Attack_Chop'], heavy: ['Melee_2H_Attack_Chop', 'Melee_1H_Attack_Chop', 'Sword_Attack'],
+  spin: ['Melee_2H_Attack_Spin', 'Melee_1H_Attack_Chop'], dual: ['Melee_Dualwield_Attack_Slice', 'Melee_1H_Attack_Chop'], punch: ['Melee_Unarmed_Attack_Punch_A', 'Melee_1H_Attack_Chop', 'Punch_Cross'], block: ['Melee_Block_Attack', 'Melee_1H_Attack_Chop'],
+  bow: ['Ranged_Bow_Release', 'Ranged_1H_Shoot', 'Throw'], shoot: ['Ranged_1H_Shoot', 'Throw'], shoot2: ['Ranged_2H_Shoot', 'Ranged_1H_Shoot'], cast: ['Ranged_Magic_Shoot', 'Throw', 'Spell_Simple_Shoot'], spell: ['Ranged_Magic_Spellcasting', 'Ranged_Magic_Shoot'],
+  summon: ['Ranged_Magic_Summon', 'Ranged_Magic_Raise', 'Ranged_Magic_Shoot'], throw: ['Throw', 'Spell_Simple_Shoot'], wave: ['Waving', 'Idle_B'], sit: ['Sit_Floor_Idle', 'Idle_A'], taunt: ['Skeletons_Taunt', 'Idle_B'] };
 const ONCE = new Set(['hit', 'die', 'spawn', 'cheer', 'slash', 'chop1', 'heavy', 'spin', 'dual', 'punch', 'block', 'bow', 'shoot', 'shoot2', 'cast', 'spell', 'summon', 'throw', 'taunt', 'wave']);
 const glow = (c, op = 1) => new THREE.MeshBasicMaterial({ color: c, transparent: op < 1, opacity: op, toneMapped: false, depthWrite: op >= 1 });
 function weapon(name, tint) {
@@ -77,9 +78,13 @@ function weapon(name, tint) {
   o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); if (tint) m.material.color.multiply(new THREE.Color(tint)); fixMat(m.material); m.castShadow = true; } });
   return o;
 }
+// alternative colour textures (assets/ui/tx_<name>.webp), sharing the original texture's settings
+const skins = {}, texLoader = new THREE.TextureLoader();
+export function loadSkin(n) { if (skins[n]) return skins[n].p; const e = skins[n] = { t: null }; e.p = new Promise(res => texLoader.load(`assets/ui/tx_${n}.webp`, (t) => { e.t = t; res(true); }, undefined, () => res(false))); return e.p; }
+function skinTex(n, like) { const e = skins[n]; if (!e || !e.t) return null; if (!e.ready) { const t = e.t; t.colorSpace = like.colorSpace; t.flipY = like.flipY; t.wrapS = like.wrapS; t.wrapT = like.wrapT; t.anisotropy = 4; t.needsUpdate = true; e.ready = true; } return e.t; }
 // name: character file (lower case); o: { height, tint, right, left, rightTint, eyes, orb, emissive, hide, carry, shadows }
 export function makeChar(name, o = {}) {
-  const g = cache['c_' + name], lib = cache[LARGE.has(name) ? 'anim_large' : 'anim_medium']; if (!g || !lib) return null;
+  const g = cache['c_' + name], lib = cache[UAL.has(name) ? 'anim_ual' : LARGE.has(name) ? 'anim_large' : 'anim_medium']; if (!g || !lib) return null;
   const rig = SkeletonUtils.clone(g.scene);
   const root = new THREE.Group(), inner = new THREE.Group(); root.add(inner); inner.add(rig);
   const box = new THREE.Box3().setFromObject(rig); const h = box.max.y - box.min.y || 1;
@@ -90,6 +95,8 @@ export function makeChar(name, o = {}) {
     if (o.hide && o.hide.test(m.name)) m.visible = false;
     if (/Eyes/i.test(m.name) && o.eyes) { m.material = glow(o.eyes); return; }
     if (o.tint) m.material.color.multiply(new THREE.Color(o.tint));
+    if (o.skin && m.material.map) { const t = skinTex(o.skin, m.material.map); if (t) m.material.map = t; }
+    if (UAL.has(name) && m.material.emissiveMap) { m.material.userData.hfGlow = true; m.material.emissive = new THREE.Color(1.6, 1.3, 1.0); m.material.emissiveIntensity = 1; }
     if (o.emissive) { m.material.emissive = new THREE.Color(o.emissive); m.material.emissiveIntensity = o.emissiveI || 0.4; }
     fixMat(m.material); mats.push(m.material);
   } });
@@ -103,7 +110,7 @@ export function makeChar(name, o = {}) {
   for (const [k, list] of Object.entries(CLIP)) { const c = list.map(n => clips.find(x => x.name === n)).find(Boolean); if (c) { const a = mixer.clipAction(c); if (ONCE.has(k)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = k === 'die'; } actions[k] = a; } }
   let cur = null, lock = 0, flashT = -1;
   const play = (k, fade = 0.18) => { const a = actions[k]; if (!a || cur === a) return; a.reset().play(); if (cur) cur.crossFadeTo(a, fade, false); cur = a; };
-  const e0 = mats.map(m => ({ c: m.emissive ? m.emissive.clone() : new THREE.Color(0), i: m.emissiveIntensity || 0 }));
+  const e0 = mats.map(m => ({ c: m.emissive ? m.emissive.clone() : new THREE.Color(0), i: m.emissiveIntensity || 0, col: m.color ? m.color.clone() : null }));
   const api = {
     root, rig, mixer, name,
     state(k) { if (lock > 0 && k !== 'die') return; play(k); },
@@ -112,7 +119,9 @@ export function makeChar(name, o = {}) {
     reset() { lock = 0; cur = null; mixer.stopAllAction(); play('idle', 0); api.flash(0); root.visible = true; },
     speed(k, v) { if (actions[k]) actions[k].timeScale = v; },
     carry(v) { if (carry) carry.visible = v; },
-    flash(t) { if (t === flashT) return; flashT = t; mats.forEach((m, i) => { if (!m.emissive) return; if (t === 1) { m.emissive.set('#ffffff'); m.emissiveIntensity = 0.8; } else if (t === 2) { m.emissive.set('#5ab8ff'); m.emissiveIntensity = 0.5; } else { m.emissive.copy(e0[i].c); m.emissiveIntensity = e0[i].i; } }); },
+    flash(t) { if (t === flashT) return; flashT = t; mats.forEach((m, i) => { if (!m.emissive) return;
+      if (m.emissiveMap) { if (t === 1) m.color.setRGB(2.6, 2.4, 2.3); else if (t === 2) m.color.setRGB(0.8, 1.3, 2.2); else m.color.copy(e0[i].col); return; }
+      if (t === 1) { m.emissive.set('#ffffff'); m.emissiveIntensity = 0.8; } else if (t === 2) { m.emissive.set('#5ab8ff'); m.emissiveIntensity = 0.5; } else { m.emissive.copy(e0[i].c); m.emissiveIntensity = e0[i].i; } }); },
     has: (k) => !!actions[k],
   };
   play('idle', 0); mixer.update(Math.random() * 1.5);

@@ -1,5 +1,5 @@
 // Hollowfire — all game data (pure, shared by the game and the balance sim).
-export const VERSION = '0.2.0';
+export const VERSION = '0.2.1';
 
 export const MAP_R = 21;            // forest edge where monsters appear
 export const FIRE_R0 = 4.2;         // light radius with an empty fire
@@ -47,7 +47,7 @@ export const TREE_WOOD = 20, TREE_REGROW = 70;
 // hp, speed, dmg (per hit), rate (hits/s), drain (fuel/s at the fire), souls, r (radius); flags: fly, wreck (prefers buildings), ranged, boss, slam, spawn, raise
 export const ENEMIES = {
   spider:  { name: 'Gloom Spider', hp: 34, speed: 3.0, dmg: 5, rate: 1.2, drain: 0.7, souls: 1, r: 0.35, burn: 1 },
-  husk:    { name: 'Husk', hp: 110, speed: 1.6, dmg: 12, rate: 0.9, drain: 1.4, souls: 2, r: 0.45, burn: 1 },
+  husk:    { name: 'Ghoul', hp: 110, speed: 1.6, dmg: 12, rate: 0.9, drain: 1.4, souls: 2, r: 0.45, burn: 1 },
   rogue:   { name: 'Bone Stalker', hp: 75, speed: 3.2, dmg: 9, rate: 1.4, drain: 1.2, souls: 2, r: 0.4, burn: 1 },
   caster:  { name: 'Grave Caster', hp: 95, speed: 1.7, dmg: 13, rate: 0.6, drain: 1.5, souls: 3, r: 0.45, burn: 1, ranged: 5 },
   shade:   { name: 'Shade', hp: 62, speed: 2.5, dmg: 0, rate: 0, drain: 2.6, souls: 3, r: 0.45, burn: 2, fly: true },

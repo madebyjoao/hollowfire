@@ -10,10 +10,12 @@ Dark-forest survival + camp building + hero collection, stylised 3D in Three.js,
 ## Assets (all CC0) — `node tools/build_assets.mjs`
 Kits cloned to `/home/claude/kits`: GeorgeQLe/assets-kaykit-3d-characters and -props (KayKit Adventurers, Skeletons, extra characters, weapons), KayKit-Game-Assets/KayKit-Medieval-Hexagon-Pack-1.0 (buildings: tent, homes, lantern posts, towers, shrine, church, lumbermill, well), trebeljahr/quaternius-showcase (spider, bonfire), tilakverse-assets Quaternius Stylized Nature MegaKit (trees, bushes, grass, rocks, flowers). Pipeline: gltf-transform merge, dedup, prune, webp 512 textures, meshopt; animation clips shared in `anim_medium.glb` / `anim_large.glb` (rotations + hips translation only). UI portraits/icons are rendered from the models: `tools/make_ui.mjs` (serve a copy in /home/claude/uigen on :8126). Model gallery: `tools/gallery`.
 
-## Game (v0.2.0)
+**User-supplied packs (v0.2.1)** — zips uploaded by the user, extracted to `/home/claude/packs` (re-upload if assets must be rebuilt; not in git): Quaternius *Bestiary - Dungeon Monsters Kit* (Imp, Puglin; Quaternius Asset License: fine in the game, never redistribute the raw assets), animated with the CC0 *Universal Animation Library* standard (`UAL1_Standard.glb`, UE-style bone names, from the public DyingStar-game/DyingStar repo) → `c_imp`, `c_puglin`, `anim_ual.glb`, colour variants `assets/ui/tx_<name>_<2|3>.webp` (marsh / frost). *Super Pixel Effects Gigapack (Free)* by Will Tice / unTied Games (credit required, shown in Settings) → `python3 -I tools/make_fx.py <pack>/PNG` writes `assets/ui/fx.png` + `src/fxdata.js`; render.js `fx(key, x, y, z, size)` draws camera-facing flipbooks (hits, skull smoke deaths, explosions, lightning, heals, raise, dust). The user's Stylized Nature MegaKit zip is the free subset of what is already used.
+
+## Game (v0.2.1)
 - **Campaign**: 3 chapters x 10 stages — Hollow Wood, Bone Marsh, Frostfang (own tree sets / tint). Nights per stage 3-7 (`NIGHTS_BY_K`). Bosses on stage 5 and 10 of each chapter (Colossus, Brood Mother, Necromancer, Frost Golem; 10s pair two). Waves are a threat budget (`wavePlan`). Stars: 1 clear + fire never under 40% + no buildings lost. Easy / Normal / Hard (Hard unlocks after Normal clear).
 - **Run** (unchanged core): keep the Hollowfire's fuel above 0; light burns and slows monsters; villagers chop lit trees; build on 16 plots (Hut, Lantern, Watchtower, Spirit Shrine, Lumber Mill, Ember Well); shaman joystick + Spirit Ring; Feed = wood to fuel.
-- **Monsters**: Gloom Spider, Husk, Bone Stalker, Grave Caster (ranged), Shade, Dire Wolf, Bone Brute, Hollow Fiend (ranged) + 4 bosses.
+- **Monsters**: Gloom Spider, Ghoul (Puglin model), Bone Stalker, Grave Caster (ranged), Shade, Dire Wolf, Bone Brute, Hollow Fiend (ranged, Imp model) + 4 bosses.
 - **Heroes (15)**: R Bran, Wren, Sly, Garrick · SR Mira, Sable, Corvin, Thorne, Elder · SSR Kael, Ember, Seraph, Fenrir, Mordra, Vex. Level 1-60 (gold), stars 1-6 (shards), 4 gear slots (weapon, armor, shield, charm; rarities C/R/E/L/M, merge 3 to upgrade, level with stones). Power rating per hero and team; stages show recommended power.
 - **Currencies**: gold, gems, summon scrolls, forge stones, hero shards.
 - **Loops**: chests (wood free every 4h / silver / gold), summon altar (300 gems or scroll; x10 2700; R 62 / SR 31 / SSR 7%, SSR pity 30), shop (daily deals, limited offers, gold packs), camp AFK income (12h cap), 7-day login calendar, 5 daily quests + bonus chest, 30-tier Spirit Pass (premium track 1200 gems), Tribe upgrades in gold (Third Hero slot 6000).
@@ -38,6 +40,8 @@ Hard is meant to need power well above recommended. Chapter 3 expects the third 
 ## Gotchas
 - GLSL: never `smoothstep(a, b, x)` with a > b; use `1.0 - smoothstep(b, a, x)`.
 - Merged glTF node names get `_N` suffixes: strip them from animation track names.
+- gltf-transform keeps samplers of disposed animations/channels and their accessors: `finish()` drops them (anim_medium went 1.37 MB → 0.43 MB).
+- Emissive maps are darkened by the darkness shader unless the material has `userData.hfGlow`; hit flash on materials with an emissive map uses colour, not emissive.
 - Meshopt-quantized int16 positions must be dequantized before baking transforms into instanced geometry.
 - Keep DOM ids unique (page containers end in `v`: `hf-mapv`, `hf-shopv`…; HUD heroes `hf-hudh`).
 - iOS drops clicks during multi-touch: in-run buttons fire on pointerdown; reset stale touches.

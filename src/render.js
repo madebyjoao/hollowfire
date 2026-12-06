@@ -9,7 +9,8 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { PLOTS, ENEMIES, MAP_R } from './data.js';
 import { lights, fireR } from './sim.js';
-import { loadCore, loadChar, charReady, makeChar, makeQuat, piece, pieceParts, setPatch } from './models.js';
+import { FX, FX_W, FX_H } from './fxdata.js';
+import { loadCore, loadChar, charReady, makeChar, makeQuat, piece, pieceParts, setPatch, loadSkin } from './models.js';
 
 const TAU = Math.PI * 2;
 let renderer, scene, camera, composer, bloom, W = 1, H = 1, quality = 'high', moon, fireLight, torchLights = [];
@@ -38,10 +39,11 @@ function patch(m, ground) {
       vec3 hfLit = gl_FragColor.rgb * mix(vec3(1.0), hfTint, 1.0 - hfDay);
       vec3 hfDark = gl_FragColor.rgb * vec3(0.07,0.085,0.16) + vec3(0.003,0.005,0.014);
       gl_FragColor.rgb = mix(hfDark, hfLit, hfL0);
+      ${m.userData.hfGlow ? 'gl_FragColor.rgb += totalEmissiveRadiance * (1.0 - hfL0) * 0.85;' : ''}
       ${ground ? `float hfD = length(hfW.xz - hfL[0].xy); float hfR = hfL[0].z;
       gl_FragColor.rgb += vec3(0.10,0.42,1.0) * ((1.0-smoothstep(0.0, 1.2, abs(hfD - hfR))) * 0.32 + (1.0-smoothstep(0.0, hfR, hfD)) * 0.05) * (1.0 - hfDay*0.7);` : ''}`);
   };
-  m.customProgramCacheKey = () => (ground ? 'hfg' : 'hf') + (fade ? 'f' : '') + (m.alphaTest > 0 ? 'a' : '');
+  m.customProgramCacheKey = () => (ground ? 'hfg' : 'hf') + (fade ? 'f' : '') + (m.alphaTest > 0 ? 'a' : '') + (m.userData.hfGlow ? 'e' : '');
   return m;
 }
 setPatch((m) => patch(m));
@@ -324,12 +326,12 @@ export const HERO_LOOK = {
   vex:     { c: 'tiefling', right: 'wand', atk: 'cast', skill: 'spell', orb: '#ff4a3a' },
 };
 const ENEMY_LOOK = {
-  husk:     { c: 'skeleton_minion', h: 1.3, eyes: '#ff4a2a' },
+  husk:     { c: 'puglin', h: 1.3, skins: { marsh: 'puglin_2', frost: 'puglin_3' } },
   rogue:    { c: 'skeleton_rogue', h: 1.45, eyes: '#ff4a2a', right: 'skblade' },
   caster:   { c: 'skeleton_mage', h: 1.5, eyes: '#7dff9a', right: 'skstaff', atk: 'cast' },
   wolf:     { c: 'werewolf_wolf', h: 1.4, tint: '#7a7488', eyes: '#ff3a2a', atk: 'punch' },
   brute:    { c: 'skeleton_warrior', h: 1.95, eyes: '#ff3a2a', right: 'skaxe', left: 'skshield', atk: 'heavy' },
-  fiend:    { c: 'monstrosity', h: 2.3, tint: '#b08ac8', atk: 'throw' },
+  fiend:    { c: 'imp', h: 2.05, atk: 'throw', skins: { marsh: 'imp_2', frost: 'imp_3' } },
   colossus: { c: 'skeleton_golem', h: 3.4, eyes: '#ff3a1a', right: 'golemaxe', atk: 'heavy' },
   necro:    { c: 'necromancer', h: 2.3, tint: '#d8c8ff', eyes: '#7dff9a', right: 'skstaff', orb: '#7dff9a', atk: 'cast' },
   frost:    { c: 'frostgolem', h: 3.5, atk: 'heavy' },
@@ -341,14 +343,15 @@ export function charsFor(S) {
   for (const t of Object.keys(ENEMY_LOOK)) set.add(ENEMY_LOOK[t].c);
   return [...set];
 }
-export function prepare(S) { return loadCore().then(() => Promise.all(charsFor(S).map(loadChar))); }
+const skinsFor = (S) => Object.values(ENEMY_LOOK).map(L => L.skins && L.skins[S.theme]).filter(Boolean);
+export function prepare(S) { return loadCore().then(() => Promise.all([...charsFor(S).map(loadChar), ...skinsFor(S).map(loadSkin)])); }
 export const heroChar = (id) => HERO_LOOK[id].c;
 export function heroRig(id, h) { const L = HERO_LOOK[id]; return makeChar(L.c, { height: h || L.h || 1.6, right: L.right, left: L.left, orb: L.orb }); }
 export function shamanRig(h = 1.75) { return makeChar('druid', { height: h, right: 'druidstaff', orb: '#7fe3ff', orbY: 1.15 }); }
 function enemyRig(type) {
   if (type === 'spider' || type === 'brood') return makeQuat('spider', { size: type === 'brood' ? 4.2 : 1.15, byWidth: true, mul: type === 'brood' ? '#5a3048' : '#4a4058', glow: type === 'brood' ? '#3a0010' : null, map: { idle: 'Spider_Idle', walk: 'Spider_Walk', attack: 'Spider_Attack', die: 'Spider_Death' } });
   if (type === 'shade') return makeQuat('mon_ghost', { size: 1.2, color: '#3a3f6a', glow: '#2a3a8a', glowI: 0.7, opacity: 0.85, map: { idle: 'Flying_Idle', walk: 'Fast_Flying', run: 'Fast_Flying', attack: 'Headbutt', die: 'Death' } });
-  const L = ENEMY_LOOK[type]; return L ? makeChar(L.c, { height: L.h, tint: L.tint, eyes: L.eyes, right: L.right, left: L.left, orb: L.orb }) : null;
+  const L = ENEMY_LOOK[type]; return L ? makeChar(L.c, { height: L.h, tint: L.tint, eyes: L.eyes, right: L.right, left: L.left, orb: L.orb, skin: L.skins && R.S && L.skins[R.S.theme] }) : null;
 }
 function fallback(col, h = 1) { const g = new THREE.Group(); const b = new THREE.Mesh(G.cyl, lam(col)); b.scale.set(0.5 * h, 0.8 * h, 0.5 * h); b.position.y = 0.4 * h; g.add(b); return { root: g, state() {}, once() {}, update() {}, flash() {}, reset() {}, carry() {}, has: () => false }; }
 function rebuildActors() {
@@ -393,7 +396,34 @@ function buildEffects() {
   arrowInst = new THREE.InstancedMesh(G.box, basic('#fff2c8'), 140); arrowInst.frustumCulled = false; arrowInst.count = 0; arrowInst.setColorAt(0, _c.set('#fff')); world.add(arrowInst);
   particles = new THREE.InstancedMesh(G.sph, basic('#ffffff', 1, true), P.max); particles.frustumCulled = false; particles.count = 0; particles.setColorAt(0, _c.set('#fff')); world.add(particles);
   for (let i = 0; i < P.max; i++) P.col.push(new THREE.Color());
-  buildBars();
+  buildBars(); buildFx();
+}
+// pixel flipbooks (Super Pixel Effects Gigapack - Will Tice / unTied Games), camera-facing, one instanced mesh
+const FXN = 120; let fxMesh = null; const fxL = [];
+function buildFx() {
+  const tex = new THREE.TextureLoader().load('assets/ui/fx.png'); tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = THREE.NearestFilter; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
+  const g = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1, 1)); g.instanceCount = 0;
+  g.setAttribute('aRect', new THREE.InstancedBufferAttribute(new Float32Array(FXN * 4), 4)); g.setAttribute('aA', new THREE.InstancedBufferAttribute(new Float32Array(FXN * 4), 4));
+  const m = new THREE.ShaderMaterial({ uniforms: { map: { value: tex }, uAt: { value: new THREE.Vector2(FX_W, FX_H) } }, transparent: true, depthWrite: false,
+    vertexShader: `attribute vec4 aRect; attribute vec4 aA; uniform vec2 uAt; varying vec2 vUv;
+      void main() { vec4 c = modelViewMatrix * vec4(aA.xyz, 1.0); float asp = abs(aRect.z) * uAt.x / (aRect.w * uAt.y);
+        c.xy += position.xy * vec2(asp, 1.0) * aA.w; c.z += 0.45 * aA.w; gl_Position = projectionMatrix * c;
+        vUv = vec2(aRect.x + uv.x * aRect.z, aRect.y + uv.y * aRect.w); }`,
+    fragmentShader: `uniform sampler2D map; varying vec2 vUv; void main() { vec4 t = texture2D(map, vUv); if (t.a < 0.05) discard; gl_FragColor = vec4(t.rgb * 1.15, t.a); }` });
+  fxMesh = new THREE.Mesh(g, m); fxMesh.frustumCulled = false; fxMesh.renderOrder = 25; world.add(fxMesh);
+}
+function fx(key, x, y, z, size = 1, o = {}) {
+  const F = FX[key]; if (!F || !fxMesh) return; if (fxL.length >= FXN) fxL.shift();
+  fxL.push({ F, x, y, z, s: size, t: -(o.delay || 0), flip: o.flip ?? Math.random() < 0.5, rot: o.rot || 0, speed: o.speed || 1 });
+}
+function stepFx(dt) {
+  if (!fxMesh) return; const g = fxMesh.geometry, R4 = g.attributes.aRect.array, A4 = g.attributes.aA.array; let n = 0;
+  for (let i = fxL.length - 1; i >= 0; i--) { const e = fxL[i]; e.t += dt * e.speed; const F = e.F, fr = Math.floor(e.t * F.f); if (fr >= F.n) { fxL.splice(i, 1); continue; } }
+  for (const e of fxL) { if (e.t < 0) continue; const F = e.F, fr = Math.min(F.n - 1, Math.floor(e.t * F.f)), cx = fr % F.c, cy = Math.floor(fr / F.c);
+    const u0 = (F.x + cx * F.w) / FX_W, du = F.w / FX_W, dv = F.h / FX_H, v0 = 1 - (F.y + (cy + 1) * F.h) / FX_H;
+    R4[n * 4] = e.flip ? u0 + du : u0; R4[n * 4 + 1] = v0; R4[n * 4 + 2] = e.flip ? -du : du; R4[n * 4 + 3] = dv;
+    A4[n * 4] = e.x; A4[n * 4 + 1] = e.y; A4[n * 4 + 2] = e.z; A4[n * 4 + 3] = e.s; n++; }
+  g.instanceCount = n; g.attributes.aRect.needsUpdate = true; g.attributes.aA.needsUpdate = true;
 }
 function spark(x, y, z, col, sp = 1, n = 1, grav = 0.6) {
   for (let k = 0; k < n; k++) {
@@ -436,29 +466,29 @@ const SHOT_COL = { skull: '#7fe3ff', fire: '#ff8a3a', hex: '#c08cff', holy: '#ff
 export function events(S, evs) {
   for (const e of evs) {
     switch (e.t) {
-      case 'nova': ring(e.x, e.z, e.r, '#6fd4ff', 0.55); ring(e.x, e.z, e.r * 0.7, '#bff0ff', 0.4); for (let k = 0; k < 28; k++) { const a = k / 28 * TAU; spark(e.x + Math.cos(a) * e.r * 0.8, 0.3, e.z + Math.sin(a) * e.r * 0.8, '#7fe3ff', 1.2); } R.shake = 0.25; if (shaman) shaman.once('spell', 0.6, 1.4); break;
-      case 'die': { const sp = e.boss ? 40 : e.type === 'spider' ? 5 : 9; spark(e.x, 0.5, e.z, '#9fe8ff', 1.2, sp); dying(e); if (e.boss) R.shake = 0.6; break; }
-      case 'burnup': spark(e.x, 0.5, e.z, '#ffd27a', 1.2, 6); dying(e); break;
-      case 'chain': bolt(e.pts); break;
+      case 'nova': fx('spark_b', e.x, 0.9, e.z, 2.6); ring(e.x, e.z, e.r, '#6fd4ff', 0.55); ring(e.x, e.z, e.r * 0.7, '#bff0ff', 0.4); for (let k = 0; k < 28; k++) { const a = k / 28 * TAU; spark(e.x + Math.cos(a) * e.r * 0.8, 0.3, e.z + Math.sin(a) * e.r * 0.8, '#7fe3ff', 1.2); } R.shake = 0.25; if (shaman) shaman.once('spell', 0.6, 1.4); break;
+      case 'die': { const sp = e.boss ? 40 : e.type === 'spider' ? 5 : 9; spark(e.x, 0.5, e.z, '#9fe8ff', 1.2, sp); if (e.boss) { fx('boom', e.x, 1.6, e.z, 4); fx('skull', e.x, 2, e.z, 3, { delay: 0.25 }); } else if (e.type === 'spider') fx('goo', e.x, 0.5, e.z, 1.1); else fx('skull', e.x, 0.9, e.z, e.type === 'brute' || e.type === 'fiend' ? 1.7 : 1.15); dying(e); if (e.boss) R.shake = 0.6; break; }
+      case 'burnup': spark(e.x, 0.5, e.z, '#ffd27a', 1.2, 6); fx('skull', e.x, 0.9, e.z, 1.1); dying(e); break;
+      case 'chain': bolt(e.pts); e.pts.forEach((p, k) => k > 0 && fx('zap', p[0] ?? p.x, 0.9, p[1] ?? p.z, 1.3, { delay: k * 0.03 })); break;
       case 'whirl': ring(e.x, e.z, e.r, '#ffd27a', 0.4); skillAnim(S, e.i); break;
-      case 'grove': ring(e.x, e.z, e.r, '#fff2a8', 0.6); spark(e.x, 0.3, e.z, '#fff2a8', 1, 16); skillAnim(S, e.i); break;
+      case 'grove': fx('heal', e.x, 1, e.z, 3); ring(e.x, e.z, e.r, '#fff2a8', 0.6); spark(e.x, 0.3, e.z, '#fff2a8', 1, 16); skillAnim(S, e.i); break;
       case 'oath': ring(e.x, e.z, e.r, '#5ad8ff', 0.6); ring(e.x, e.z, 1.2, '#ffffff', 0.4); skillAnim(S, e.i); break;
       case 'hexzone': zoneDisc(e.x, e.z, e.r, '#9a5aff', e.dur); skillAnim(S, e.i); break;
       case 'bramble': zoneDisc(e.x, e.z, e.r, '#5ad04a', e.dur); skillAnim(S, e.i); break;
       case 'lore': ring(e.x, e.z, 6, '#9ad8ff', 0.8); skillAnim(S, e.i); break;
-      case 'holy': ring(e.x, e.z, e.r, '#fff2a8', 0.6); beam(e.x, e.z, '#fff2a8', 0, 7, 1.2); skillAnim(S, e.i); break;
-      case 'leap': ring(e.x, e.z, e.r, '#c8d4ff', 0.45); spark(e.x, 0.3, e.z, '#c8d4ff', 1.8, 14); R.shake = 0.2; skillAnim(S, e.i); break;
+      case 'holy': fx('holy', e.x, 1.2, e.z, e.r * 1.1); ring(e.x, e.z, e.r, '#fff2a8', 0.6); beam(e.x, e.z, '#fff2a8', 0, 7, 1.2); skillAnim(S, e.i); break;
+      case 'leap': fx('dust', e.x, 0.6, e.z, e.r * 1.2); ring(e.x, e.z, e.r, '#c8d4ff', 0.45); spark(e.x, 0.3, e.z, '#c8d4ff', 1.8, 14); R.shake = 0.2; skillAnim(S, e.i); break;
       case 'blink': spark(e.x, 0.8, e.z, '#9a7aff', 1.2, 10); skillAnim(S, e.i); break;
-      case 'raise': ring(e.x, e.z, 2.2, '#7dff9a', 0.6); skillAnim(S, e.i); break;
-      case 'raiseE': ring(e.x, e.z, 2, '#7dff6a', 0.6); { const r = enemyRigs.get(e.id); if (r) r.once('summon', 0.8); } break;
+      case 'raise': fx('raise', e.x, 1.3, e.z, 2.4); ring(e.x, e.z, 2.2, '#7dff9a', 0.6); skillAnim(S, e.i); break;
+      case 'raiseE': fx('raise', e.x, 1.3, e.z, 2.4); ring(e.x, e.z, 2, '#7dff6a', 0.6); { const r = enemyRigs.get(e.id); if (r) r.once('summon', 0.8); } break;
       case 'hellfire': case 'charge': skillAnim(S, e.i); break;
       case 'meteor': R.meteors.push({ x: e.x, z: e.z, t: 0.7, r: e.r }); zoneDisc(e.x, e.z, e.r, '#ff6a2a', 0.7); skillAnim(S, e.i); break;
-      case 'boom': ring(e.x, e.z, e.r, '#ffb03a', e.small ? 0.3 : 0.5); spark(e.x, 0.4, e.z, '#ff8a3a', e.small ? 1.5 : 2.5, e.small ? 8 : 30); if (!e.small) R.shake = 0.35; if (e.small) beam(e.x, e.z, '#ff6a2a', 0, 6, 0.4); break;
-      case 'slam': ring(e.x, e.z, e.r, e.chill ? '#9fe8ff' : '#ff6a4a', 0.45); spark(e.x, 0.2, e.z, e.chill ? '#dff4ff' : '#b0a090', 1.5, 14); R.shake = 0.3; break;
-      case 'heal': spark(e.x, 0.8, e.z, '#7dff9a', 0.8, 5); break;
-      case 'hit': if (e.k !== 'tarrow' && e.k !== 'arrow') spark(e.x, 0.8, e.z, SHOT_COL[e.k] || '#ffffff', 0.8, 3); break;
-      case 'ehit': spark(e.x, 0.8, e.z, SHOT_COL[e.k] || '#ff5a2a', 1, 4); break;
-      case 'ruin': spark(PLOTS[e.i].x, 0.6, PLOTS[e.i].z, '#8a6440', 2, 26); R.shake = 0.2; break;
+      case 'boom': fx(e.small ? 'boom_s' : 'boom', e.x, e.small ? 0.8 : 1.4, e.z, e.small ? 1.5 : Math.max(2.6, e.r * 1.5)); ring(e.x, e.z, e.r, '#ffb03a', e.small ? 0.3 : 0.5); spark(e.x, 0.4, e.z, '#ff8a3a', e.small ? 1.5 : 2.5, e.small ? 8 : 30); if (!e.small) R.shake = 0.35; if (e.small) beam(e.x, e.z, '#ff6a2a', 0, 6, 0.4); break;
+      case 'slam': fx(e.chill ? 'spark_b' : 'dust', e.x, 0.7, e.z, e.r * 1.3); ring(e.x, e.z, e.r, e.chill ? '#9fe8ff' : '#ff6a4a', 0.45); spark(e.x, 0.2, e.z, e.chill ? '#dff4ff' : '#b0a090', 1.5, 14); R.shake = 0.3; break;
+      case 'heal': spark(e.x, 0.8, e.z, '#7dff9a', 0.8, 5); if (Math.random() < 0.5) fx('heal', e.x, 1, e.z, 1.2); break;
+      case 'hit': if (e.k !== 'tarrow' && e.k !== 'arrow') spark(e.x, 0.8, e.z, SHOT_COL[e.k] || '#ffffff', 0.8, 3); fx(e.k === 'skull' || e.k === 'arcane' ? 'imp_b' : 'imp_y', e.x, 0.9, e.z, e.k === 'tarrow' || e.k === 'arrow' ? 0.7 : 0.95); break;
+      case 'ehit': spark(e.x, 0.8, e.z, SHOT_COL[e.k] || '#ff5a2a', 1, 4); fx('imp_o', e.x, 0.9, e.z, 0.9); break;
+      case 'ruin': fx('dust', PLOTS[e.i].x, 1, PLOTS[e.i].z, 3); spark(PLOTS[e.i].x, 0.6, PLOTS[e.i].z, '#8a6440', 2, 26); R.shake = 0.2; break;
       case 'feed': for (let k = 0; k < 14; k++) spark((Math.random() - 0.5) * 0.6, 0.6, (Math.random() - 0.5) * 0.6, '#7fd0ff', 2.4); break;
       case 'brood': ring(e.x, e.z, 1.8, '#a07ad0', 0.4); break;
       case 'chop': if (forest && forest.sway[e.j] !== undefined) forest.sway[e.j] = 1; if (S.trees[e.j]) spark(S.trees[e.j].x, 0.8, S.trees[e.j].z, '#c8a070', 0.8, 2); break;
@@ -467,7 +497,7 @@ export function events(S, evs) {
       case 'aattack': { const r = allyRigs.get(e.id); if (r) r.once('chop1', 0.5, 1.4); break; }
       case 'eattack': { const r = enemyRigs.get(e.id); if (r) { const en = S.en.find(o => o.id === e.id); const a = en && ENEMY_LOOK[en.type] && ENEMY_LOOK[en.type].atk; r.once(a && r.has(a) ? a : r.has('attack') ? 'attack' : 'slash', 0.5, 1.3); } break; }
       case 'down': if (e.k === 's' && shaman) shaman.once('die', 99); else if (e.k === 'h' && heroRigs[e.i]) heroRigs[e.i].once('die', 99); break;
-      case 'respawn': if (e.k === 's' && shaman) { shaman.reset(); ring(0, 0, 2, '#7fe3ff', 0.6); } else if (e.k === 'h' && heroRigs[e.i]) heroRigs[e.i].reset(); break;
+      case 'respawn': if (e.k === 's' && shaman) { shaman.reset(); ring(0, 0, 2, '#7fe3ff', 0.6); fx('spark_b', 0, 1, 0, 2.2); } else if (e.k === 'h' && heroRigs[e.i]) heroRigs[e.i].reset(); break;
       case 'win': if (shaman) shaman.once('cheer', 99); heroRigs.forEach(r => r && r.once('cheer', 99)); break;
     }
   }
@@ -543,7 +573,7 @@ export function render(dtReal) {
   bars.back.count = bars.fill.count = Math.min(260, bars.n);
   bars.back.instanceMatrix.needsUpdate = bars.fill.instanceMatrix.needsUpdate = true;
   if (bars.back.instanceColor) bars.back.instanceColor.needsUpdate = true; if (bars.fill.instanceColor) bars.fill.instanceColor.needsUpdate = true;
-  stepParticles(dt); stepRings(dt); stepBolts(dt); stepBeams(dt);
+  stepParticles(dt); stepFx(dt); stepRings(dt); stepBolts(dt); stepBeams(dt);
   const home = R.mode === 'home';
   const tx = home ? Math.sin(t * 0.08) * 1.2 + 1.2 : sh.x * 0.6, tz = home ? 0.8 : sh.z * 0.6;
   if (!R.camInit) { camT.set(tx, 0, tz); R.camInit = true; }

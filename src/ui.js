@@ -323,7 +323,7 @@ function tribe() {
 }
 function openSettings() {
   const s = app.meta.settings;
-  openModal('set', `<div class="toggles">${[['sound', 'Sound'], ['music', 'Music'], ['gfx', 'Graphics']].map(([k, n]) => `<button class="B ${k === 'gfx' ? (s.gfx === 'high' ? 'g' : 'x') : s[k] ? 'g' : 'x'} sm" data-k="${k}">${n}: ${k === 'gfx' ? (s.gfx === 'high' ? 'High' : 'Low') : s[k] ? 'On' : 'Off'}</button>`).join('')}</div><div class="sub" style="text-align:center">High: shadows and glow. Low: smoother on older phones.</div><div style="text-align:center;margin-top:8px"><button class="B sm" id="hf-howb">How to play</button></div>`, 'Settings');
+  openModal('set', `<div class="toggles">${[['sound', 'Sound'], ['music', 'Music'], ['gfx', 'Graphics']].map(([k, n]) => `<button class="B ${k === 'gfx' ? (s.gfx === 'high' ? 'g' : 'x') : s[k] ? 'g' : 'x'} sm" data-k="${k}">${n}: ${k === 'gfx' ? (s.gfx === 'high' ? 'High' : 'Low') : s[k] ? 'On' : 'Off'}</button>`).join('')}</div><div class="sub" style="text-align:center">High: shadows and glow. Low: smoother on older phones.</div><div style="text-align:center;margin-top:8px"><button class="B sm" id="hf-howb">How to play</button></div><div class="sub" style="text-align:center;margin-top:8px;font-size:10px;opacity:.75">Art: KayKit (Kay Lousberg), Quaternius. Effects: Super Pixel Effects Gigapack - Will Tice / unTied Games.</div>`, 'Settings');
   $$('#hf-mset [data-k]').forEach(b => b.onclick = () => { const k = b.dataset.k; if (k === 'gfx') s.gfx = s.gfx === 'high' ? 'low' : 'high'; else s[k] = !s[k]; app.applySettings(); app.saveMeta(); openSettings(); });
   $('#hf-howb').onclick = () => { app.sfx.tap(); showHow(); };
 }

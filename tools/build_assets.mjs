@@ -58,6 +58,9 @@ const envPath = (v) => {
 };
 
 async function finish(doc, file, tex = 512, level = 'medium') {
+  // samplers of disposed animations/channels stay in the graph and keep their accessors alive: drop them
+  const live = new Set(); for (const a of doc.getRoot().listAnimations()) for (const ch of a.listChannels()) live.add(ch.getSampler());
+  for (const a of doc.getRoot().listAccessors()) { const ps = a.listParents().filter(p => p.propertyType !== 'Root'); if (!ps.length || (ps.every(p => p.propertyType === 'AnimationSampler') && !ps.some(p => live.has(p)))) a.dispose(); }
   await doc.transform(dedup(), prune(), textureCompress({ encoder: sharp, resize: [tex, tex], targetFormat: 'webp', quality: 82 }), unpartition(), meshopt({ encoder: MeshoptEncoder, level }));
   await io.write(`${OUT}/${file}`, doc); return fs.statSync(`${OUT}/${file}`).size;
 }
@@ -117,5 +120,26 @@ if (!only || only === 'nature') {
   collapseScenes(doc);
   for (const m of doc.getRoot().listMaterials()) { const t = m.getNormalTexture(); if (t) m.setNormalTexture(null); m.setMetallicFactor(0); }
   const s = await finish(doc, 'nature.glb', 512); total += s; console.log('nature', (s / 1024 | 0) + ' KB', 'tris', doc.getRoot().listMeshes().reduce((a, m) => a + m.listPrimitives().reduce((b, p) => b + (p.getIndices() ? p.getIndices().getCount() / 3 : 0), 0), 0));
+}
+// Quaternius Bestiary (Imp, Puglin; Quaternius Asset License: use in games OK, no redistribution as assets) animated with the
+// CC0 Universal Animation Library (same UE-style skeleton). Variant colour textures go to assets/ui/tx_<name>_<n>.webp.
+const BEST = '/home/claude/packs/bestiary/Bestiary - Dungeon Monsters Kit[Standard]', UALF = '/home/claude/kits/ual/UAL1_Standard.glb';
+const UAL_CLIPS = ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sword_Attack', 'Punch_Cross', 'Spell_Simple_Shoot', 'Hit_Chest', 'Death01'];
+if (!only || only === 'bestiary') {
+  for (const n of ['Imp', 'Puglin']) {
+    const doc = await io.read(`${BEST}/Exports/GLB (Godot-Unreal)/${n}.glb`);
+    for (const m of doc.getRoot().listMaterials()) { m.setNormalTexture(null); m.setMetallicRoughnessTexture(null); m.setOcclusionTexture(null); m.setMetallicFactor(0); m.setRoughnessFactor(0.85); }
+    const s = await finish(doc, `c_${n.toLowerCase()}.glb`); total += s; console.log('char', n, (s / 1024 | 0) + ' KB');
+    for (const v of [2, 3]) { await sharp(`${BEST}/Textures/T_${n}_BaseColor_${v}.png`).resize(512, 512).webp({ quality: 82 }).toFile(`assets/ui/tx_${n.toLowerCase()}_${v}.webp`); }
+  }
+  const doc = await io.read(UALF);
+  for (const a of doc.getRoot().listAnimations()) if (!UAL_CLIPS.includes(a.getName())) a.dispose();
+  for (const m of doc.getRoot().listMeshes()) m.dispose(); for (const s of doc.getRoot().listSkins()) s.dispose();
+  for (const a of doc.getRoot().listAnimations()) for (const ch of a.listChannels()) {
+    const p = ch.getTargetPath(), n = (ch.getTargetNode() && ch.getTargetNode().getName()) || '';
+    if (p === 'scale' || /^(index|middle|ring|pinky|thumb)_/.test(n) || (p === 'translation' && !/^(pelvis)$/i.test(n))) { const sm = ch.getSampler(); ch.dispose(); if (sm) sm.dispose(); }
+  }
+  await doc.transform(resample({ tolerance: 2e-4 }));
+  const s = await finish(doc, 'anim_ual.glb', 512, 'high'); total += s; console.log('anims ual', doc.getRoot().listAnimations().length, 'clips', (s / 1024 | 0) + ' KB');
 }
 console.log('total', (total / 1024 | 0) + ' KB');
