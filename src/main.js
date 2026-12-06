@@ -1,5 +1,5 @@
 // Hollowfire — main loop, input, saves, updates.
-import { VERSION, PLOTS, ENEMIES, stageInfo, recPower, BLESSINGS, CHAPTERS, VB, VB_ORDER, VB_PLOT } from './data.js';
+import { VERSION, PLOTS, ENEMIES, stageInfo, recPower, BLESSINGS, CHAPTERS, VB, VB_ORDER, VB_PLOT, LORDS, nodeStage } from './data.js';
 import * as Sim from './sim.js';
 import * as R from './render.js';
 import * as UI from './ui.js';
@@ -35,6 +35,7 @@ const app = {
   startMode(mode) { const ch = Math.min(CHAPTERS.length, stageInfo(Math.min(30, meta.stage)).c); S = Sim.newRun({ mode, heroes: M.teamOpts(meta), ups: meta.ups, theme: CHAPTERS[Math.floor(Math.random() * ch)].theme }); UI.toast('Lighting the fire…', 3000); R.prepare(S).then(() => beginRun()); },
   runBless() { return S ? Object.entries(S.bless || {}).filter(([, n]) => n > 0) : []; },
   runMode() { return S ? S.mode : 'stage'; },
+  startSiege(id) { const n = M.wNode(meta, id), L = LORDS.find(x => x.id === n.lord); S = Sim.newRun({ mode: 'siege', siege: { id, lv: n.lv, stage: nodeStage(n), lord: L.id, name: L.name, tint: L.tint }, heroes: M.teamOpts(meta), ups: meta.ups, theme: CHAPTERS[Math.min(2, Math.floor((n.lv - 1) / 4))].theme }); UI.toast('Marching to the castle…', 3000); R.prepare(S).then(() => beginRun()); },
   choose(id) { if (S && Sim.choose(S, id)) { sfx.buy(); paused = false; saveRun(); } },
   continueRun() { try { S = Sim.deserialize(localStorage.getItem(M.RUN_KEY)); } catch (e) { S = null; } if (!S) { try { localStorage.removeItem(M.RUN_KEY); } catch (e) { /* */ } UI.show('home'); return; } R.prepare(S).then(() => beginRun(true)); },
   pause(v) { paused = v; },
@@ -61,7 +62,7 @@ function beginRun(resumed) {
   R.setState(S, 'run'); UI.show('hud'); UI.hudStart(S);
   mood(S.phase === 'night');
   const I = stageInfo(S.stage);
-  const title = S.mode === 'endless' ? 'Endless Nights' : S.mode === 'rush' ? 'Boss Rush' : `Stage ${I.name}`, sub = S.mode === 'endless' ? `Survive as long as you can · best ${meta.records.endless || 0}` : S.mode === 'rush' ? `${S.nights} boss fights · best ${meta.records.rush || 0}` : `${I.chapter.name} · survive ${S.nights} nights`;
+  const title = S.mode === 'siege' ? `Siege of ${S.siege.name}` : S.mode === 'endless' ? 'Endless Nights' : S.mode === 'rush' ? 'Boss Rush' : `Stage ${I.name}`, sub = S.mode === 'siege' ? `Hold ${S.nights} nights, then face the lord` : S.mode === 'endless' ? `Survive as long as you can · best ${meta.records.endless || 0}` : S.mode === 'rush' ? `${S.nights} boss fights · best ${meta.records.rush || 0}` : `${I.chapter.name} · survive ${S.nights} nights`;
   UI.banner(resumed ? `Day ${S.night}` : title, resumed ? 'Your camp waits' : sub);
   if (S.choice) showChoice();
   if (!meta.seenHow) { meta.seenHow = true; saveMeta(); paused = true; UI.showHow(); app.onHowClose = () => { paused = false; }; }
@@ -70,6 +71,11 @@ function showChoice() { if (!S || !S.choice) return; if (bot) { Sim.choose(S, S.
 function finishRun() {
   UI.closeSheet();
   const nights = S.won ? S.nights : S.night - 1, stars = Sim.starsOf(S), run = { loot: S.loot, goldK: S.goldK, elites: S.elites, goblins: S.goblins, bossKills: S.bossKills };
+  if (S.mode === 'siege') {
+    const res = M.finishSiege(meta, S.siege.id, S.won, S.kills, run);
+    saveMeta(); try { localStorage.removeItem(M.RUN_KEY); } catch (e) { /* */ }
+    S.won ? sfx.win() : sfx.lose(); UI.endSiege(S, res); window.__lastResult = { mode: 'siege', won: S.won, rw: res.rw }; return;
+  }
   if (S.mode !== 'stage') {
     const res = M.finishMode(meta, S.mode, nights, S.kills, Math.random, run);
     saveMeta(); try { localStorage.removeItem(M.RUN_KEY); } catch (e) { /* */ }
@@ -87,14 +93,14 @@ function finishRun() {
 function handle(evs) {
   for (const e of evs) {
     switch (e.t) {
-      case 'night': sfx.night(); mood(true); UI.banner(e.mode === 'rush' ? `Boss ${e.n}/${e.of}` : `Night ${e.n}`, e.boss ? `${e.boss.map(b => ENEMIES[b].name).join(' and ')} awakens!` : e.n === e.of ? 'The last night' : 'They are coming', 2400); UI.closeSheet(); showArrows(e.paths); break;
+      case 'night': sfx.night(); mood(true); UI.banner(e.mode === 'rush' ? `Boss ${e.n}/${e.of}` : `Night ${e.n}`, e.boss ? `${e.boss.map(b => b === 'warlord' && S && S.siege ? S.siege.name : ENEMIES[b].name).join(' and ')} ${e.boss.length > 1 ? 'awaken' : 'awakens'}!` : e.n === e.of ? 'The last night' : 'They are coming', 2400); UI.closeSheet(); showArrows(e.paths); break;
       case 'dawn': sfx.dawn(); mood(false); UI.banner(`Day ${e.n}`, 'The light holds. Choose a blessing.'); saveRun(); break;
       case 'choice': setTimeout(showChoice, S && S.night > 1 ? 900 : 300); break;
       case 'goblin': sfx.boss(); UI.toast('A Treasure Goblin! Catch it before it escapes', 3200); break;
       case 'escape': UI.toast('The Treasure Goblin escaped'); break;
       case 'loot': sfx.buy(); UI.toast(e.goblin ? `Goblin caught! +${e.gems} gems, +${e.gold} gold` : `Elite defeated: +${e.gems} gems`, 2200); break;
       case 'recruit': setTimeout(() => UI.toast(`${e.n} new villager${e.n > 1 ? 's' : ''} joined the camp`), 1500); break;
-      case 'boss': sfx.boss(); UI.toast(`${ENEMIES[e.type].name} approaches!`, 2600); break;
+      case 'boss': sfx.boss(); UI.toast(`${e.type === 'warlord' && S && S.siege ? S.siege.name : ENEMIES[e.type].name} approaches!`, 2600); break;
       case 'die': if (e.boss) sfx.boom(); else sfx.die(); break;
       case 'cast': sfx.cast(); break;
       case 'dn': if (mode === 'run' && !paused) { const p = R.toScreen(e.x, 1.7, e.z); UI.dmgNum(p.x, p.y, e.n, e.s, e.big); } break;
@@ -229,5 +235,10 @@ async function checkUpdate() {
 }
 if ('serviceWorker' in navigator && BUILD && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 setInterval(checkUpdate, 5 * 60 * 1000); checkUpdate();
-setInterval(() => { if (mode === 'run') return; if (meta.village.jobs.some(j => j.until <= Date.now())) { syncVillage(); UI.refreshHome(); } }, 1000);
+setInterval(() => {
+  const reps = M.wTick(meta); if (reps.length) { saveMeta(); if (mode !== 'run') { UI.showReports(); } else UI.toast(`Battle report: ${reps.filter(r => r.won).length} won, ${reps.filter(r => !r.won).length} lost`); }
+  if (mode === 'run') return;
+  if (meta.village.jobs.some(j => j.until <= Date.now())) syncVillage();
+  if (UI.screen() === 'world' || UI.screen() === 'home') UI.refreshHome();
+}, 1000);
 window.__hf = { get S() { return S; }, meta, app, R, Sim, M, UI, VERSION, setSpeed(v) { speed = v; }, get mode() { return mode; } };

@@ -1,5 +1,5 @@
 // Hollowfire — all game data (pure, shared by the game and the balance sim).
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 
 export const MAP_R = 21;            // forest edge where monsters appear
 export const FIRE_R0 = 4.2;         // light radius with an empty fire
@@ -57,6 +57,7 @@ export const ENEMIES = {
   colossus:{ name: 'Bone Colossus', hp: 2300, speed: 1.0, dmg: 55, rate: 0.5, drain: 10, souls: 60, r: 1.2, burn: 0.3, boss: true, slam: 2.2, wreck: true },
   necro:   { name: 'The Pale Necromancer', hp: 2600, speed: 1.1, dmg: 26, rate: 0.7, drain: 10, souls: 80, r: 0.8, burn: 0.3, boss: true, ranged: 5.5, raise: 7 },
   frost:   { name: 'Frostfang Golem', hp: 3800, speed: 0.95, dmg: 60, rate: 0.5, drain: 12, souls: 100, r: 1.3, burn: 0.3, boss: true, slam: 2.6, chill: true, wreck: true },
+  warlord: { name: 'Warlord', hp: 2700, speed: 1.15, dmg: 50, rate: 0.7, drain: 10, souls: 120, r: 0.9, burn: 0.3, boss: true, slam: 2.0, wreck: true },
   goblin:  { name: 'Treasure Goblin', hp: 230, speed: 3.6, dmg: 0, rate: 0, drain: 0, souls: 10, r: 0.45, burn: 0.5, thief: true },
   brood:   { name: 'Brood Mother', hp: 4200, speed: 1.05, dmg: 45, rate: 0.6, drain: 14, souls: 150, r: 1.5, burn: 0.3, boss: true, spawn: 6 },
 };
@@ -276,3 +277,49 @@ export const SPEEDUP_GEMS = (sec) => sec <= 60 ? 0 : Math.ceil(sec / 120);
 export const BUILDER2_GEMS = 800;
 // village resources won in battle (k = difficulty reward)
 export const runResources = (n, k, part) => ({ wood: Math.round((80 + 15 * n) * k * part), stone: Math.round((50 + 10 * n) * k * part), food: Math.round((60 + 12 * n) * k * part) });
+
+// ---------- world map (part 2): plots, enemy forts, lord capitals, monster lairs around your village ----------
+// four AI lords each hold a sector; their capital is a playable siege, everything else auto-resolves
+export const LORDS = [
+  { id: 'red', name: 'Baron Ashfang', color: '#ff6a5a', tint: '#ff7a6a', angle: -0.9, lv: 4, r: 6.6 },
+  { id: 'green', name: 'The Moss King', color: '#7ae06a', tint: '#8ae07a', angle: 0.75, lv: 6, r: 8.0 },
+  { id: 'gold', name: 'Lady Gilt', color: '#ffcc4a', tint: '#ffd870', angle: 2.4, lv: 8, r: 9.0 },
+  { id: 'violet', name: 'The Hollow Queen', color: '#c88aff', tint: '#d0a0ff', angle: 4.0, lv: 10, r: 10.0 },
+];
+export const PLOT_KIND = {
+  forest: { name: 'Forest', prod: 'wood', rate: 50 }, quarry: { name: 'Quarry Hills', prod: 'stone', rate: 38 },
+  farmland: { name: 'Farmland', prod: 'food', rate: 45 }, gems: { name: 'Gem Mine', prod: 'gems', rate: 0.4 },
+};
+export const WORLD_UNLOCK_KEEP = 2;
+export const worldReach = (keep) => 3 + keep * 0.85;
+export const marchSlots = (keep) => 1 + Math.floor(keep / 4);
+export const marchTime = (x, y) => Math.round(45 + Math.hypot(x, y) * 40);
+export const LAIR_RESPAWN = 12 * 3600e3;
+export function genWorld(seed = 1) {
+  let s = seed >>> 0; const rnd = () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), s | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const nodes = [], lvAt = (r) => Math.max(1, Math.min(10, Math.round(1 + (r - 2) / 8 * 9)));
+  const free = (x, y, d = 1.25) => Math.hypot(x, y) > 1.8 && nodes.every(n => Math.hypot(n.x - x, n.y - y) > d);
+  const add = (o) => { o.id = `${o.t}${nodes.length}`; nodes.push(o); return o; };
+  for (const L of LORDS) {
+    add({ t: 'capital', lord: L.id, lv: L.lv, x: Math.cos(L.angle) * L.r, y: Math.sin(L.angle) * L.r });
+    for (let k = 0; k < 3; k++) { for (let tries = 0; tries < 60; tries++) { const r = L.r - 1.5 - k * 1.3 + (rnd() - 0.5) * 0.6, a = L.angle + (rnd() - 0.5) * 1.0, x = Math.cos(a) * r, y = Math.sin(a) * r; if (!free(x, y, 1.4)) continue; add({ t: 'fort', lord: L.id, lv: Math.max(1, Math.min(L.lv, lvAt(r) + 1)), x, y }); break; } }
+  }
+  const kinds = ['forest', 'quarry', 'farmland', 'forest', 'quarry', 'farmland', 'gems'];
+  for (let i = 0; i < 26; i++) for (let tries = 0; tries < 80; tries++) { const r = 2.2 + Math.pow(rnd(), 0.9) * 8.3, a = rnd() * Math.PI * 2, x = Math.cos(a) * r, y = Math.sin(a) * r; if (!free(x, y)) continue; const kind = r < 4 && i % 7 === 6 ? 'forest' : kinds[i % kinds.length]; add({ t: 'plot', kind, lv: lvAt(r), x, y }); break; }
+  for (let i = 0; i < 7; i++) for (let tries = 0; tries < 80; tries++) { const r = 2.8 + rnd() * 7.5, a = rnd() * Math.PI * 2, x = Math.cos(a) * r, y = Math.sin(a) * r; if (!free(x, y)) continue; add({ t: 'lair', lv: lvAt(r), x, y }); break; }
+  return nodes;
+}
+// strength of a node, on the same scale as team power
+export const nodeStage = (n) => Math.max(1, Math.min(30, n.t === 'capital' ? 3 * n.lv - 1 : 3 * n.lv - 2));
+export const nodePower = (n) => Math.round(600 * Math.pow(1.115, nodeStage(n) - 1) * ({ plot: 0.75, lair: 0.85, fort: 1.0, capital: 1.15 })[n.t] / 10) * 10;
+export const winChance = (power, enemy) => Math.max(0.03, Math.min(0.97, 0.5 + (power / enemy - 1) * 1.25));
+export function nodeReward(n) {
+  const L = n.lv;
+  if (n.t === 'plot') { const k = PLOT_KIND[n.kind].prod; return k === 'gems' ? { gems: 20 + 6 * L } : { [k]: 200 * L, gold: 100 * L }; }
+  if (n.t === 'lair') return { gems: 8 + 2 * L, gold: 150 * L, gear: L >= 4 ? 1 : 0 };
+  if (n.t === 'fort') return { gems: 40 + 10 * L, gold: 300 * L, wood: 250 * L, stone: 250 * L, food: 250 * L, gear: 1 };
+  return { gems: 300, scrolls: 3, gold: 1500 * L, wood: 600 * L, stone: 600 * L, food: 600 * L, gear: 2 };
+}
+export const plotRate = (n) => PLOT_KIND[n.kind].rate * n.lv;           // per hour once it is yours
+export const fortGold = (n) => 60 * n.lv;                              // gold per hour from a taken fort
+export const EMBLEM_BONUS = 3;                                         // % hero health and damage per defeated lord

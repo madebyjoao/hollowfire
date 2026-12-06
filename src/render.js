@@ -346,6 +346,7 @@ const ENEMY_LOOK = {
   wolf:     { c: 'werewolf_wolf', h: 1.4, tint: '#7a7488', eyes: '#ff3a2a', atk: 'punch' },
   brute:    { c: 'skeleton_warrior', h: 1.95, eyes: '#ff3a2a', right: 'skaxe', left: 'skshield', atk: 'heavy' },
   goblin:   { c: 'puglin', h: 1.05, tint: '#ffd24a', lit: true },
+  warlord:  { c: 'blackknight', h: 2.7, right: 'sword2', atk: 'heavy' },
   fiend:    { c: 'imp', h: 2.05, atk: 'throw', skins: { marsh: 'imp_2', frost: 'imp_3' } },
   colossus: { c: 'skeleton_golem', h: 3.4, eyes: '#ff3a1a', right: 'golemaxe', atk: 'heavy' },
   necro:    { c: 'necromancer', h: 2.3, tint: '#d8c8ff', eyes: '#7dff9a', right: 'skstaff', orb: '#7dff9a', atk: 'cast' },
@@ -366,7 +367,7 @@ export function shamanRig(h = 1.75) { return makeChar('druid', { height: h, righ
 function enemyRig(type) {
   if (type === 'spider' || type === 'brood') return makeQuat('spider', { size: type === 'brood' ? 4.2 : 1.15, byWidth: true, mul: type === 'brood' ? '#5a3048' : '#4a4058', glow: type === 'brood' ? '#3a0010' : null, map: { idle: 'Spider_Idle', walk: 'Spider_Walk', attack: 'Spider_Attack', die: 'Spider_Death' } });
   if (type === 'shade') return makeQuat('mon_ghost', { size: 1.2, color: '#3a3f6a', glow: '#2a3a8a', glowI: 0.7, opacity: 0.85, map: { idle: 'Flying_Idle', walk: 'Fast_Flying', run: 'Fast_Flying', attack: 'Headbutt', die: 'Death' } });
-  const L = ENEMY_LOOK[type]; return L ? makeChar(L.c, { height: L.h, tint: L.tint, eyes: L.eyes, right: L.right, left: L.left, orb: L.orb, lit: L.lit, skin: L.skins && R.S && L.skins[R.S.theme] }) : null;
+  const L = ENEMY_LOOK[type]; return L ? makeChar(L.c, { height: L.h, tint: type === 'warlord' && R.S && R.S.siege ? R.S.siege.tint : L.tint, eyes: L.eyes, right: L.right, left: L.left, orb: L.orb, lit: L.lit, skin: L.skins && R.S && L.skins[R.S.theme] }) : null;
 }
 function fallback(col, h = 1) { const g = new THREE.Group(); const b = new THREE.Mesh(G.cyl, lam(col)); b.scale.set(0.5 * h, 0.8 * h, 0.5 * h); b.position.y = 0.4 * h; g.add(b); return { root: g, state() {}, once() {}, update() {}, flash() {}, reset() {}, carry() {}, has: () => false }; }
 function rebuildActors() {

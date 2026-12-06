@@ -2,7 +2,8 @@
 // only add fields, and migrate older saves in load(). Everything is bought with in-game currency only.
 import { HEROES, HERO_IDS, SUMMON, MAX_LV, MAX_STARS, STAR_COST, DUPE_SHARDS, lvCost, UPGRADES, upCost, heroPower, GEAR_SLOTS, GEAR_RAR, GEAR_MAXLV, gearLvCost, gearStats,
   STAGES, stageInfo, stageReward, recPower, endlessReward, rushReward, MODE_UNLOCK, runResources, DIFFS,
-  VB, VB_ORDER, VRES, vCost, vTime, vCapLv, storeCap, vRate, V_HOURS, SPEEDUP_GEMS, BUILDER2_GEMS, KEEP_STAGE } from './data.js';
+  VB, VB_ORDER, VRES, vCost, vTime, vCapLv, storeCap, vRate, V_HOURS, SPEEDUP_GEMS, BUILDER2_GEMS, KEEP_STAGE,
+  LORDS, PLOT_KIND, WORLD_UNLOCK_KEEP, worldReach, marchSlots, marchTime, LAIR_RESPAWN, genWorld, nodeStage, nodePower, winChance, nodeReward, plotRate, fortGold, EMBLEM_BONUS } from './data.js';
 
 export const META_KEY = 'hollowfire.meta.v1', RUN_KEY = 'hollowfire.run.v1';
 const today = (now = Date.now()) => { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -15,10 +16,11 @@ export function fresh(now = Date.now()) {
     ups: {}, team: ['bran', 'wren'], diff: 'normal', stage: 1, stars: {}, runs: 0, wins: 0,
     settings: { sound: true, music: true, gfx: 'high' }, seenHow: false, newHeroes: [],
     stats: { wins: 0, kills: 0, summons: 0, levels: 0, chests: 0, afk: 0, buys: 0, gearUps: 0, stars: 0, nights: 0, bosses: 0, elites: 0, goblins: 0 },
-    records: { endless: 0, rush: 0 }, starChests: 0, ach: {}, village: freshVillage(now),
+    records: { endless: 0, rush: 0 }, starChests: 0, ach: {}, village: freshVillage(now), world: freshWorld(now),
     daily: null, login: { day: 0, last: '' }, pass: { xp: 0, prem: false, free: [], paid: [] },
     shop: { day: '', bought: [], freeChest: 0 }, offers: { bought: [] }, afk: { since: now }, firstGear: false };
 }
+export function freshWorld(now = Date.now()) { return { seed: (now % 100000) + 7, own: {}, col: {}, lairAt: {}, marches: [], reports: [], lords: {}, taken: 0 }; }
 export function freshVillage(now = Date.now()) {
   const b = { keep: 1, lumber: 1, quarry: 1, farm: 1, store: 1, market: 1, forge: 1, altar: 1, tavern: 1 }, col = {};
   for (const id of Object.keys(VB)) col[id] = now;
@@ -45,6 +47,7 @@ export function load(store = globalThis.localStorage, now = Date.now()) {
   else { const v = m.village, fv = freshVillage(now); v.b = Object.assign({}, v.b); v.res = Object.assign({}, fv.res, v.res); v.col = Object.assign({}, fv.col, v.col); v.jobs = v.jobs || []; v.frac = v.frac || {}; v.builders = v.builders || 1; }
   m.settings = Object.assign({}, f.settings, m.settings || {}); m.stats = Object.assign({}, f.stats, m.stats || {});
   for (const k of ['login', 'pass', 'shop', 'offers', 'afk', 'records', 'ach']) m[k] = Object.assign({}, f[k], m[k] || {});
+  m.world = Object.assign(freshWorld(now), m.world || {});
   for (const id of Object.keys(m.heroes)) { if (!HEROES[id]) { delete m.heroes[id]; continue; } const h = m.heroes[id]; h.lv = Math.max(1, Math.min(MAX_LV, h.lv | 0 || 1)); h.stars = Math.max(1, Math.min(MAX_STARS, h.stars | 0 || 1)); h.shards = h.shards | 0; }
   m.team = (m.team || []).filter(id => m.heroes[id]);
   if (!m.team.length) m.team = Object.keys(m.heroes).slice(0, 2);
@@ -70,7 +73,7 @@ export function save(m, store = globalThis.localStorage) { try { store.setItem(M
 // ---------- heroes, gear and power ----------
 export const teamSize = (m) => 2 + (m.ups.slot3 ? 1 : 0);
 export function heroGear(m, id) { return m.gear.filter(g => g.eq === id); }
-export function gearMods(m, id) { const o = { dmg: 0, hp: 0, rate: 0, cd: 0 }; for (const g of heroGear(m, id)) { const s = gearStats(g); for (const k in o) o[k] += s[k]; } const kb = 2 * (vLv(m, 'keep') - 1); o.dmg += kb; o.hp += kb; return o; }
+export function gearMods(m, id) { const o = { dmg: 0, hp: 0, rate: 0, cd: 0 }; for (const g of heroGear(m, id)) { const s = gearStats(g); for (const k in o) o[k] += s[k]; } const kb = 2 * (vLv(m, 'keep') - 1) + EMBLEM_BONUS * Object.values((m.world && m.world.lords) || {}).filter(Boolean).length; o.dmg += kb; o.hp += kb; return o; }
 export const vLv = (m, id) => (m.village && m.village.b[id]) || 0;
 export const heroLvCost = (m, lv) => Math.round(lvCost(lv) * (1 - 0.03 * vLv(m, 'tavern')));
 export function power(m, id) { const h = m.heroes[id]; return h ? heroPower(id, h.lv, h.stars, gearMods(m, id)) : 0; }
@@ -212,6 +215,8 @@ export const ACH = [
   { id: 'stars3', name: 'Perfectionist', text: 'Stages with 3 stars', tiers: [5, 15, 30], gems: [80, 150, 300], val: (m) => Object.keys(m.stars).filter(n => bestStars(m, +n) >= 3).length },
   { id: 'endless', name: 'Night Watch', text: 'Endless: best night', tiers: [5, 10, 15, 20, 25], gems: [50, 100, 150, 250, 400], val: (m) => m.records.endless || 0 },
   { id: 'rush', name: 'Boss Breaker', text: 'Boss rush: best round', tiers: [2, 4, 6, 8], gems: [60, 120, 200, 400], val: (m) => m.records.rush || 0 },
+  { id: 'conquest', name: 'Conqueror', text: 'Take plots and forts on the world map', tiers: [3, 10, 20, 35], gems: [60, 120, 200, 350], val: (m) => m.world ? m.world.taken : 0 },
+  { id: 'lords', name: 'Kingslayer', text: 'Defeat enemy lords', tiers: [1, 2, 3, 4], gems: [150, 250, 400, 600], val: (m) => m.world ? lordsBeaten(m) : 0 },
   { id: 'summons', name: 'Spirit Caller', text: 'Summon heroes', tiers: [10, 50, 150], gems: [50, 120, 250], val: (m) => m.stats.summons },
   { id: 'power', name: 'Rising Power', text: 'Reach team power', tiers: [2000, 5000, 10000, 20000], gems: [50, 100, 200, 300], val: (m) => teamPower(m) },
 ];
@@ -344,6 +349,7 @@ export function badges(m, now = Date.now()) {
     quests: q.some(x => x.ready) || (!m.daily.bonus && q.every(x => x.done)) || achList(m).some(a => a.ready),
     battle: canStarChest(m),
     village: vAnyUp(m, now) || Object.values(vPending(m, now).by).some(n => n >= 1),
+    world: wOpen(m) && (m.world.reports.some(r => !r.seen) || (m.world.marches.length < wSlots(m) && worldNodes(m).some(n => wCan(m, n.id, now).ok && wCan(m, n.id, now).chance >= 0.7))),
     login: canLogin(m, now),
     pass: Array.from({ length: passLevel(m) }, (_, i) => i + 1).some(t => canClaimTier(m, 'free', t) || canClaimTier(m, 'prem', t)),
     shop: freeChestIn(m, now) === 0 || !deals(m, now).length || !m.shop.bought.includes('gift'),
@@ -377,6 +383,7 @@ export function vPending(m, now = Date.now()) {
   for (const id of VB_ORDER) { const B = VB[id]; if (!B.prod || !v.b[id] || vJob(m, id)) continue;
     const h = Math.min(V_HOURS, Math.max(0, (now - (v.col[id] || now)) / 3600e3)), n = vRate(id, v.b[id], m.stage) * h;
     out[B.prod] += n; out.by[id] = n; }
+  if (m.world) for (const nd of worldNodes(m)) { if (m.world.own[nd.id] !== 'you') continue; const k = wProd(nd), h = Math.min(V_HOURS, Math.max(0, (now - (m.world.col[nd.id] || now)) / 3600e3)), n = wRate(nd) * h; out[k] = (out[k] || 0) + n; out.by['w:' + nd.id] = n; }
   return out;
 }
 export const vFull = (m, id, now = Date.now()) => { const v = m.village, B = VB[id]; if (!B.prod || !v.b[id]) return false; return (now - (v.col[id] || now)) / 3600e3 >= V_HOURS || (VRES.includes(B.prod) && v.res[B.prod] >= vCap(m)); };
@@ -384,9 +391,11 @@ export const vFull = (m, id, now = Date.now()) => { const v = m.village, B = VB[
 export function vCollect(m, now = Date.now(), only) {
   const v = m.village, P = vPending(m, now), cap = vCap(m), got = {};
   for (const [id, n] of Object.entries(P.by)) {
-    if (only && id !== only) continue; const k = VB[id].prod; v.col[id] = now;
+    if (only && id !== only) continue; const wn = id.startsWith('w:') ? worldNodes(m).find(x => x.id === id.slice(2)) : null, k = wn ? wProd(wn) : VB[id].prod;
+    if (wn) m.world.col[wn.id] = now; else v.col[id] = now;
     if (VRES.includes(k)) { const add = Math.max(0, Math.min(Math.floor(n), cap - v.res[k])); v.res[k] += add; if (add) got[k] = (got[k] || 0) + add; }
     else if (k === 'scrolls') { v.frac.scrolls = (v.frac.scrolls || 0) + n; const w = Math.floor(v.frac.scrolls); if (w) { v.frac.scrolls -= w; m.scrolls += w; got.scrolls = w; } }
+    else if (k === 'gems') { v.frac.gems = (v.frac.gems || 0) + n; const w = Math.floor(v.frac.gems); if (w) { v.frac.gems -= w; m.gems += w; got.gems = (got.gems || 0) + w; } }
     else { const w = Math.floor(n); if (k === 'gold') m.gold += w; else m.stones += w; if (w) got[k] = (got[k] || 0) + w; }
   }
   if (Object.keys(got).length && !only) m.stats.afk++;
@@ -419,3 +428,62 @@ export function vSpeed(m, id, now = Date.now()) {
 export function buyBuilder(m) { if (m.village.builders >= 2 || m.gems < BUILDER2_GEMS) return false; m.gems -= BUILDER2_GEMS; m.village.builders = 2; m.stats.buys++; return true; }
 export const vFullAny = (m, now = Date.now()) => VB_ORDER.some(id => VB[id].prod && VRES.includes(VB[id].prod) && m.village.res[VB[id].prod] >= vCap(m));
 export const vAnyUp = (m, now = Date.now()) => VB_ORDER.some(id => vCanUp(m, id, now).ok);
+
+// ---------- world map ----------
+let _wn = null, _ws = null;
+export function worldNodes(m) { if (_ws !== m.world.seed) { _wn = genWorld(m.world.seed); _ws = m.world.seed; } return _wn; }
+export const wProd = (nd) => nd.t === 'fort' ? 'gold' : PLOT_KIND[nd.kind].prod;
+export const wRate = (nd) => nd.t === 'fort' ? fortGold(nd) : nd.t === 'plot' ? plotRate(nd) : 0;
+export const wOpen = (m) => vLv(m, 'keep') >= WORLD_UNLOCK_KEEP;
+export const wReach = (m) => worldReach(vLv(m, 'keep'));
+export const wSlots = (m) => marchSlots(vLv(m, 'keep'));
+export const wNode = (m, id) => worldNodes(m).find(n => n.id === id);
+export const lordLeft = (m, lord) => worldNodes(m).filter(n => n.t === 'fort' && n.lord === lord && m.world.own[n.id] !== 'you').length;
+// can the player attack (march) or siege this node now? { ok, why, power, enemy, chance, time }
+export function wCan(m, id, now = Date.now()) {
+  const n = wNode(m, id), w = m.world, power = teamPower(m), enemy = nodePower(n), r = { ok: false, why: '', power, enemy, chance: winChance(power, enemy), time: marchTime(n.x, n.y), siege: n.t === 'capital' };
+  if (!wOpen(m)) { r.why = `Raise the Keep to level ${WORLD_UNLOCK_KEEP}`; return r; }
+  if (w.own[id] === 'you' || (n.t === 'capital' && w.lords[n.lord])) { r.why = 'Already yours'; return r; }
+  if (Math.hypot(n.x, n.y) > wReach(m)) { r.why = 'Too far: raise your Keep to reach it'; return r; }
+  if (n.t === 'lair' && (w.lairAt[id] || 0) > now) { r.why = 'The lair is empty for now'; return r; }
+  if (w.marches.some(x => x.node === id)) { r.why = 'Your army is on its way'; return r; }
+  if (n.t === 'capital') { const left = lordLeft(m, n.lord); if (left) { r.why = `Take the lord's ${left} fort${left > 1 ? 's' : ''} first`; return r; } r.ok = true; return r; }
+  if (w.marches.length >= wSlots(m)) { r.why = 'All armies are marching'; return r; }
+  r.ok = true; return r;
+}
+export function wMarch(m, id, now = Date.now()) {
+  const c = wCan(m, id, now); if (!c.ok || c.siege) return false;
+  m.world.marches.push({ node: id, until: now + c.time * 1000, total: c.time, power: c.power }); return true;
+}
+export const wSpeedCost = (m, id, now = Date.now()) => { const x = m.world.marches.find(q => q.node === id); return x ? SPEEDUP_GEMS(Math.max(0, (x.until - now) / 1000)) : 0; };
+export function wSpeed(m, id, now = Date.now(), rnd = Math.random) { const x = m.world.marches.find(q => q.node === id); if (!x) return null; const g = wSpeedCost(m, id, now); if (m.gems < g) return null; m.gems -= g; x.until = now; return wTick(m, now, rnd); }
+function grantNode(m, n, rnd) {
+  const R = nodeReward(n), out = [], v = m.village.res;
+  for (const k of VRES) if (R[k]) { v[k] += R[k]; out.push({ k, n: R[k] }); }
+  if (R.gold) { m.gold += R.gold; out.push({ k: 'gold', n: R.gold }); } if (R.gems) { m.gems += R.gems; out.push({ k: 'gems', n: R.gems }); } if (R.scrolls) { m.scrolls += R.scrolls; out.push({ k: 'scrolls', n: R.scrolls }); }
+  for (let i = 0; i < (R.gear || 0); i++) out.push({ k: 'gear', g: addGear(m, SLOTS[Math.floor(rnd() * SLOTS.length)], pickRar(rnd(), n.t === 'capital' ? (n.lv >= 8 ? [['E', 0.4], ['L', 0.5], ['M', 0.1]] : [['R', 0.4], ['E', 0.5], ['L', 0.1]]) : n.lv >= 8 ? [['E', 0.6], ['L', 0.35], ['M', 0.05]] : n.lv >= 5 ? [['R', 0.5], ['E', 0.42], ['L', 0.08]] : [['C', 0.4], ['R', 0.45], ['E', 0.15]])) });
+  return out;
+}
+function takeNode(m, n, now, rnd) {
+  const w = m.world, rw = grantNode(m, n, rnd);
+  if (n.t === 'plot' || n.t === 'fort') { w.own[n.id] = 'you'; w.col[n.id] = now; w.taken++; }
+  if (n.t === 'lair') { w.lairAt[n.id] = now + LAIR_RESPAWN; m.stats.lairs = (m.stats.lairs || 0) + 1; }
+  if (n.t === 'capital') { w.lords[n.lord] = true; w.own[n.id] = 'you'; }
+  return rw;
+}
+// resolve armies that arrived; returns the new reports
+export function wTick(m, now = Date.now(), rnd = Math.random) {
+  const w = m.world, out = [];
+  w.marches = w.marches.filter(x => { if (x.until > now) return true; const n = wNode(m, x.node); if (!n) return false;
+    const chance = winChance(x.power, nodePower(n)), won = rnd() < chance, rep = { node: n.id, won, chance, at: now, rw: won ? takeNode(m, n, now, rnd) : [], seen: false };
+    w.reports.unshift(rep); out.push(rep); return false; });
+  w.reports = w.reports.slice(0, 20); return out;
+}
+export function finishSiege(m, id, won, kills, run = {}, now = Date.now(), rnd = Math.random) {
+  const n = wNode(m, id); m.runs++; m.stats.kills += kills; m.stats.bosses += run.bossKills || 0; m.stats.elites += run.elites || 0; m.stats.goblins += run.goblins || 0;
+  const loot = []; if (run.loot && run.loot.gems) { m.gems += run.loot.gems; loot.push({ k: 'gems', n: run.loot.gems }); } if (run.loot && run.loot.gold) { m.gold += run.loot.gold; loot.push({ k: 'gold', n: run.loot.gold }); }
+  const rw = won ? takeNode(m, n, now, rnd) : [];
+  m.world.reports.unshift({ node: id, won, chance: 0, at: now, rw, seen: true, siege: true }); m.world.reports = m.world.reports.slice(0, 20);
+  return { rw: rw.concat(loot), won, lord: LORDS.find(L => L.id === n.lord) };
+}
+export const lordsBeaten = (m) => Object.values(m.world.lords).filter(Boolean).length;

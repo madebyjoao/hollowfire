@@ -29,6 +29,10 @@ const ITEM = { gold: ['Money_Coins_Stack_Large.gltf'], gems: ['Gems_Pile_Small.g
 const VBI = { keep: 'building_castle_blue.gltf', lumber: 'building_lumbermill_blue.gltf', quarry: 'building_mine_blue.gltf', farm: 'building_windmill_blue.gltf', store: 'building_home_A_blue.gltf', market: 'building_market_blue.gltf',
   forge: 'building_blacksmith_blue.gltf', altar: 'shrine.gltf', tavern: 'building_tavern_blue.gltf', hearth: 'shrine_candles.gltf', workshop: 'building_watermill_blue.gltf', longhouse: 'building_home_B_blue.gltf', shrine: 'building_church_blue.gltf', warhall: 'building_barracks_blue.gltf' };
 for (const [k, f] of Object.entries(VBI)) jobs.push({ out: `v_${k}.png`, file: `/m/${f}`, w: 128, h: 128, yaw: 0.6, pitch: 0, dist: 2.2, up: 0.5, rim: '#ffd7a0' });
+// world map icons: lord castles / forts recoloured per lord (hexagons_medieval_<colour>.png made by hue-shifting the blue swatches), plots, lairs
+const WI = { forest: 'trees_A_large.gltf', quarry: 'mountain_C.gltf', farmland: 'building_grain.gltf', gems: 'Gems_Chest.gltf', lair: 'crypt.gltf' };
+for (const c of ['red', 'green', 'gold', 'violet']) { WI['castle_' + c] = `w_castle_${c}.gltf`; WI['fort_' + c] = `w_tower_B_${c}.gltf`; }
+for (const [k, f] of Object.entries(WI)) jobs.push({ out: `w_${k}.png`, file: `/m/${f}`, w: 128, h: 128, yaw: 0.6, pitch: 0, dist: 2.2, up: 0.5, rim: '#ffd7a0' });
 for (const [k, [f, tint]] of Object.entries(ITEM)) jobs.push({ out: `i_${k}.png`, file: `/m/${f}`, tint, w: 128, h: 128, yaw: /^w_/.test(k) ? 0.8 : 0.5, pitch: /^w_/.test(k) ? 0 : 0, dist: /^w_/.test(k) ? 1.9 : 2.2, up: 0.5, rim: '#ffd7a0' });
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const p = await b.newPage(); p.on('console', m => { if (/ERR/.test(m.text())) console.log(m.text()); });

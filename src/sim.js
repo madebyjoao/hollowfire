@@ -12,9 +12,10 @@ function rnd(S) { let t = (S.rng = (S.rng + 0x6D2B79F5) | 0); t = Math.imul(t ^ 
 // ---------- new run ----------
 // opts: { stage, diff, heroes: [{id, lv, stars, gm:{dmg,hp,rate,cd}}], ups: {roots, kindle, kin, mastery, axes, wards}, seed }
 export function newRun(opts) {
-  const mode = opts.mode || 'stage', ups = opts.ups || {}, stage = mode === 'endless' ? 1 : mode === 'rush' ? RUSH[0].stage : (opts.stage || 1), I = stageInfo(stage);
+  const mode = opts.mode || 'stage', ups = opts.ups || {}, sg = opts.siege, stage = mode === 'endless' ? 1 : mode === 'rush' ? RUSH[0].stage : mode === 'siege' ? sg.stage : (opts.stage || 1), I = stageInfo(stage);
   const S = {
-    v: 2, rng: (opts.seed ?? (Math.random() * 1e9)) | 0, t: 0, mode, diff: mode === 'stage' ? (opts.diff || 'normal') : 'normal', stage, nights: mode === 'endless' ? 999 : mode === 'rush' ? RUSH.length : I.nights,
+    v: 2, rng: (opts.seed ?? (Math.random() * 1e9)) | 0, t: 0, mode, diff: mode === 'stage' ? (opts.diff || 'normal') : 'normal', stage, nights: mode === 'endless' ? 999 : mode === 'rush' ? RUSH.length : mode === 'siege' ? Math.min(6, 3 + Math.floor(sg.lv / 3)) : I.nights,
+    siege: sg || null,
     theme: opts.theme || I.theme, extraK: 1,
     night: 1, phase: 'day', pt: 0, plen: dayLen(1),
     fuelMax: FUEL_MAX + 10 * (ups.roots || 0), fuel: 0, wood: 30 + 15 * (ups.kindle || 0), souls: 0, kills: 0,
@@ -168,10 +169,11 @@ function refPos(S, ref) {
 // ---------- spawning ----------
 function nightPlan(S) {
   if (S.mode === 'endless') { S.stage = endlessStage(S.night); S.extraK = endlessK(S.night); const I = stageInfo(S.stage), B = endlessBoss(S.night) || []; return wavePlan(S.stage, I.nights).filter(g => !ENEMIES[g.type].boss).concat(B.map((b, i) => ({ type: b, n: 1, t0: 0.3 + i * 0.12, t1: 0.3 + i * 0.12 }))); }
+  if (S.mode === 'siege') { const last = S.night === S.nights; return wavePlan(S.stage, Math.min(S.night, stageInfo(S.stage).nights)).filter(g => !ENEMIES[g.type].boss).concat(last ? [{ type: 'warlord', n: 1, t0: 0.3, t1: 0.3 }] : []); }
   if (S.mode === 'rush') { const Rd = RUSH[S.night - 1]; S.stage = Rd.stage; S.extraK = RUSH_K; return wavePlan(Rd.stage, 1).map(g => ({ ...g, n: Math.max(1, Math.round(g.n * 0.7)) })).concat(Rd.bosses.map((b, i) => ({ type: b, n: 1, t0: 0.12 + i * 0.12, t1: 0.12 + i * 0.12 }))); }
   return wavePlan(S.stage, S.night);
 }
-export const bossNight = (S) => S.mode === 'rush' ? RUSH[S.night - 1].bosses : S.mode === 'endless' ? endlessBoss(S.night) : (stageInfo(S.stage).boss && S.night === S.nights ? stageInfo(S.stage).boss : null);
+export const bossNight = (S) => S.mode === 'siege' ? (S.night === S.nights ? ['warlord'] : null) : S.mode === 'rush' ? RUSH[S.night - 1].bosses : S.mode === 'endless' ? endlessBoss(S.night) : (stageInfo(S.stage).boss && S.night === S.nights ? stageInfo(S.stage).boss : null);
 function startNight(S) {
   const plan = nightPlan(S);
   S.phase = 'night'; S.pt = 0; S.plen = S.mode === 'rush' ? 40 : nightLen(S.mode === 'endless' ? S.night : S.night + (stageInfo(S.stage).k - 1) * 0.3);
