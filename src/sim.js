@@ -101,7 +101,7 @@ function hurt(S, e, dmg, src) {
   }
 }
 function hurtRef(S, ref, dmg) {
-  if (ref.k === 's') { const sh = S.sh; if (sh.dead > 0) return; sh.hp -= dmg; sh.hurtT = 2; S.ev.push({ t: 'hurt', k: 's' }); if (sh.hp <= 0) { sh.hp = 0; sh.dead = SHAMAN.respawn; S.ev.push({ t: 'down', k: 's' }); } }
+  if (ref.k === 's') { const sh = S.sh; if (sh.dead > 0 || sh.inv > 0) return; sh.hp -= dmg; sh.hurtT = 2; S.ev.push({ t: 'hurt', k: 's' }); if (sh.hp <= 0) { sh.hp = 0; sh.dead = SHAMAN.respawn; S.ev.push({ t: 'down', k: 's' }); } }
   else if (ref.k === 'h') { const h = S.heroes[ref.i]; if (!h || h.dead > 0) return; if (h.taunt > 0 && HEROES[h.id].role === 'tank') dmg *= 0.5; h.hp -= dmg; if (h.hp <= 0) { h.hp = 0; h.dead = HERO_RESPAWN; S.ev.push({ t: 'down', k: 'h', i: ref.i }); } }
   else if (ref.k === 'v') { const v = S.vill.find(v => v.id === ref.id); if (!v) return; v.hp -= dmg; if (v.hp <= 0) { S.vill.splice(S.vill.indexOf(v), 1); S.ev.push({ t: 'vdie', id: v.id, x: v.x, z: v.z }); } }
   else if (ref.k === 'b') { const p = S.plots[ref.p]; if (!p.b) return; p.b.hp -= dmg; p.b.hitT = 0.15; if (p.b.hp <= 0) { kickOut(S, ref.p); S.ev.push({ t: 'ruin', i: ref.p, type: p.b.type }); p.b = null; } }
@@ -196,7 +196,8 @@ function shoot(S, from, e, dmg, kind, extra) { S.shots.push(Object.assign({ x: f
 function stepShaman(S, dt, L) {
   const sh = S.sh;
   if (sh.nova > 0) sh.nova -= dt;
-  if (sh.dead > 0) { sh.dead -= dt; if (sh.dead <= 0) { sh.dead = 0; sh.hp = sh.max; sh.x = 0; sh.z = 1.6; S.ev.push({ t: 'respawn', k: 's' }); } return; }
+  if (sh.dead > 0) { sh.dead -= dt; if (sh.dead <= 0) { sh.dead = 0; sh.hp = sh.max; sh.x = 0; sh.z = 1.6; sh.inv = 2.5; S.ev.push({ t: 'respawn', k: 's' }); } return; }
+  if (sh.inv > 0) sh.inv -= dt;
   const m = Math.hypot(sh.vx, sh.vz);
   if (m > 0.01) {
     const k = Math.min(1, m); sh.x += (sh.vx / m) * k * SHAMAN.speed * dt; sh.z += (sh.vz / m) * k * SHAMAN.speed * dt;

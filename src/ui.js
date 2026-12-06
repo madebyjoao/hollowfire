@@ -67,6 +67,7 @@ export function init(a) {
     <div class="hf-br"><button class="hf-feed" id="hf-u-feed">${IC.wood}<span>FEED</span><span>${FEED}</span></button>
       <button class="hf-nova" id="hf-u-nova"><div class="cd" id="hf-u-ncd"></div><span>SPIRIT<br>RING</span></button></div>
     <div class="hf-joy" id="hf-u-joy"><i></i></div>
+    <div class="hf-down" id="hf-u-down"></div>
     <div class="hf-hint" id="hf-u-hint">Drag to<br>move</div>
     <div class="hf-banner" id="hf-u-ban"><h2 class="hf-title" id="hf-u-bt"></h2><p id="hf-u-bs"></p></div>
     <div class="hf-toast" id="hf-u-toast" style="opacity:0"></div>
@@ -94,15 +95,23 @@ export function init(a) {
   $('#hf-h-tribe').onclick = () => { app.sfx.tap(); show('tribe'); };
   $('#hf-h-set').onclick = () => { app.sfx.tap(); toggles('#hf-m-tog2'); $('#hf-m-set').classList.add('on'); };
   $('#hf-p-go').onclick = () => { app.sfx.tap(); app.startRun(); };
-  $('#hf-u-pause').onclick = () => { app.sfx.tap(); app.pause(true); toggles('#hf-m-tog'); $('#hf-m-pause').classList.add('on'); };
+  press($('#hf-u-pause'), () => { app.sfx.tap(); openPause(); });
   $('#hf-m-res').onclick = () => { app.sfx.tap(); $('#hf-m-pause').classList.remove('on'); app.pause(false); };
   $('#hf-m-quit').onclick = () => { app.sfx.tap(); $('#hf-m-pause').classList.remove('on'); app.giveUp(); };
   $('#hf-m-how').onclick = () => { app.sfx.tap(); $('#hf-m-how2').classList.add('on'); };
-  $('#hf-u-spd').onclick = () => { app.sfx.tap(); app.cycleSpeed(); };
-  $('#hf-u-nova').onclick = () => app.act('nova');
-  $('#hf-u-feed').onclick = () => app.act('feed');
-  $('#hf-u-skip').onclick = () => app.act('skip');
+  press($('#hf-u-spd'), () => { app.sfx.tap(); app.cycleSpeed(); });
+  // in-run buttons fire on press, not click: iOS drops clicks while another finger is on the joystick
+  press($('#hf-u-nova'), () => app.act('nova'));
+  press($('#hf-u-feed'), () => app.act('feed'));
+  press($('#hf-u-skip'), () => app.act('skip'));
   for (const id of ['hf-u-nova', 'hf-u-feed', 'hf-u-skip', 'hf-u-spd', 'hf-u-pause']) $('#' + id).addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+}
+export function openPause() { app.pause(true); toggles('#hf-m-tog'); $('#hf-m-pause').classList.add('on'); }
+export function press(el, fn) {
+  if (!el) return;
+  el.style.touchAction = 'none';
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fn(e); });
+  el.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
 }
 export function showHow() { $('#hf-m-how2').classList.add('on'); }
 function toggles(sel) {
@@ -192,7 +201,7 @@ let heroEls = [], sheetPlot = -1, lastHud = {};
 export function hudStart(S) {
   const box = $('#hf-u-heroes'); box.innerHTML = '';
   heroEls = S.heroes.map((hh, i) => { const el = h(`<button class="hf-hp"><img src="${P[hh.id] || ''}"><div class="md">GUARD</div><div class="hb"><i></i></div><div class="rs" style="display:none"></div></button>`);
-    el.onclick = () => { app.act('follow', i); }; el.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true }); box.appendChild(el); return el; });
+    press(el, () => app.act('follow', i)); box.appendChild(el); return el; });
   closeSheet(); lastHud = {}; $('#hf-u-arrows').innerHTML = '';
   $('#hf-u-hint').style.display = app.meta.runs < 2 ? '' : 'none';
 }
@@ -210,6 +219,7 @@ export function hud(S, speed) {
   setTxt('hf-u-spd', speed + 'x');
   const sh = S.sh; $('#hf-u-ncd').style.setProperty('--p', (sh.nova > 0 ? sh.nova / SHAMAN.nova.cd * 100 : 0) + '%');
   $('#hf-u-nova').style.opacity = sh.dead > 0 ? 0.4 : 1;
+  const dn = $('#hf-u-down'); dn.style.display = sh.dead > 0 ? 'block' : 'none'; if (sh.dead > 0) setTxt('hf-u-down', `The shaman fell<br><b>Back in ${Math.ceil(sh.dead)}</b>`);
   $('#hf-u-feed').classList.toggle('off', S.wood < FEED || S.fuel >= S.fuelMax - 0.5);
   $('#hf-u-skip').style.display = !night && S.pt > 1 && sheetPlot < 0 ? '' : 'none';
   S.heroes.forEach((hh, i) => { const el = heroEls[i]; if (!el) return; el.classList.toggle('follow', hh.follow); el.classList.toggle('dead', hh.dead > 0);

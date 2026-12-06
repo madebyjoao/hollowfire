@@ -84,7 +84,7 @@ function handle(evs) {
       case 'ruin': sfx.ruin(); UI.toast('A building was destroyed'); if (UI.sheetOpen()) UI.sheetRefresh(S); break;
       case 'vdie': UI.toast('A villager was lost'); break;
       case 'hurt': sfx.hurt(); break;
-      case 'down': if (e.k === 's') UI.toast('The shaman fell. Back soon…'); break;
+      case 'down': break;
       case 'hattack': { const h = S.heroes[e.i]; if (h && (h.id === 'wren' || h.id === 'lyra')) sfx.arrow(); break; }
       case 'win': case 'lose': setTimeout(finishRun, 1600); break;
     }
@@ -128,7 +128,14 @@ function tap(x, y) {
   PLOTS.forEach((q, i) => { const d = (q.x - p.x) ** 2 + (q.z - p.z) ** 2; if (d < bd) { bd = d; best = i; } });
   if (best >= 0) { sfx.tap(); R.select(best); UI.openSheet(S, best); } else if (UI.sheetOpen()) UI.closeSheet();
 }
-canvas.addEventListener('touchstart', (e) => { e.preventDefault(); for (const t of e.changedTouches) if (!touch) down(t.identifier, t.clientX, t.clientY); }, { passive: false });
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  // a touch whose end we never got (iOS edge gestures can swallow it) must not lock the joystick forever
+  if (touch && touch.id !== 'm' && ![...e.touches].some(t => t.identifier === touch.id)) { touch = null; if (S) { S.sh.vx = 0; S.sh.vz = 0; } UI.joy(false); }
+  for (const t of e.changedTouches) if (!touch) down(t.identifier, t.clientX, t.clientY);
+}, { passive: false });
+document.addEventListener('touchend', (e) => { if (touch && touch.id !== 'm' && ![...e.touches].some(t => t.identifier === touch.id)) up(touch.id); }, { passive: true });
+document.addEventListener('touchcancel', (e) => { if (touch && touch.id !== 'm' && ![...e.touches].some(t => t.identifier === touch.id)) up(touch.id); }, { passive: true });
 canvas.addEventListener('touchmove', (e) => { e.preventDefault(); for (const t of e.changedTouches) move(t.identifier, t.clientX, t.clientY); }, { passive: false });
 canvas.addEventListener('touchend', (e) => { for (const t of e.changedTouches) up(t.identifier); });
 canvas.addEventListener('touchcancel', (e) => { for (const t of e.changedTouches) up(t.identifier); });
@@ -168,7 +175,7 @@ requestAnimationFrame(frame);
 (async () => { const map = {}; for (const id of ['bran', 'wren', 'moss', 'sable', 'kael', 'lyra', 'ember']) map[id] = await R.portrait(id); UI.setPortraits(map); })();
 setTimeout(() => { const l = document.getElementById('hf-load'); l.style.opacity = 0; setTimeout(() => l.remove(), 500); UI.show('home'); }, 350);
 // keep the run when the app goes to the background
-document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'run' && S && !S.over) { saveRun(); if (!paused) { app.pause(true); document.getElementById('hf-u-pause').click(); } } if (!document.hidden) checkUpdate(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'run' && S && !S.over) { saveRun(); if (!paused) UI.openPause(); } if (!document.hidden) checkUpdate(); });
 
 // ---------------------------------------------------------------- updates: home-screen apps on iPhone can stay on an old copy
 const BUILD = (document.querySelector('script[src^="app.js"]') || {}).getAttribute?.('src')?.split('v=')[1] || '';
