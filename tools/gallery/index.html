@@ -1,0 +1,29 @@
+<!DOCTYPE html><html><head><style>body{margin:0;background:#1b2233;font:12px sans-serif;color:#fff}#g{display:grid;grid-template-columns:repeat(var(--c),200px)}.c{position:relative;width:200px;height:220px}.c span{position:absolute;left:4px;bottom:2px;text-shadow:0 1px 2px #000}img{display:block}</style>
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script></head><body><div id="g"></div>
+<script type="module">
+// Contact sheet for model files (served from a small copy folder: tools/gallery/serve.sh)
+import * as THREE from 'three'; import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'; import * as SU from 'three/addons/utils/SkeletonUtils.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+const P = new URLSearchParams(location.search); const files = JSON.parse(decodeURIComponent(P.get('f'))); const anim = P.get('a'); const cols = +(P.get('c') || 6); const yaw = +(P.get('yaw') || 0.5);
+document.documentElement.style.setProperty('--c', cols);
+const L = new GLTFLoader(); L.setMeshoptDecoder(MeshoptDecoder); const load = (u) => new Promise((r) => L.load(u, r, undefined, () => { console.log('ERR', u); r(null); }));
+const clips = []; if (anim) { for (const a of anim.split(',')) { const g = await load(a); if (g) clips.push(...g.animations); } }
+const want = P.get('clip') || 'Idle_A';
+const R = new THREE.WebGLRenderer({ antialias: true }); R.setSize(200, 220); R.outputColorSpace = THREE.SRGBColorSpace; R.toneMapping = THREE.ACESFilmicToneMapping;
+for (const f of files) {
+  const g = await load(f); const cell = document.createElement('div'); cell.className = 'c'; document.getElementById('g').appendChild(cell);
+  const sp = document.createElement('span'); sp.textContent = f.split('/').pop().replace(/\.(glb|gltf)$/, ''); cell.appendChild(sp);
+  if (!g) continue;
+  const sc = new THREE.Scene(); sc.background = new THREE.Color('#2a3550'); sc.add(new THREE.HemisphereLight('#fff', '#556', 2.2)); const d = new THREE.DirectionalLight('#fff', 2); d.position.set(3, 5, 4); sc.add(d);
+  const o = SU.clone(g.scene); sc.add(o);
+  const all = [...g.animations, ...clips]; const clip = all.find(c => c.name === want) || all.find(c => /idle/i.test(c.name));
+  if (clip) { const m = new THREE.AnimationMixer(o); m.clipAction(clip).play(); m.update(0.4); }
+  o.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(o), s = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3());
+  const cam = new THREE.PerspectiveCamera(30, 200 / 220, 0.01, 1000); const dist = Math.max(s.x, s.y, s.z) * 2.1;
+  cam.position.set(c.x + Math.sin(yaw) * dist, c.y + s.y * 0.25 + dist * 0.25, c.z + Math.cos(yaw) * dist); cam.lookAt(c);
+  R.render(sc, cam); const img = new Image(); img.src = R.domElement.toDataURL(); cell.insertBefore(img, sp);
+  sp.textContent += ` ${s.y.toFixed(2)}`;
+}
+document.title = 'done';
+</script></body></html>

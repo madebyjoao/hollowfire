@@ -1,19 +1,23 @@
-// Balance sim: node tools/sim.mjs   env RUNS, DIFFS=easy,normal,hard, HEROES=bran:1:1,wren:1:1, UPS=roots:2,..., SKILL
-import { newRun, update } from '../src/sim.js';
+// Balance sim: node tools/sim.mjs   env STAGES=1,5,10 DIFFS=easy,normal,hard RUNS=12 HEROES=bran:1:1,wren:1:1 GEAR=0 (gear % to dmg/hp/rate) UPS=roots:2,...
+import { newRun, update, starsOf } from '../src/sim.js';
 import { makeBot } from '../src/bot.js';
-import { NIGHTS, runReward } from '../src/data.js';
-const RUNS = +(process.env.RUNS || 20), SKILL = +(process.env.SKILL || 0.8);
-const heroes = (process.env.HEROES || 'bran:1:1,wren:1:1').split(',').filter(Boolean).map(s => { const [id, lv, st] = s.split(':'); return { id, lv: +lv || 1, stars: +st || 1 }; });
+import { stageInfo, stageReward, heroPower, recPower } from '../src/data.js';
+const RUNS = +(process.env.RUNS || 12), SKILL = +(process.env.SKILL || 0.8), G = +(process.env.GEAR || 0);
+const gm = { dmg: G, hp: G * 1.2, rate: G * 0.3, cd: G * 0.2 };
+const heroes = (process.env.HEROES ?? 'bran:1:1,wren:1:1').split(',').filter(Boolean).map(s => { const [id, lv, st] = s.split(':'); return { id, lv: +lv || 1, stars: +st || 1, gm }; });
 const ups = Object.fromEntries((process.env.UPS || '').split(',').filter(Boolean).map(s => s.split(':')).map(([k, v]) => [k, +v]));
-for (const diff of (process.env.DIFFS || 'easy,normal,hard').split(',')) {
-  let wins = 0; const nights = [], minFuel = [], kills = [], emb = [], sh = [], villEnd = [];
-  for (let r = 0; r < RUNS; r++) {
-    const S = newRun({ diff, heroes, ups, seed: 1000 + r * 7919 }); const bot = makeBot({ skill: SKILL });
-    let mf = 999; const dt = 1 / 30;
-    while (!S.over && S.t < 3600) { bot(S, dt); update(S, dt); S.ev.length = 0; if (S.phase === 'night') mf = Math.min(mf, S.fuel); }
-    if (S.won) wins++; const n = S.won ? NIGHTS : S.night - 1; nights.push(S.won ? 'W' : S.night); minFuel.push(Math.round(mf)); kills.push(S.kills); villEnd.push(S.vill.length);
-    const rw = runReward(n, S.won, S.kills, diff); emb.push(rw.embers); sh.push(rw.shards);
+const power = heroes.reduce((a, h) => a + heroPower(h.id, h.lv, h.stars, gm), 0);
+console.log(`team ${heroes.map(h => h.id + h.lv + '*' + h.stars).join(' ')} gear ${G}% power ${power}`);
+for (const st of (process.env.STAGES || '1,5,10').split(',').map(Number)) {
+  const I = stageInfo(st); const line = [];
+  for (const diff of (process.env.DIFFS || 'easy,normal,hard').split(',')) {
+    let wins = 0, stars = 0; const reached = [];
+    for (let r = 0; r < RUNS; r++) {
+      const S = newRun({ stage: st, diff, heroes, ups, seed: 1000 + r * 7919 }); const bot = makeBot({ skill: SKILL });
+      while (!S.over && S.t < 3600) { bot(S, 1 / 30); update(S, 1 / 30); S.ev.length = 0; }
+      if (S.won) { wins++; stars += starsOf(S); } reached.push(S.won ? 'W' : S.night);
+    }
+    line.push(`${diff[0].toUpperCase()} ${String(wins).padStart(2)}/${RUNS}${process.env.V ? ' [' + reached.join('') + ']' : ''}`);
   }
-  const avg = a => Math.round(a.reduce((x, y) => x + y, 0) / a.length);
-  console.log(`${diff.padEnd(6)} wins ${wins}/${RUNS}  reached [${nights.join(' ')}]  minFuel avg ${avg(minFuel)}  kills ${avg(kills)}  villagers ${avg(villEnd)}  reward ${avg(emb)} embers ${avg(sh)} shards`);
+  console.log(`stage ${I.name.padEnd(5)} nights ${I.nights} rec ${String(recPower(st)).padStart(5)} | ${line.join('  ')}`);
 }

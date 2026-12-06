@@ -1,5 +1,6 @@
-// Hollowfire — rigged CC0 models (KayKit Adventurers + Skeletons, Quaternius monsters), loaded from assets/models/*.glb
-// or, where .glb can't be served (claude.ai artifact), from the packed base64 copy in assets/models.js.
+// Hollowfire — CC0 models: KayKit characters (one shared animation library per rig size), KayKit buildings and props,
+// Quaternius Stylized Nature MegaKit, Quaternius spider/bonfire/ghost. Loaded from assets/models/*.glb or, where .glb can't be
+// served (claude.ai artifact), from packed base64 copies (assets/models.js for core files, assets/m/c_<name>.js per character).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -7,167 +8,138 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 const BASE = 'assets/models/';
 const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
-const cache = {}; let ready = null;
-export const FILES = ['archer', 'falconer', 'sandmage', 'nomad', 'weapons', 'skwarrior', 'skminion', 'skelweapons', 'mon_ghost', 'mon_demon'];
+const cache = {}; let glbOk = true;
+export const CORE = ['anim_medium', 'anim_large', 'weapons', 'env', 'nature', 'mon_ghost'];
+export const LARGE = new Set(['blackknight', 'frostgolem', 'monstrosity', 'skeleton_golem']);
 const parse = (name) => new Promise((res) => {
   const b64 = window.__HF_MODELS && window.__HF_MODELS[name]; if (!b64) { res(false); return; }
   const bin = atob(b64), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
   loader.parse(buf.buffer, '', (g) => { cache[name] = g; delete window.__HF_MODELS[name]; res(true); }, () => res(false));
 });
-export function loadModels() {
-  if (ready) return ready;
-  const one = (name) => new Promise((res) => loader.load(BASE + name + '.glb', (g) => { cache[name] = g; res(true); }, undefined, () => res(false)));
-  const packed = () => new Promise((res) => { if (window.__HF_MODELS) { res(); return; } const sc = document.createElement('script'); sc.src = 'assets/models.js'; sc.onload = res; sc.onerror = res; document.head.appendChild(sc); });
-  ready = (async () => {
-    const r = await Promise.all(FILES.map(one)); if (r.every(Boolean)) return true;
-    await packed(); const r2 = await Promise.all(FILES.map(n => cache[n] ? true : parse(n))); return r2.every(Boolean);
-  })();
-  return ready;
+const script = (src) => new Promise((res) => { const sc = document.createElement('script'); sc.src = src; sc.onload = res; sc.onerror = res; document.head.appendChild(sc); });
+const wait = {};
+function loadOne(name, packedFile) {
+  if (cache[name]) return Promise.resolve(true);
+  if (wait[name]) return wait[name];
+  const viaScript = async () => { window.__HF_MODELS = window.__HF_MODELS || {}; if (!window.__HF_MODELS[name]) await script(packedFile); return parse(name); };
+  return (wait[name] = glbOk ? new Promise((res) => loader.load(BASE + name + '.glb', (g) => { cache[name] = g; res(true); }, undefined, () => { glbOk = false; viaScript().then(res); })) : viaScript());
 }
-export const has = (n) => !!cache[n];
+let coreP = null;
+export function loadCore() { if (!coreP) coreP = Promise.all(CORE.map(n => loadOne(n, 'assets/models.js'))).then(r => r.every(Boolean)); return coreP; }
+export const loadChar = (n) => loadOne('c_' + n, `assets/m/c_${n}.js`);
+export const charReady = (n) => !!cache['c_' + n];
+export const coreReady = () => CORE.every(n => cache[n]);
 
-// patch hook: the renderer passes a function that adds the darkness shader to every material
 let patchMat = (m) => m;
 export function setPatch(f) { patchMat = f; }
+const fixMat = (m) => { if (m.map) m.map.anisotropy = 4; if (m.alphaTest === 0 && m.transparent && m.map) { m.alphaTest = 0.45; m.transparent = false; } m.metalness = 0; return patchMat(m); };
 
-function normalise(rig, height) {
-  const root = new THREE.Group(), inner = new THREE.Group(); root.add(inner); inner.add(rig);
-  const box = new THREE.Box3().setFromObject(rig); const h = box.max.y - box.min.y || 1;
-  const s = height / h; rig.scale.setScalar(s); rig.position.y = -box.min.y * s; inner.rotation.y = Math.PI / 2;
-  return { root, inner, s };
-}
-function animApi(rig, clips, map, onceKeys) {
-  const mixer = new THREE.AnimationMixer(rig), actions = {};
-  for (const [k, n] of Object.entries(map)) { const clip = clips.find(a => a.name === n); if (clip) actions[k] = mixer.clipAction(clip); }
-  for (const k of onceKeys) if (actions[k]) { actions[k].setLoop(THREE.LoopOnce, 1); actions[k].clampWhenFinished = k === 'die'; }
-  let cur = null, lock = 0;
-  const play = (k, fade = 0.15) => { const a = actions[k]; if (!a || cur === a) return; a.reset().play(); if (cur) cur.crossFadeTo(a, fade, false); cur = a; };
-  return {
-    mixer, actions,
-    state(k) { if (lock > 0 && k !== 'die') return; play(k); },
-    once(k, dur) { const a = actions[k]; if (!a) return; if (cur === a) a.reset(); play(k, 0.06); lock = dur ?? a.getClip().duration * 0.8; },
-    update(dt) { if (lock > 0) lock -= dt; mixer.update(dt); },
-    reset() { lock = 0; cur = null; mixer.stopAllAction(); play('idle', 0); },
-    speed(k, v) { if (actions[k]) actions[k].timeScale = v; },
-  };
-}
-const glowMat = (c, op = 1) => new THREE.MeshBasicMaterial({ color: c, transparent: op < 1, opacity: op, toneMapped: false });
-function collectMats(rig, tintFn) {
-  const mats = [];
-  rig.traverse(o => { if (o.isMesh || o.isSkinnedMesh) { o.material = o.material.clone(); o.castShadow = false; o.frustumCulled = false; if (tintFn) tintFn(o); patchMat(o.material); mats.push(o.material); } });
-  return mats;
-}
-function flashApi(mats) {
-  let cur = -1; const e0 = mats.map(m => ({ c: m.emissive ? m.emissive.clone() : null, i: m.emissiveIntensity || 0 }));
-  return (t) => { if (t === cur) return; cur = t; mats.forEach((m, i) => { if (!m.emissive) return; if (t === 1) { m.emissive.set('#ffffff'); m.emissiveIntensity = 0.8; } else if (t === 2) { m.emissive.set('#5ab8ff'); m.emissiveIntensity = 0.5; } else { m.emissive.copy(e0[i].c); m.emissiveIntensity = e0[i].i; } }); };
-}
-
-// ---------- weapons ----------
-function bowModel(col = '#6b4424', str = '#e8dcc0') {
-  const g = new THREE.Group(), k = 0.55, sc = 0.32;
-  const limb = new THREE.Mesh(new THREE.TorusGeometry(1, 0.06, 5, 16, Math.PI * 0.9), patchMat(new THREE.MeshLambertMaterial({ color: col })));
-  limb.scale.set(sc * k, sc, sc); limb.position.set(0.02 - k * sc, 0, 0); limb.rotation.z = -Math.PI * 0.45; g.add(limb);
-  const s = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.988 * sc * 2, 0.008), patchMat(new THREE.MeshLambertMaterial({ color: str }))); s.position.x = 0.02 - 0.844 * k * sc; g.add(s);
-  return g;
-}
-function weapon(kind, tint) {
-  if (kind === 'bow') return bowModel(tint || '#6b4424');
-  const src = kind === 'staff' ? cache.weapons && cache.weapons.scene.getObjectByName('staff') : kind === 'axe' ? cache.skelweapons && cache.skelweapons.scene.getObjectByName('Skeleton_Axe') : kind === 'blade' ? cache.skelweapons && cache.skelweapons.scene.getObjectByName('Skeleton_Blade') : kind === 'shield' ? cache.skelweapons && cache.skelweapons.scene.getObjectByName('Skeleton_Shield_Small_A') : null;
-  if (!src) return null;
-  const o = src.clone(true); o.position.set(0, 0, 0); o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); if (tint) m.material.color.multiply(new THREE.Color(tint)); patchMat(m.material); } });
+// ---------- environment pieces (named roots inside env.glb / nature.glb) ----------
+const srcOf = (name) => (cache.env && cache.env.scene.getObjectByName(name)) || (cache.nature && cache.nature.scene.getObjectByName(name)) || null;
+export function piece(name) {
+  const src = srcOf(name); if (!src) return null;
+  const o = src.clone(true); o.position.set(0, 0, 0); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1);
+  o.traverse(m => { if (m.isMesh) { fixMat(m.material); m.castShadow = true; m.receiveShadow = true; } });
   return o;
 }
-
-// ---------- the shaman: KayKit Mage with a horned skull mask, feather collar and a glowing staff ----------
-function skullMask() {
-  const g = new THREE.Group();
-  const bone = new THREE.MeshLambertMaterial({ color: '#efe8d6' }); patchMat(bone);
-  const horn = new THREE.MeshLambertMaterial({ color: '#3fa9e8' }); patchMat(horn);
-  const dark = new THREE.MeshLambertMaterial({ color: '#1a1420' }); patchMat(dark);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 10), bone); skull.scale.set(1.0, 0.92, 1.0); g.add(skull);
-  const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.22, 0.5), bone); jaw.position.set(0, -0.38, 0.12); g.add(jaw);
-  for (const sd of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), dark); eye.position.set(sd * 0.19, 0.0, 0.42); eye.scale.z = 0.5; g.add(eye);
-    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), glowMat('#7fe3ff')); glow.position.set(sd * 0.19, 0.0, 0.47); g.add(glow);
-    // curled horn: a torus arc swept back and up
-    const h = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.085, 6, 12, Math.PI * 1.25), horn);
-    h.position.set(sd * 0.5, 0.28, -0.05); h.rotation.set(0, sd > 0 ? -0.5 : Math.PI + 0.5, sd > 0 ? 0.2 : -0.2); g.add(h);
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.3, 6), horn); tip.position.set(sd * 0.82, 0.5, -0.1); tip.rotation.z = -sd * 0.6; g.add(tip);
-  }
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.12, 3), dark); nose.position.set(0, -0.16, 0.48); nose.rotation.x = Math.PI; g.add(nose);
-  for (let i = 0; i < 5; i++) { const t = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.04), bone); t.position.set(-0.2 + i * 0.1, -0.28, 0.4); g.add(t); }
-  return g;
-}
-function featherCollar() {
-  const g = new THREE.Group(), cols = ['#3c7a3a', '#c9a24a', '#2f5f8f', '#3c7a3a'];
-  for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; const m = new THREE.MeshLambertMaterial({ color: cols[i % cols.length] }); patchMat(m);
-    const f = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.42, 4), m); f.position.set(Math.cos(a) * 0.36, -0.05, Math.sin(a) * 0.36); f.rotation.set(Math.sin(a) * 2.4, 0, -Math.cos(a) * 2.4); g.add(f); }
-  return g;
-}
-const HERO_ANIM = { idle: 'Idle', run: 'Running_A', shoot: '1H_Ranged_Shooting', cast: 'Spellcast_Shoot', swing: 'Throw', hit: 'Hit_A', die: 'Death_A', cheer: 'Cheer' };
-// kind: archer | falconer | sandmage | nomad ; o: { height, tint:{body,cape}, weapon:'bow'|'staff'|'axe', weaponTint, shaman }
-export function makeHeroRig(kind, o = {}) {
-  const g = cache[kind]; if (!g) return null;
-  const rig = SkeletonUtils.clone(g.scene); const { root, s } = normalise(rig, o.height || 1.3);
-  const mats = collectMats(rig, (m) => {
-    if (o.shaman && /Hat/.test(m.name)) m.visible = false;
-    if (o.shaman && /Head/.test(m.name)) m.visible = false;
-    if (o.tint && /Body|Arm|Leg/.test(m.name) && o.tint.body) m.material.color.multiply(new THREE.Color(o.tint.body));
-    if (o.tint && /Cape/.test(m.name) && o.tint.cape) m.material.color.multiply(new THREE.Color(o.tint.cape));
-    if (o.tint && /Hat|Hood/.test(m.name) && o.tint.cape) m.material.color.multiply(new THREE.Color(o.tint.cape));
-  });
-  const attach = (n, obj, pos, rot, sc = 1) => { const b = rig.getObjectByName(n); if (!b || !obj) return; const h = new THREE.Group(); h.add(obj); if (pos) h.position.set(...pos); if (rot) h.rotation.set(...rot); h.scale.setScalar(sc / s); b.add(h); return h; };
-  if (o.shaman) {
-    attach('head', skullMask(), [0, 0.55, 0.05], null, 0.5);
-    attach('chest', featherCollar(), [0, 0.42, 0], null, 0.7);
-  }
-  const w = o.weapon;
-  if (w === 'bow') attach('handslotl', weapon('bow', o.weaponTint), [0, 0, 0], [0, 0, Math.PI / 2], 1.15);
-  else if (w === 'staff') { // gnarled wooden staff with a glowing orb in a crook
-    const st = new THREE.Group(), wm = patchMat(new THREE.MeshLambertMaterial({ color: o.weaponTint || '#5a3a22' }));
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.03, 1.0, 6), wm); shaft.position.y = 0.05; st.add(shaft);
-    const crook = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.022, 5, 10, Math.PI * 1.4), wm); crook.position.set(0.02, 0.6, 0); crook.rotation.z = -0.4; st.add(crook);
-    if (o.orb) { const orb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), glowMat(o.orb)); orb.position.set(0, 0.6, 0); st.add(orb); const hal = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), glowMat(o.orb, 0.25)); hal.position.copy(orb.position); st.add(hal); }
-    attach('handslotr', st, [0, -0.25, 0], [0, 0, Math.PI / 2], 1.0); }
-  else if (w === 'axe') attach('handslotr', weapon('axe', '#c8b090'), [0, 0, 0], null, 0.75);
-  const A = animApi(rig, g.animations, HERO_ANIM, ['hit', 'die', 'cheer', 'shoot', 'cast', 'swing']);
-  A.reset();
-  return Object.assign(A, { root, rig, flash: flashApi(mats) });
+// meshes of a piece with their transforms baked, for instancing: [{ geometry, material }] plus its height
+const partCache = {};
+export function pieceParts(name) {
+  if (partCache[name] !== undefined) return partCache[name];
+  const src = srcOf(name); if (!src) return (partCache[name] = null);
+  src.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(src.matrixWorld).invert(), out = [];
+  const box = new THREE.Box3();
+  src.traverse(o => { if (o.isMesh) { const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld); const g = o.geometry.clone().applyMatrix4(m); g.computeBoundingBox(); box.union(g.boundingBox); out.push({ geometry: g, material: fixMat(o.material) }); } });
+  out.h = box.max.y - box.min.y; out.w = Math.max(box.max.x - box.min.x, box.max.z - box.min.z); out.minY = box.min.y;
+  return (partCache[name] = out);
 }
 
-// ---------- skeleton rigs (husks, brutes, the colossus, Kael) ----------
-const SK_ANIM = { idle: 'Idle_Combat', walk: 'Walking_D_Skeletons', run: 'Running_C', attack: '1H_Melee_Attack_Chop', swing: '1H_Melee_Attack_Chop', hit: 'Hit_A', die: 'Death_C_Skeletons', spawn: 'Skeletons_Awaken_Floor', spin: '2H_Melee_Attack_Spin', cast: 'Spellcast_Shoot', shoot: '1H_Melee_Attack_Chop', cheer: 'Spellcast_Summon' };
-// o: { file:'skwarrior'|'skminion', height, tint, eyes, right:'blade'|'axe', left:'shield', crown, hideHelmet }
-export function makeSkelRig(o) {
-  const g = cache[o.file], clips = cache.skwarrior; if (!g || !clips) return null;
-  const rig = SkeletonUtils.clone(g.scene); const { root, s } = normalise(rig, o.height || 1.05);
-  const mats = collectMats(rig, (m) => {
-    if (o.hideHelmet && /Helmet/.test(m.name)) m.visible = false;
-    if (/Eyes/.test(m.name)) { m.material = new THREE.MeshBasicMaterial({ color: o.eyes || '#ff3a2a', toneMapped: false }); return; }
+// ---------- characters ----------
+const CLIP = { idle: ['Idle_A'], idle2: ['Idle_B'], walk: ['Walking_A'], run: ['Running_A'], hit: ['Hit_A'], die: ['Death_A'], spawn: ['Spawn_Ground', 'Skeletons_Awaken_Floor'], cheer: ['Cheering', 'Idle_B'],
+  chop: ['Chopping', 'Melee_1H_Attack_Chop'], slash: ['Melee_1H_Attack_Slice_Diagonal', 'Melee_1H_Attack_Chop'], chop1: ['Melee_1H_Attack_Chop'], heavy: ['Melee_2H_Attack_Chop', 'Melee_1H_Attack_Chop'],
+  spin: ['Melee_2H_Attack_Spin', 'Melee_1H_Attack_Chop'], dual: ['Melee_Dualwield_Attack_Slice', 'Melee_1H_Attack_Chop'], punch: ['Melee_Unarmed_Attack_Punch_A', 'Melee_1H_Attack_Chop'], block: ['Melee_Block_Attack', 'Melee_1H_Attack_Chop'],
+  bow: ['Ranged_Bow_Release', 'Ranged_1H_Shoot', 'Throw'], shoot: ['Ranged_1H_Shoot', 'Throw'], shoot2: ['Ranged_2H_Shoot', 'Ranged_1H_Shoot'], cast: ['Ranged_Magic_Shoot', 'Throw'], spell: ['Ranged_Magic_Spellcasting', 'Ranged_Magic_Shoot'],
+  summon: ['Ranged_Magic_Summon', 'Ranged_Magic_Raise', 'Ranged_Magic_Shoot'], throw: ['Throw'], wave: ['Waving', 'Idle_B'], sit: ['Sit_Floor_Idle', 'Idle_A'], taunt: ['Skeletons_Taunt', 'Idle_B'] };
+const ONCE = new Set(['hit', 'die', 'spawn', 'cheer', 'slash', 'chop1', 'heavy', 'spin', 'dual', 'punch', 'block', 'bow', 'shoot', 'shoot2', 'cast', 'spell', 'summon', 'throw', 'taunt', 'wave']);
+const glow = (c, op = 1) => new THREE.MeshBasicMaterial({ color: c, transparent: op < 1, opacity: op, toneMapped: false, depthWrite: op >= 1 });
+function weapon(name, tint) {
+  const src = cache.weapons && cache.weapons.scene.getObjectByName(name); if (!src) return null;
+  const o = src.clone(true); o.position.set(0, 0, 0);
+  o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); if (tint) m.material.color.multiply(new THREE.Color(tint)); fixMat(m.material); m.castShadow = true; } });
+  return o;
+}
+// name: character file (lower case); o: { height, tint, right, left, rightTint, eyes, orb, emissive, hide, carry, shadows }
+export function makeChar(name, o = {}) {
+  const g = cache['c_' + name], lib = cache[LARGE.has(name) ? 'anim_large' : 'anim_medium']; if (!g || !lib) return null;
+  const rig = SkeletonUtils.clone(g.scene);
+  const root = new THREE.Group(), inner = new THREE.Group(); root.add(inner); inner.add(rig);
+  const box = new THREE.Box3().setFromObject(rig); const h = box.max.y - box.min.y || 1;
+  const s = (o.height || 1.6) / h; rig.scale.setScalar(s); rig.position.y = -box.min.y * s; inner.rotation.y = Math.PI / 2;
+  const mats = [];
+  rig.traverse(m => { if (m.isMesh || m.isSkinnedMesh) {
+    m.material = m.material.clone(); m.frustumCulled = false; m.castShadow = o.shadows !== false; m.receiveShadow = false;
+    if (o.hide && o.hide.test(m.name)) m.visible = false;
+    if (/Eyes/i.test(m.name) && o.eyes) { m.material = glow(o.eyes); return; }
     if (o.tint) m.material.color.multiply(new THREE.Color(o.tint));
-  });
-  const attach = (n, obj, sc = 0.62) => { const b = rig.getObjectByName(n); if (!b || !obj) return; const h = new THREE.Group(); h.add(obj); h.scale.setScalar(sc / s); b.add(h); };
-  if (o.right) attach('handslotr', weapon(o.right, o.tint));
-  if (o.left) attach('handslotl', weapon(o.left, o.tint));
-  if (o.crown) { const gm = new THREE.MeshStandardMaterial({ color: '#f0c040', metalness: 0.7, roughness: 0.3, emissive: '#3a2a00' }); patchMat(gm); const cr = new THREE.Group();
-    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; const sp = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.2, 4), gm); sp.position.set(Math.cos(a) * 0.2, 0.1, Math.sin(a) * 0.2); cr.add(sp); }
-    cr.add(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.21, 0.07, 16), gm)); cr.position.y = 0.58; const b = rig.getObjectByName('head'); if (b) b.add(cr); }
-  const A = animApi(rig, clips.animations, SK_ANIM, ['attack', 'swing', 'hit', 'die', 'spawn', 'spin', 'cast', 'shoot', 'cheer']);
-  A.reset();
-  return Object.assign(A, { root, rig, flash: flashApi(mats) });
+    if (o.emissive) { m.material.emissive = new THREE.Color(o.emissive); m.material.emissiveIntensity = o.emissiveI || 0.4; }
+    fixMat(m.material); mats.push(m.material);
+  } });
+  const attach = (bone, obj, sc = 1) => { const b = rig.getObjectByName(bone); if (!b || !obj) return null; const hold = new THREE.Group(); hold.add(obj); hold.scale.setScalar(sc); b.add(hold); return hold; };
+  if (o.right) attach('handslotr', weapon(o.right, o.rightTint));
+  if (o.left) attach('handslotl', weapon(o.left, o.leftTint));
+  if (o.orb) { const orb = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10), glow(new THREE.Color(o.orb).multiplyScalar(2.2))); const hal = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 10), glow(o.orb, 0.28)); const grp = new THREE.Group(); grp.add(orb, hal); grp.position.y = o.orbY ?? 1.05; attach('handslotr', grp); }
+  let carry = null; if (o.carry) { carry = piece('lumber'); if (carry) { carry.scale.setScalar(0.75); carry.rotation.set(0, Math.PI / 2, 0.2); carry.position.set(0, 0.35, -0.25); attach('chest', carry); carry.visible = false; } }
+  const mixer = new THREE.AnimationMixer(rig), actions = {};
+  const clips = lib.animations;
+  for (const [k, list] of Object.entries(CLIP)) { const c = list.map(n => clips.find(x => x.name === n)).find(Boolean); if (c) { const a = mixer.clipAction(c); if (ONCE.has(k)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = k === 'die'; } actions[k] = a; } }
+  let cur = null, lock = 0, flashT = -1;
+  const play = (k, fade = 0.18) => { const a = actions[k]; if (!a || cur === a) return; a.reset().play(); if (cur) cur.crossFadeTo(a, fade, false); cur = a; };
+  const e0 = mats.map(m => ({ c: m.emissive ? m.emissive.clone() : new THREE.Color(0), i: m.emissiveIntensity || 0 }));
+  const api = {
+    root, rig, mixer, name,
+    state(k) { if (lock > 0 && k !== 'die') return; play(k); },
+    once(k, dur, speed = 1) { const a = actions[k]; if (!a) return; a.timeScale = speed; if (cur === a) a.reset(); play(k, 0.08); lock = dur ?? a.getClip().duration / speed * 0.85; },
+    update(dt) { if (lock > 0) lock -= dt; mixer.update(dt); },
+    reset() { lock = 0; cur = null; mixer.stopAllAction(); play('idle', 0); api.flash(0); root.visible = true; },
+    speed(k, v) { if (actions[k]) actions[k].timeScale = v; },
+    carry(v) { if (carry) carry.visible = v; },
+    flash(t) { if (t === flashT) return; flashT = t; mats.forEach((m, i) => { if (!m.emissive) return; if (t === 1) { m.emissive.set('#ffffff'); m.emissiveIntensity = 0.8; } else if (t === 2) { m.emissive.set('#5ab8ff'); m.emissiveIntensity = 0.5; } else { m.emissive.copy(e0[i].c); m.emissiveIntensity = e0[i].i; } }); },
+    has: (k) => !!actions[k],
+  };
+  play('idle', 0); mixer.update(Math.random() * 1.5);
+  return api;
 }
 
-// ---------- Quaternius monsters (shades = ghost, fiends = demon) ----------
-const MON_ANIM = {
-  flying: { idle: 'Flying_Idle', walk: 'Flying_Idle', run: 'Fast_Flying', attack: 'Headbutt', hit: 'HitReact', die: 'Death' },
-  big: { idle: 'Idle', walk: 'Walk', run: 'Run', attack: 'Weapon', hit: 'HitReact', die: 'Death', cast: 'Wave' },
-};
-export function makeMonRig(o) {
-  const g = cache['mon_' + o.m]; if (!g) return null;
-  const rig = SkeletonUtils.clone(g.scene); const { root } = normalise(rig, o.height || 1);
-  const mats = collectMats(rig, (m) => { const mt = m.material; if (o.color) { mt.color.set(o.color); } if (o.mul) mt.color.multiply(new THREE.Color(o.mul)); mt.metalness = 0; mt.roughness = 0.85;
-    if (o.glow) { mt.emissive = new THREE.Color(o.glow); mt.emissiveIntensity = o.glowI || 0.5; } if (o.opacity) { mt.transparent = true; mt.opacity = o.opacity; mt.depthWrite = false; } });
-  const A = animApi(rig, g.animations, MON_ANIM[o.fam], ['attack', 'hit', 'die', 'cast']);
-  A.reset(); A.mixer.update(Math.random() * 2);
-  return Object.assign(A, { root, rig, flash: flashApi(mats) });
+// ---------- Quaternius rigs (spider in env.glb, ghost) ----------
+export function makeQuat(file, o = {}) {
+  let src, clips;
+  if (file === 'spider') { if (!cache.env) return null; src = cache.env.scene.getObjectByName('spider'); clips = cache.env.animations.filter(a => /Spider/.test(a.name)); }
+  else { const g = cache[file]; if (!g) return null; src = g.scene; clips = g.animations; }
+  if (!src) return null;
+  const rig = SkeletonUtils.clone(src); rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); rig.scale.set(1, 1, 1);
+  const root = new THREE.Group(), inner = new THREE.Group(); root.add(inner); inner.add(rig);
+  rig.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(rig); const h = (o.byWidth ? Math.max(box.max.x - box.min.x, box.max.z - box.min.z) : box.max.y - box.min.y) || 1;
+  const s = (o.size || 1) / h; rig.scale.setScalar(s); rig.position.y = -box.min.y * s; inner.rotation.y = o.yaw ?? Math.PI / 2;
+  const mats = [];
+  rig.traverse(m => { if (m.isMesh || m.isSkinnedMesh) { m.material = m.material.clone(); m.frustumCulled = false; m.castShadow = true; if (o.color) m.material.color.set(o.color); if (o.mul) m.material.color.multiply(new THREE.Color(o.mul));
+    m.material.metalness = 0; m.material.roughness = 0.8; if (o.glow) { m.material.emissive = new THREE.Color(o.glow); m.material.emissiveIntensity = o.glowI || 0.5; } if (o.opacity) { m.material.transparent = true; m.material.opacity = o.opacity; m.material.depthWrite = false; }
+    patchMat(m.material); mats.push(m.material); } });
+  const mixer = new THREE.AnimationMixer(rig), actions = {};
+  for (const [k, n] of Object.entries(o.map || {})) { const c = clips.find(x => x.name.replace(/^.*\|/, '') === n); if (c) { const a = mixer.clipAction(c); if (['attack', 'hit', 'die', 'spawn'].includes(k)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = k === 'die'; } actions[k] = a; } }
+  let cur = null, lock = 0, flashT = -1;
+  const play = (k, fade = 0.15) => { const a = actions[k] || (k === 'run' ? actions.walk : null); if (!a || cur === a) return; a.reset().play(); if (cur) cur.crossFadeTo(a, fade, false); cur = a; };
+  const e0 = mats.map(m => ({ c: m.emissive ? m.emissive.clone() : new THREE.Color(0), i: m.emissiveIntensity || 0 }));
+  const api = {
+    root, rig, mixer,
+    state(k) { if (lock > 0 && k !== 'die') return; play(k); },
+    once(k, dur, speed = 1) { const a = actions[k]; if (!a) return; a.timeScale = speed; if (cur === a) a.reset(); play(k, 0.06); lock = dur ?? a.getClip().duration * 0.85; },
+    update(dt) { if (lock > 0) lock -= dt; mixer.update(dt); },
+    reset() { lock = 0; cur = null; mixer.stopAllAction(); play('idle', 0); api.flash(0); root.visible = true; },
+    speed(k, v) { const a = actions[k]; if (a) a.timeScale = v; },
+    carry() {}, has: (k) => !!actions[k],
+    flash(t) { if (t === flashT) return; flashT = t; mats.forEach((m, i) => { if (t === 1) { m.emissive.set('#ffffff'); m.emissiveIntensity = 0.8; } else { m.emissive.copy(e0[i].c); m.emissiveIntensity = e0[i].i; } }); },
+  };
+  play('idle', 0); mixer.update(Math.random() * 2);
+  return api;
 }

@@ -1,0 +1,121 @@
+// Hollowfire asset pipeline: picks CC0 KayKit / Quaternius models from /home/claude/kits, compresses them and writes assets/models/*.glb
+//   c_<name>.glb   one rigged character (no clips, 512 px texture)
+//   anim_medium.glb / anim_large.glb   only the clips the game uses (they play on any KayKit rig of that size by bone name)
+//   weapons.glb / env.glb   many small models in one file, each under a root node named after it
+// Sources (all CC0): github.com/GeorgeQLe/assets-kaykit-3d-characters, GeorgeQLe/assets-kaykit-3d-props,
+// KayKit-Game-Assets/KayKit-Medieval-Hexagon-Pack-1.0, trebeljahr/quaternius-showcase (Quaternius spider, bonfire).
+// Run: node tools/build_assets.mjs   (needs the kits cloned, see BRIEF.md)
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { mergeDocuments, prune, dedup, textureCompress, meshopt, unpartition, resample } from '@gltf-transform/functions';
+import { MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer';
+import sharp from 'sharp';
+import fs from 'fs';
+import path from 'path';
+
+await MeshoptEncoder.ready; await MeshoptDecoder.ready;
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder });
+const KC = '/home/claude/kits/assets-kaykit-3d-characters/assets/kaykit', KP = '/home/claude/kits/assets-kaykit-3d-props/assets/kaykit';
+const HEX = '/home/claude/kits/KayKit-Medieval-Hexagon-Pack-1.0/addons/kaykit_medieval_hexagon_pack/Assets/gltf', Q = '/home/claude/kits/quaternius-showcase/public/glb';
+const NM = '/home/claude/kits/tilakverse-assets/quaternius/stylized-nature-megakit/glTF';
+const OUT = 'assets/models'; fs.mkdirSync(OUT, { recursive: true });
+const find = (root, name) => { const hits = []; const walk = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) { if (!/fbx|obj|unity/i.test(f.name)) walk(p); } else if (f.name === name) hits.push(p); } }; walk(root); return hits.sort((a, b) => a.length - b.length)[0]; };
+
+const CHARS = ['Barbarian', 'Ranger', 'Rogue', 'Knight', 'Druid', 'Mage', 'Rogue_Hooded', 'Witch', 'Cleric', 'Marksman', 'PlantWarrior', 'BlackKnight', 'Paladin_with_Helmet', 'Werewolf_Wolf', 'Necromancer', 'Tiefling',
+  'Farmer_A', 'Farmer_B', 'Caveman', 'Skeleton_Minion', 'Skeleton_Warrior', 'Skeleton_Rogue', 'Skeleton_Mage', 'Skeleton_Golem', 'Monstrosity', 'FrostGolem', 'Lorekeeper'];
+const ANIMS = {
+  medium: { files: ['General', 'MovementBasic', 'CombatMelee', 'CombatRanged', 'Tools', 'Simulation', 'Special'], clips: ['Idle_A', 'Idle_B', 'Hit_A', 'Death_A', 'Death_B', 'Spawn_Ground', 'Throw', 'Walking_A', 'Walking_B', 'Running_A', 'Running_B',
+    'Melee_1H_Attack_Chop', 'Melee_1H_Attack_Slice_Diagonal', 'Melee_2H_Attack_Chop', 'Melee_2H_Attack_Spin', 'Melee_Dualwield_Attack_Slice', 'Melee_Unarmed_Attack_Punch_A', 'Melee_Block_Attack',
+    'Ranged_Bow_Release', 'Ranged_Bow_Draw', 'Ranged_1H_Shoot', 'Ranged_2H_Shoot', 'Ranged_Magic_Shoot', 'Ranged_Magic_Spellcasting', 'Ranged_Magic_Summon', 'Ranged_Magic_Raise',
+    'Chopping', 'Chop', 'Cheering', 'Waving', 'Sit_Floor_Idle', 'Skeletons_Awaken_Floor', 'Skeletons_Walking', 'Skeletons_Idle', 'Skeletons_Death', 'Skeletons_Taunt'] },
+  large: { files: ['General', 'MovementBasic', 'CombatMelee', 'Special', 'Simulation'], clips: null },
+};
+const WEAPONS = { axe: 'axe_1handed.gltf', axe2: 'axe_2handed.gltf', sword: 'sword_1handed.gltf', sword2: 'sword_2handed.gltf', bow: 'bow_withString.gltf', crossbow: 'crossbow_1handed.gltf', staff: 'staff.gltf', druidstaff: 'druid_staff.gltf',
+  wand: 'wand.gltf', shield: 'shield_round.gltf', shieldsq: 'shield_square_color.gltf', shieldsp: 'shield_spikes_color.gltf', dagger: 'dagger.gltf', book: 'spellbook_open.gltf', quiver: 'quiver.gltf',
+  skblade: 'Skeleton_Blade.gltf', skaxe: 'Skeleton_Axe.gltf', skstaff: 'Skeleton_Staff.gltf', skshield: 'Skeleton_Shield_Small_A.gltf', golemaxe: 'Skeleton_Golem_Axe.gltf',
+  hammer: 'hammer_B.gltf', pshield: 'shield_B.gltf', scythe: 'scythe.gltf', halberd: 'halberd.gltf', staffB: 'staff_B.gltf', staffD: 'staff_D.gltf', swordF: 'sword_F.gltf' };
+const ENV = {
+  // KayKit Medieval Hexagon (camp buildings and nature)
+  tent: 'tent', home_A: 'building_home_A_blue', home_B: 'building_home_B_blue', tower_base: 'building_tower_base_blue', tower_A: 'building_tower_A_blue', tower_B: 'building_tower_B_blue',
+  lumbermill: 'building_lumbermill_blue', well: 'building_well_blue', church: 'building_church_blue', windmill: 'building_windmill_blue', blacksmith: 'building_blacksmith_blue', market: 'building_market_blue',
+  scaffolding: 'building_scaffolding', stage_A: 'building_stage_A', stage_B: 'building_stage_B', stage_C: 'building_stage_C', ruin: 'building_destroyed',
+  tree_A: 'tree_single_A', tree_B: 'tree_single_B', tree_A_cut: 'tree_single_A_cut', tree_B_cut: 'tree_single_B_cut', trees_A: 'trees_A_large', trees_B: 'trees_B_large', trees_Am: 'trees_A_medium',
+  rock_A: 'rock_single_A', rock_B: 'rock_single_B', rock_C: 'rock_single_C', rock_D: 'rock_single_D', rock_E: 'rock_single_E',
+  barrel: 'barrel', crate: 'crate_A_big', crate2: 'crate_B_small', lumber: 'resource_lumber', stone: 'resource_stone', sack: 'sack', wheelbarrow: 'wheelbarrow', weaponrack: 'weaponrack', target: 'target', bucket_arrows: 'bucket_arrows', fence_wood: 'fence_wood_straight',
+  // KayKit Halloween Bits (dark forest dressing)
+  lantern: 'lantern_standing', post_lantern: 'post_lantern', post_skull: 'post_skull', shrine: 'shrine', shrine_candles: 'shrine_candles', skull_candle: 'skull_candle', candles: 'candle_triple',
+  grave_A: 'grave_A', grave_B: 'grave_B', gravestone: 'gravestone', gravemarker: 'gravemarker_A', fence_iron: 'fence', fence_broken: 'fence_broken', arch: 'arch', crypt: 'crypt', coffin: 'coffin',
+  dead_L: 'tree_dead_large', dead_M: 'tree_dead_medium', dead_S: 'tree_dead_small', dead_D: 'tree_dead_large_decorated', pine_O: 'tree_pine_orange_medium', pine_Y: 'tree_pine_yellow_medium',
+  pumpkin: 'pumpkin_orange_jackolantern', haybale: 'haybale', wagon: 'wagon', ribcage: 'ribcage', bone: 'bone_A', skull: 'skull', scarecrow: 'scarecrow', plaque_candles: 'plaque_candles',
+  // KayKit Resource Bits (wood piles by the fire)
+  logstack: 'Wood_Log_Stack', planks: 'Wood_Planks_Stack_Medium', gems_pile: 'Gems_Pile_Small',
+  // Quaternius (CC0)
+  bonfire: 'Q:survival_pack/Bonfire', spider: 'Q:easy_enemies_pack/Spider',
+};
+const envPath = (v) => {
+  if (v.startsWith('Q:')) return `${Q}/${v.slice(2)}.glb`;
+  return find(HEX, v + '.gltf') || find(`${KP}/halloween-bits-1.0`, v + '.gltf') || find(`${KP}/resource-bits-1.0`, v + '.gltf');
+};
+
+async function finish(doc, file, tex = 512, level = 'medium') {
+  await doc.transform(dedup(), prune(), textureCompress({ encoder: sharp, resize: [tex, tex], targetFormat: 'webp', quality: 82 }), unpartition(), meshopt({ encoder: MeshoptEncoder, level }));
+  await io.write(`${OUT}/${file}`, doc); return fs.statSync(`${OUT}/${file}`).size;
+}
+// group a document's scene under one named root node, then merge it into the target
+async function mergeNamed(target, file, name) {
+  const src = await io.read(file); const scene = src.getRoot().getDefaultScene() || src.getRoot().listScenes()[0];
+  const root = src.createNode(name); for (const c of scene.listChildren()) { scene.removeChild(c); root.addChild(c); } scene.addChild(root);
+  for (const a of src.getRoot().listAnimations()) a.setName(a.getName().replace(/^.*\|/, ''));
+  mergeDocuments(target, src);
+}
+function collapseScenes(doc) { const sc = doc.getRoot().listScenes(); const main = sc[0]; for (const s of sc.slice(1)) { for (const c of s.listChildren()) { s.removeChild(c); main.addChild(c); } s.dispose(); } doc.getRoot().setDefaultScene(main); }
+
+const only = process.argv[2];
+let total = 0;
+if (!only || only === 'chars') for (const n of CHARS) {
+  const f = find(KC, n + '.glb'); if (!f) { console.log('missing', n); continue; }
+  const doc = await io.read(f); for (const a of doc.getRoot().listAnimations()) a.dispose();
+  // a few characters keep their texture as a separate png: attach it when the glb has none
+  if (!doc.getRoot().listTextures().length) console.log('no texture in', n);
+  const s = await finish(doc, `c_${n.toLowerCase()}.glb`); total += s; console.log('char', n, (s / 1024 | 0) + ' KB');
+}
+if (!only || only === 'anims') for (const [rig, A] of Object.entries(ANIMS)) {
+  const R = rig === 'medium' ? 'Rig_Medium' : 'Rig_Large', dir = `${KC}/character-animations-1.1/Animations/gltf/${R}`;
+  const doc = await io.read(`${dir}/${R}_${A.files[0]}.glb`);
+  for (const f of A.files.slice(1)) { const src = await io.read(`${dir}/${R}_${f}.glb`); mergeDocuments(doc, src); }
+  collapseScenes(doc);
+  const seen = new Set();
+  for (const a of doc.getRoot().listAnimations()) { const n = a.getName(); if ((A.clips && !A.clips.includes(n)) || seen.has(n) || n === 'T-Pose') a.dispose(); else seen.add(n); }
+  for (const m of doc.getRoot().listMeshes()) m.dispose(); for (const s of doc.getRoot().listSkins()) s.dispose();
+  // keep rotations for every bone, translation only for the hips/root (scale and limb translations never change in these clips)
+  for (const a of doc.getRoot().listAnimations()) for (const ch of a.listChannels()) {
+    const p = ch.getTargetPath(), n = (ch.getTargetNode() && ch.getTargetNode().getName()) || '';
+    if (p === 'scale' || (p === 'translation' && !/^(hips|root)$/i.test(n))) { const sm = ch.getSampler(); ch.dispose(); if (sm) sm.dispose(); }
+  }
+  await doc.transform(resample({ tolerance: 2e-4 }));
+  const s = await finish(doc, `anim_${rig}.glb`, 512, 'high'); total += s; console.log('anims', rig, [...seen].length, 'clips', (s / 1024 | 0) + ' KB');
+}
+if (!only || only === 'weapons') {
+  const doc = new (await import('@gltf-transform/core')).Document(); doc.createBuffer(); doc.createScene('weapons');
+  for (const [k, file] of Object.entries(WEAPONS)) { const f = find(KC, file) || find(`${KP}/fantasy-weapons-bits-1.0`, file); if (!f) { console.log('missing weapon', file); continue; } await mergeNamed(doc, f, k); }
+  collapseScenes(doc);
+  const s = await finish(doc, 'weapons.glb', 256); total += s; console.log('weapons', (s / 1024 | 0) + ' KB');
+}
+if (!only || only === 'env') {
+  const doc = new (await import('@gltf-transform/core')).Document(); doc.createBuffer(); doc.createScene('env');
+  for (const [k, v] of Object.entries(ENV)) { const f = envPath(v); if (!f) { console.log('missing env', v); continue; } await mergeNamed(doc, f, k); }
+  collapseScenes(doc);
+  const s = await finish(doc, 'env.glb', 512); total += s; console.log('env', (s / 1024 | 0) + ' KB');
+}
+// Quaternius Stylized Nature MegaKit (github.com/tilakpatell/tilakverse-assets, CC0): trees, rocks, grass, flowers
+const NATURE = ['Pine_1', 'Pine_3', 'Pine_5', 'GiantPine_1', 'GiantPine_4', 'TallThick_1', 'TallThick_3', 'DeadTree_1', 'DeadTree_3', 'DeadTree_5', 'TwistedTree_1', 'TwistedTree_3',
+  'Rock_Big_1', 'Rock_Big_2', 'Rock_Medium_1', 'Rock_Medium_2', 'Rock_Medium_3', 'Bush_Common', 'Bush_Large', 'Bush_Common_Flowers', 'Fern_1', 'Grass_Common_Short', 'Grass_Common_Tall', 'Grass_Wispy_Tall', 'Grass_Wide_Short',
+  'Mushroom_Common', 'Mushroom_RedCap', 'Mushroom_Oyster', 'Plant_2', 'Plant_7', 'Flower_2_Group', 'Flower_3_Group', 'Clover_1'];
+if (!only || only === 'nature') {
+  const doc = new (await import('@gltf-transform/core')).Document(); doc.createBuffer(); doc.createScene('nature');
+  for (const n of NATURE) { const f = `${NM}/${n}.gltf`; if (!fs.existsSync(f)) { console.log('missing nature', n); continue; } await mergeNamed(doc, f, n); }
+  collapseScenes(doc);
+  for (const m of doc.getRoot().listMaterials()) { const t = m.getNormalTexture(); if (t) m.setNormalTexture(null); m.setMetallicFactor(0); }
+  const s = await finish(doc, 'nature.glb', 512); total += s; console.log('nature', (s / 1024 | 0) + ' KB', 'tris', doc.getRoot().listMeshes().reduce((a, m) => a + m.listPrimitives().reduce((b, p) => b + (p.getIndices() ? p.getIndices().getCount() / 3 : 0), 0), 0));
+}
+console.log('total', (total / 1024 | 0) + ' KB');
