@@ -1,6 +1,7 @@
 // Hollowfire — HTML interface: home hub, campaign, heroes, armory, summon, shop, quests, pass, tribe, HUD and build sheet.
 import { VERSION, HEROES, HERO_IDS, BUILDINGS, BUILD_ORDER, DIFFS, SHAMAN, FEED, SUMMON, UPGRADES, upCost, MAX_LV, MAX_STARS, STAR_COST, heroMul, lvCost, ENEMIES,
-  GEAR_SLOTS, GEAR_RNAME, GEAR_RCOL, GEAR_MAXLV, gearLvCost, gearStats, CHAPTERS, STAGES, stageInfo, recPower, BLESSINGS, RUSH, MODE_UNLOCK, endlessReward, rushReward, WIN_GEMS } from './data.js';
+  GEAR_SLOTS, GEAR_RNAME, GEAR_RCOL, GEAR_MAXLV, gearLvCost, gearStats, CHAPTERS, STAGES, stageInfo, recPower, BLESSINGS, RUSH, MODE_UNLOCK, endlessReward, rushReward, WIN_GEMS,
+  VB, VB_ORDER, VRES, vRate, storeCap, vCapLv, KEEP_STAGE, BUILDER2_GEMS, V_HOURS } from './data.js';
 import { villagerCap, canAfford, costOf } from './sim.js';
 import * as M from './meta.js';
 
@@ -26,16 +27,16 @@ const SOUL = svgImg(SVG.soul), VILL = svgImg(SVG.vill);
 const BICON = { hut: 'i_chest_wood', torch: 'i_heart', tower: 'i_w_R', totem: 'i_shards', lodge: 'i_wood', well: 'i_gem' };
 const SLOTL = { weapon: 'w', armor: 'a', helm: 'h', charm: 'c' };
 const gearImg = (g) => IMG(`${SLOTL[g.slot]}_${g.rar}`);
-const RW_IMG = { gold: 'gold', gems: 'gems', scrolls: 'scrolls', stones: 'stones', xp: 'xp' };
+const RW_IMG = { gold: 'gold', gems: 'gems', scrolls: 'scrolls', stones: 'stones', xp: 'xp', wood: 'wood', stone: 'stone', food: 'food' };
+const VIMG = (id) => `assets/ui/v_${id}.png`;
 
 let app = null;
 export function init(a) {
   app = a; const root = $('#hf-ui');
   root.innerHTML = `
   <div class="hf-scr" id="hf-home">
-    <div class="top"><div class="me"><div class="av"><img src="${PORT('shaman')}"></div><div><div class="nm T">Hollow Shaman</div><div class="pw"><img src="${IMG('power')}"><span id="hf-pw"></span></div></div></div>
-      <div class="curs" id="hf-curs"></div><button class="sq" id="hf-set" style="margin-top:2px">${SVG.gear}</button></div>
-    <div class="logo"><h1 class="T">Hollowfire</h1></div>
+    <div id="hf-vlab"></div><div class="top"><div class="me"><div class="av"><img src="${PORT('shaman')}"></div><div><div class="nm T">Hollow Shaman</div><div class="pw"><img src="${IMG('power')}"><span id="hf-pw"></span></div></div></div>
+      <div class="vres" id="hf-vres"></div><div class="curs" id="hf-curs"></div><button class="sq" id="hf-set" style="margin-top:2px">${SVG.gear}</button></div>
     <div class="side l">
       <button class="ib" data-go="login"><div class="bb"><img src="${IMG('chest_gold')}"></div><div class="lb">Login</div></button>
       <button class="ib" data-go="quests"><div class="bb"><img src="${IMG('book')}"></div><div class="lb">Quests</div></button>
@@ -46,9 +47,9 @@ export function init(a) {
       <button class="ib" data-go="heroes"><div class="bb"><img src="${PORT('kael')}" style="border-radius:12px;width:48px;height:48px"></div><div class="lb">Heroes</div></button>
       <button class="ib" data-go="summon"><div class="bb"><img src="${IMG('scrolls')}"></div><div class="lb">Summon</div></button>
       <button class="ib" data-go="armory"><div class="bb"><img src="${IMG('w_L')}"></div><div class="lb">Armory</div></button>
-      <button class="ib" data-go="tribe"><div class="bb"><img src="${IMG('wood')}"></div><div class="lb">Tribe</div></button>
+      <button class="ib" data-go="tribe"><div class="bb"><img src="${VIMG('keep')}"></div><div class="lb">Village</div></button>
     </div>
-    <button class="afk" id="hf-afk"><img src="${IMG('chest_open')}"><span class="T" id="hf-afkt" style="font-size:15px"></span></button>
+    <button class="afk" id="hf-afk"><img src="${IMG('chest_open')}"><span class="T" id="hf-afkt" style="font-size:15px"></span></button><button class="bchip" id="hf-bchip"></button>
     <div class="battle"><button class="B o" id="hf-battle">Battle</button><div class="st" id="hf-stage"></div></div>
     <button class="B x sm" id="hf-cont" style="position:absolute;right:calc(var(--sr) + 84px);bottom:calc(var(--sb) + 18px);display:none">Continue run</button>
     <div class="ver">v${VERSION}</div>
@@ -60,7 +61,7 @@ export function init(a) {
   ${page('shop', 'Shop', `<div style="flex:1;display:flex;flex-direction:column;gap:8px;min-width:0"><div class="tabs" id="hf-stabs"></div><div class="P2 hscroll" id="hf-shopv" style="flex:1;display:flex;gap:12px;padding:14px;align-items:center"></div></div>`)}
   ${page('quests', 'Daily Quests', `<div class="P scroll" style="flex:1;padding:10px;display:flex;flex-direction:column;gap:6px" id="hf-questsv"></div>`)}
   ${page('pass', 'Spirit Pass', `<div class="P" style="flex:1;padding:10px;display:flex;flex-direction:column;gap:8px;min-width:0" id="hf-passv"></div>`)}
-  ${page('tribe', 'Tribe', `<div class="scroll" style="flex:1;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px;align-content:start" id="hf-tribev"></div>`)}
+  ${page('tribe', 'Village', `<div class="scroll" style="flex:1;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;align-content:start" id="hf-tribev"></div>`)}
   <div class="hf-scr" id="hf-hud">
     <div class="tl"><div class="phase" id="hf-ph"><span class="pi" id="hf-phi"></span><span id="hf-pht"></span><span class="pb"><i id="hf-pb"></i></span></div>
       <div class="res"><span class="pill nop" id="hf-wood"></span><span class="pill nop" id="hf-soul"></span><span class="pill nop" id="hf-vill"></span></div></div>
@@ -76,7 +77,7 @@ export function init(a) {
     <div class="toast" id="hf-toast" style="opacity:0"></div><div id="hf-arrows"></div>
     <div class="P hf-sheet" id="hf-sheet"></div>
   </div>
-  ${modal('bless', 'Choose a blessing')}${modal('stage', '')}${modal('reward', 'Rewards')}${modal('end', '')}${modal('login', 'Daily Login')}${modal('set', 'Settings')}${modal('pause', 'Paused')}${modal('how', 'How to play')}${modal('pick', 'Equip')}${modal('item', '')}`;
+  ${modal('vb', '')}${modal('bless', 'Choose a blessing')}${modal('stage', '')}${modal('reward', 'Rewards')}${modal('end', '')}${modal('login', 'Daily Login')}${modal('set', 'Settings')}${modal('pause', 'Paused')}${modal('how', 'How to play')}${modal('pick', 'Equip')}${modal('item', '')}`;
   $('#hf-map .hd .ribbon').outerHTML = '<div class="tabs" id="hf-mtabs"></div>'; $('#hf-quests .hd .ribbon').outerHTML = '<div class="tabs" id="hf-qtabs"></div>';
   $('#hf-hud .res').insertAdjacentHTML('beforeend', '<span class="pill nop" id="hf-loot" style="display:none"></span>');
   root.insertAdjacentHTML('beforeend', '<div id="hf-dn"></div>');
@@ -86,7 +87,8 @@ export function init(a) {
   $('#hf-battle').onclick = () => { app.sfx.tap(); show('map'); };
   $('#hf-cont').onclick = () => { app.sfx.tap(); app.continueRun(); };
   $('#hf-set').onclick = () => { app.sfx.tap(); openSettings(); };
-  $('#hf-afk').onclick = () => { const p = M.claimAfk(app.meta); if (!p) { app.sfx.deny(); return; } app.sfx.buy(); app.saveMeta(); rewards([{ k: 'gold', n: p.gold }, { k: 'stones', n: p.stones }], 'Camp income'); home(); };
+  $('#hf-afk').onclick = () => { const got = M.vCollect(app.meta); const list = Object.entries(got).map(([k, n]) => ({ k, n })); if (!list.length) { app.sfx.deny(); toast(M.vFullAny(app.meta) ? 'The Storehouse is full: raise it to hold more' : 'Nothing to collect yet'); return; } app.sfx.buy(); app.saveMeta(); rewards(list, 'Collected'); home(); };
+  $('#hf-bchip').onclick = () => { app.sfx.tap(); const j = app.meta.village.jobs[0]; if (j) openVB(j.id); else show('tribe'); };
   press($('#hf-nova'), () => app.act('nova')); press($('#hf-feed'), () => app.act('feed')); press($('#hf-skip'), () => app.act('skip'));
   press($('#hf-spd'), () => { app.sfx.tap(); app.cycleSpeed(); }); press($('#hf-pause'), () => { app.sfx.tap(); openPause(); });
   setInterval(() => { if (cur === 'home') homeTick(); if (cur === 'shop') shopTick(); }, 1000);
@@ -94,11 +96,11 @@ export function init(a) {
 const page = (id, title, body) => `<div class="hf-scr pg" id="hf-${id}"><div class="hd"><button class="back" data-home>${SVG.back}</button><span class="ribbon">${title}</span><div class="curs" data-curs></div></div><div class="bd">${body}</div></div>`;
 const modal = (id, title) => `<div class="M" id="hf-m${id}"><div class="P"><span class="ribbon" ${title ? '' : 'style="display:none"'}>${title}</span><button class="xb">${SVG.x}</button><div class="mb"></div></div></div>`;
 function openModal(id, html, title) { const m = $(`#hf-m${id}`); m.querySelector('.mb').innerHTML = html; if (title !== undefined) { const r = m.querySelector('.ribbon'); r.textContent = title; r.style.display = title ? '' : 'none'; } m.classList.add('on'); return m; }
-function closeModal(id) { $(`#hf-m${id}`).classList.remove('on'); if (id === 'how' && app.onHowClose) { app.onHowClose(); app.onHowClose = null; } if (id === 'pause') app.pause(false); if (id === 'reward') nextReward(); if (cur && cur !== 'hud') show(cur); }
+function closeModal(id) { $(`#hf-m${id}`).classList.remove('on'); if (id === 'how' && app.onHowClose) { app.onHowClose(); app.onHowClose = null; } if (id === 'pause') app.pause(false); if (id === 'reward') nextReward(); if (id === 'vb') vbOpen = null; if (cur && cur !== 'hud') show(cur); }
 export function press(el, fn) { if (!el) return; el.style.touchAction = 'none'; el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fn(e); }); el.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true }); }
 const curPills = (m) => `<span class="pill"><img src="${IMG('gold')}">${fmt(m.gold)}<b class="plus" data-shop="gold">+</b></span><span class="pill"><img src="${IMG('gems')}">${fmt(m.gems)}<b class="plus" data-shop="deals">+</b></span>`;
 function bindPlus(root) { $$('[data-shop]', root).forEach(b => b.onclick = (e) => { e.stopPropagation(); app.sfx.tap(); shopTab = b.dataset.shop === 'gold' ? 'gold' : 'deals'; show('shop'); }); }
-function curs() { $$('[data-curs]').forEach(c => { c.innerHTML = curPills(app.meta); bindPlus(c); }); const hc = $('#hf-curs'); hc.innerHTML = curPills(app.meta) + `<span class="pill nop"><img src="${IMG('scrolls')}">${app.meta.scrolls}</span>`; bindPlus(hc); }
+function curs() { $$('[data-curs]').forEach(c => { c.innerHTML = curPills(app.meta); bindPlus(c); }); const hc = $('#hf-curs'); hc.innerHTML = curPills(app.meta); bindPlus(hc); }
 
 // ---------------------------------------------------------------- screens
 let cur = '';
@@ -115,11 +117,44 @@ function home() {
   $('#hf-stage').textContent = `Stage ${stageInfo(m.stage).name} · ${stageInfo(m.stage).chapter.name}`;
   $('#hf-cont').style.display = app.hasRunSave() ? '' : 'none';
   { const bb = $('#hf-battle'); let bd = bb.querySelector('.badge'); if (B.battle && !bd) bb.appendChild(h('<span class="badge">!</span>')); if (!B.battle && bd) bd.remove(); }
-  for (const [k, v] of Object.entries({ login: B.login, quests: B.quests, pass: B.pass, shop: B.shop, heroes: B.heroes, summon: B.summon, armory: B.gear, tribe: B.tribe })) {
+  for (const [k, v] of Object.entries({ login: B.login, quests: B.quests, pass: B.pass, shop: B.shop, heroes: B.heroes, summon: B.summon, armory: B.gear, tribe: B.village })) {
     const b = $(`.ib[data-go="${k}"]`); if (!b) continue; let bd = b.querySelector('.badge'); if (v && !bd) b.appendChild(h('<span class="badge">!</span>')); if (!v && bd) bd.remove(); }
   homeTick();
 }
-function homeTick() { const p = M.afkPending(app.meta); $('#hf-afkt').innerHTML = p.gold > 0 ? `+${fmt(p.gold)} ${I('gold')}` : 'Camp income'; }
+const VRI = (k) => k === 'stones' ? IMG('stones') : k === 'scrolls' ? IMG('scrolls') : IMG(k);
+function homeTick() {
+  const m = app.meta, P = M.vPending(m), cap = M.vCap(m);
+  const show2 = ['wood', 'stone', 'food', 'gold'].filter(k => P[k] >= 1);
+  $('#hf-afk').style.display = 'none';
+  $('#hf-vres').innerHTML = VRES.map(k => `<span class="pill nop ${m.village.res[k] >= cap ? 'full' : ''}"><img src="${IMG(k)}">${fmt(m.village.res[k])}<small>/${fmt(cap)}</small></span>`).join('');
+  const j = m.village.jobs[0];
+  $('#hf-bchip').innerHTML = j ? `<img src="${VIMG(j.id)}"><span><b>${VB[j.id].name} → ${j.to}</b><i class="pb"><i style="width:${Math.min(100, 100 - (j.until - Date.now()) / 10 / j.total)}%"></i></i><small>${dur((j.until - Date.now()) / 1000)}</small></span>` : `<img src="${VIMG('keep')}"><span><b>Builder free</b><small>${M.vAnyUp(m) ? 'Tap to build' : 'Collect resources'}</small></span>`;
+  $('#hf-bchip').classList.toggle('idle', !j && M.vAnyUp(m));
+}
+function collectOne(id, el) {
+  const got = M.vCollect(app.meta, Date.now(), id), list = Object.entries(got);
+  if (!list.length) { app.sfx.deny(); toast(M.vFull(app.meta, id) ? 'The Storehouse is full: raise it to hold more' : 'Nothing yet'); return; }
+  app.sfx.buy(); app.saveMeta(); const r = el.getBoundingClientRect();
+  list.forEach(([k, n], i) => { const f = h(`<div class="vfly"><img src="${VRI(k)}">+${fmt(n)}</div>`); f.style.left = r.left + r.width / 2 + 'px'; f.style.top = r.top - 30 - i * 24 + 'px'; document.body.appendChild(f); setTimeout(() => f.remove(), 1100); });
+  el.dataset.sig = ''; home();
+}
+export function refreshHome() { if (cur === 'home') home(); if (cur === 'tribe') tribe(); if ($('#hf-mvb').classList.contains('on') && vbOpen) openVB(vbOpen); }
+const dur = (sec) => { sec = Math.max(0, Math.ceil(sec)); const h = Math.floor(sec / 3600), mm = Math.floor(sec % 3600 / 60), ss = sec % 60; return h ? `${h}h ${String(mm).padStart(2, '0')}m` : mm ? `${mm}m ${String(ss).padStart(2, '0')}s` : `${ss}s`; };
+// labels over the village buildings: level, timer, a bubble when something waits
+let vlab = {};
+export function vLabels(pos) {
+  const m = app.meta, box = $('#hf-vlab'); if (!box) return; const now = Date.now(), P = M.vPending(m, now);
+  for (const id of VB_ORDER) {
+    const lv = m.village.b[id]; let el = vlab[id];
+    if (!lv) { if (el) el.style.display = 'none'; continue; }
+    if (!el) { el = vlab[id] = h(`<button class="vl"></button>`); box.appendChild(el); el.onclick = (e) => { if (e.target.closest('.bub')) { collectOne(id, el); return; } app.sfx.tap(); openVB(id); }; }
+    const p = pos(id), j = M.vJob(m, id), can = !j && M.vCanUp(m, id, now).ok, pend = P.by[id] || 0, full = M.vFull(m, id, now);
+    el.style.display = ''; el.style.left = p.x + 'px'; el.style.top = (p.y + 6) + 'px';
+    const sig = `${lv}|${j ? dur((j.until - now) / 1000) : ''}|${can}|${pend >= 1 ? Math.floor(Math.log10(pend + 1) * 3) : 0}|${full}`;
+    if (el.dataset.sig === sig) continue; el.dataset.sig = sig;
+    el.innerHTML = `<span class="lvb">${lv}</span>${j ? `<span class="tm">${dur((j.until - now) / 1000)}</span>` : ''}${can ? '<span class="up">▲</span>' : ''}${!j && pend >= 1 && VB[id].prod ? `<span class="bub ${full ? 'full' : ''}"><img src="${VRI(VB[id].prod)}"></span>` : ''}`;
+  }
+}
 export function setLoad(p) { const b = $('#hf-lbar'); if (b) b.style.width = Math.round(p * 100) + '%'; }
 
 // ---------- campaign ----------
@@ -355,11 +390,57 @@ function pass() {
   const tr = $('#hf-ptrack'); if (tr) tr.scrollLeft = Math.max(0, (lv - 2) * 82);
 }
 function tribe() {
-  const m = app.meta;
-  $('#hf-tribev').innerHTML = Object.entries(UPGRADES).map(([id, U]) => { const lv = m.ups[id] || 0, max = lv >= U.max;
-    return `<div class="P2 up"><div class="tx"><b>${U.name}</b><span>${U.desc}</span><div class="pips">${Array.from({ length: U.max }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}</div></div>
-      <button class="B ${max ? 'x' : M.canUp(m, id) ? 'g' : 'off'} sm" data-u="${id}">${max ? 'Max' : `${I('gold')}${fmt(upCost(id, lv))}`}</button></div>`; }).join('');
-  $$('#hf-tribev [data-u]').forEach(b => b.onclick = () => { if (M.buyUp(m, b.dataset.u)) { app.sfx.buy(); app.saveMeta(); tribe(); curs(); } else app.sfx.deny(); });
+  const m = app.meta, v = m.village, now = Date.now();
+  const P = M.vPending(m, now), pend = ['wood', 'stone', 'food', 'gold'].filter(k => P[k] >= 1);
+  const builder = `<div class="P2" style="padding:8px 10px;display:flex;align-items:center;gap:10px;grid-column:1/-1"><button class="B ${pend.length ? 'o' : 'off'} sm" id="hf-vall">Collect all</button><div style="flex:1"><b class="T" style="font-size:16px">Builders: ${v.jobs.length} / ${v.builders} busy</b><div class="sub" style="font-size:12px">Keep level ${v.b.keep}${v.b.keep < 10 ? ` · next Keep needs stage ${stageInfo(KEEP_STAGE[v.b.keep + 1]).name}` : ''} · Storehouse holds ${fmt(M.vCap(m))} of each</div></div>${v.builders < 2 ? `<button class="B p sm" id="hf-b2">2nd builder ${I('gems')}${BUILDER2_GEMS}</button>` : ''}</div>`;
+  $('#hf-tribev').innerHTML = builder + VB_ORDER.map(id => { const B = VB[id], lv = v.b[id] || 0, j = M.vJob(m, id), c = M.vCanUp(m, id, now), locked = v.b.keep < B.unlock;
+    return `<button class="P2 vcard ${locked ? 'lock' : ''}" data-vb="${id}"><img src="${VIMG(id)}" style="${locked ? 'filter:grayscale(1) brightness(.6)' : ''}"><div class="tx"><b>${B.name}</b><span class="sub">${locked ? `Keep ${B.unlock} needed` : lv ? `Level ${lv} / ${vCapLv(id, v.b.keep)}` : 'Not built'}</span><span class="sub ef">${vEffect(id, Math.max(1, lv), m)}</span></div>
+      ${j ? `<span class="pill nop tmr">${dur((j.until - now) / 1000)}</span>` : c.ok ? `<span class="pill nop go">${lv ? 'Upgrade' : 'Build'}</span>` : ''}</button>`; }).join('');
+  $$('#hf-tribev [data-vb]').forEach(b => b.onclick = () => { app.sfx.tap(); openVB(b.dataset.vb); });
+  $('#hf-vall').onclick = () => { const got = M.vCollect(m); const list = Object.entries(got).map(([k, n]) => ({ k, n })); if (!list.length) { app.sfx.deny(); toast(M.vFullAny(m) ? 'The Storehouse is full' : 'Nothing to collect yet'); return; } app.sfx.buy(); app.saveMeta(); rewards(list, 'Collected'); tribe(); curs(); };
+  const b2b = $('#hf-b2'); if (b2b) b2b.onclick = () => { if (M.buyBuilder(m)) { app.sfx.ssr(); app.saveMeta(); tribe(); curs(); toast('A second builder joined the village'); } else { app.sfx.deny(); toast('Not enough gems'); } };
+}
+function vEffect(id, lv, m) {
+  const st = m.stage;
+  switch (id) {
+    case 'keep': return `Heroes +${2 * (lv - 1)}% health and damage`;
+    case 'lumber': case 'quarry': case 'farm': return `${fmt(vRate(id, lv, st))} ${VB[id].prod} per hour`;
+    case 'store': return `Holds ${fmt(storeCap(lv))} wood, stone and food`;
+    case 'market': return `${fmt(vRate(id, lv, st))} gold per hour`;
+    case 'forge': return `${vRate(id, lv, st).toFixed(1)} forge stones per hour`;
+    case 'altar': return `1 summon scroll every ${Math.round(48 / lv)} hours`;
+    case 'tavern': return `Hero level-ups ${3 * lv}% cheaper`;
+    case 'hearth': return `Battles: +${10 * lv} max fuel, +${15 * lv} wood`;
+    case 'workshop': return `Battles: +${8 * lv}% chopping, +${12 * lv}% building health`;
+    case 'longhouse': return `Battles: +${lv} villager${lv > 1 ? 's' : ''}`;
+    case 'shrine': return `Battles: +${10 * lv}% shaman damage`;
+    case 'warhall': return 'Bring a third hero into battle';
+  }
+  return '';
+}
+let vbOpen = null;
+const costPills = (m, cost) => Object.entries(cost).map(([k, n]) => { const have = k === 'gold' ? m.gold : m.village.res[k]; return `<span class="pill nop ${have < n ? 'short' : ''}" style="height:28px"><img src="${IMG(k)}">${fmt(n)}</span>`; }).join('');
+export function openVB(id) {
+  const m = app.meta, v = m.village, B = VB[id], lv = v.b[id] || 0, now = Date.now(), j = M.vJob(m, id), c = M.vCanUp(m, id, now), P = M.vPending(m, now), pend = P.by[id] || 0;
+  vbOpen = id;
+  openModal('vb', `<div style="display:flex;gap:14px;min-width:min(560px,82vw);align-items:flex-start">
+    <div style="width:110px;text-align:center"><img src="${VIMG(id)}" style="width:104px;height:104px"><div class="T" style="font-size:15px">${lv ? `Level ${lv}` : 'Not built'}</div><div class="sub" style="font-size:11px">max ${vCapLv(id, v.b.keep)} now, ${B.max} total</div></div>
+    <div style="flex:1;display:flex;flex-direction:column;gap:6px;min-width:0">
+      <div class="T" style="font-size:24px">${B.name}</div>
+      <div class="sub" style="font-size:12px">${B.desc}</div>
+      ${lv ? `<div class="stat"><span>Now</span><b>${vEffect(id, lv, m)}</b></div>` : ''}
+      ${lv < B.max ? `<div class="stat"><span>${lv ? 'Next' : 'When built'}</span><b style="color:#8cf05a">${vEffect(id, lv + 1, m)}</b></div>` : ''}
+      ${B.prod && lv && !j ? `<div style="display:flex;align-items:center;gap:8px"><span class="sub">Ready: ${fmt(pend)} ${B.prod}${M.vFull(m, id, now) ? ' (full)' : ''}</span><button class="B ${pend >= 1 ? 'o' : 'off'} sm" id="hf-vcol">Collect</button></div>` : ''}
+      ${j ? `<div class="sbar" style="height:16px"><i style="width:${Math.min(100, 100 - (j.until - now) / 10 / j.total)}%"></i><span>Level ${j.to} in ${dur((j.until - now) / 1000)}</span></div>
+        <div style="display:flex;gap:8px"><button class="B p" id="hf-vsp">${M.vSpeedCost(m, id, now) ? `Finish now ${I('gems')}${M.vSpeedCost(m, id, now)}` : 'Finish now (free)'}</button>${B.open ? `<button class="B sm" id="hf-vop">Open</button>` : ''}</div>`
+      : lv < B.max ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${costPills(m, c.cost)}<span class="pill nop" style="height:28px">${dur(c.time)}</span></div>
+        <div style="display:flex;gap:8px;align-items:center"><button class="B ${c.ok ? 'g' : 'off'}" id="hf-vup">${lv ? 'Upgrade' : 'Build'}</button>${B.open && lv ? `<button class="B sm" id="hf-vop">Open</button>` : ''}${!c.ok ? `<span style="color:#ff8a7a;font-size:13px">${c.why}</span>` : ''}</div>`
+      : `<div class="sub">Max level</div>${B.open ? `<button class="B sm" id="hf-vop">Open</button>` : ''}`}
+    </div></div>`, '');
+  const up = $('#hf-vup'); if (up) up.onclick = () => { if (M.vUpgrade(m, id)) { app.sfx.build(); app.saveMeta(); app.syncVillage(); openVB(id); curs(); if (cur === 'home') home(); } else { app.sfx.deny(); toast(c.why || 'Not possible yet'); } };
+  const sp = $('#hf-vsp'); if (sp) sp.onclick = () => { const was = v.b[id]; if (M.vSpeed(m, id)) { app.sfx.ssr(); app.saveMeta(); app.syncVillage(); toast(`${B.name} reached level ${v.b[id] || was + 1}!`); openVB(id); curs(); if (cur === 'home') home(); } else { app.sfx.deny(); toast('Not enough gems'); } };
+  const op = $('#hf-vop'); if (op) op.onclick = () => { app.sfx.tap(); $('#hf-mvb').classList.remove('on'); vbOpen = null; show(B.open); };
+  const cl = $('#hf-vcol'); if (cl) cl.onclick = () => { const got = M.vCollect(m, Date.now(), id); const list = Object.entries(got).map(([k, n]) => ({ k, n })); if (!list.length) { app.sfx.deny(); toast(M.vFull(m, id) ? 'The Storehouse is full' : 'Nothing yet'); return; } app.sfx.buy(); app.saveMeta(); rewards(list, 'Collected'); openVB(id); curs(); if (cur === 'home') home(); };
 }
 function openSettings() {
   const s = app.meta.settings;
@@ -516,7 +597,7 @@ export function endScreen(S, res) {
     <div class="T" style="font-size:34px;color:${S.won ? '#ffd257' : '#b9b2d6'}">${S.won ? 'Victory!' : 'The flame went out'}</div>
     ${S.won ? `<div class="endst">${[1, 2, 3].map(s => `<i class="star ${s <= stars ? 'on' : ''}" style="animation-delay:${s * 0.15}s"></i>`).join('')}</div>` : ''}
     <div class="sub">Stage ${I2.name} · ${DIFFS[S.diff].name} · ${res.nights}/${S.nights} nights · ${S.kills} monsters${S.won ? ` · ${stars < 3 ? (S.minFuelPct < 0.4 ? 'Keep the fire above 40% for a star. ' : '') + (S.ruins ? 'Lose no building for a star.' : '') : 'Perfect!'}` : ''}</div>
-    <div class="rw" style="margin:10px 0">${[['gold', res.rw.gold], ['stones', res.rw.stones], ['gems', res.rw.gems], ['scrolls', res.rw.scrolls], ['xp', res.rw.passXp]].filter(([, n]) => n > 0).map(([k, n], i) => `<div class="rwi" style="animation-delay:${i * 0.08}s"><img src="${IMG(k)}"><b>${fmt(n)}</b></div>`).join('')}${res.items.map((g, i) => `<div class="rwi gt ${g.rar}" style="animation-delay:${0.4 + i * 0.08}s;width:72px;height:76px"><img src="${gearImg(g)}"><b style="font-size:11px;color:${GEAR_RCOL[g.rar]}">${GEAR_RNAME[g.rar]}</b></div>`).join('')}</div>
+    <div class="rw" style="margin:10px 0">${[['gold', res.rw.gold], ['gems', res.rw.gems], ['wood', res.rw.wood], ['stone', res.rw.stone], ['food', res.rw.food], ['stones', res.rw.stones], ['scrolls', res.rw.scrolls], ['xp', res.rw.passXp]].filter(([, n]) => n > 0).map(([k, n], i) => `<div class="rwi" style="animation-delay:${i * 0.08}s"><img src="${IMG(k)}"><b>${fmt(n)}</b></div>`).join('')}${res.items.map((g, i) => `<div class="rwi gt ${g.rar}" style="animation-delay:${0.4 + i * 0.08}s;width:72px;height:76px"><img src="${gearImg(g)}"><b style="font-size:11px;color:${GEAR_RCOL[g.rar]}">${GEAR_RNAME[g.rar]}</b></div>`).join('')}</div>
     ${res.rw.loot ? `<div class="sub" style="margin-bottom:6px;color:#ffd257">Elites and goblins: +${res.rw.loot} gems</div>` : ''}
     ${!S.won ? `<div class="sub" style="margin-bottom:8px">Tip: your power is ${fmt(res.power)} and this stage suggests ${fmt(res.rec)}. Level up heroes, merge gear or summon.</div>` : ''}
     <div style="display:flex;gap:10px;justify-content:center"><button class="B x sm" id="hf-eh">Home</button><button class="B sm" id="hf-eu">Heroes</button><button class="B ${S.won ? 'x' : 'o'} sm" id="hf-er">Retry</button>${S.won && S.stage < STAGES ? '<button class="B g" id="hf-en">Next stage</button>' : ''}</div></div>`, '');
@@ -535,7 +616,7 @@ export function endMode(S, res) {
     <div class="T" style="font-size:32px;color:${res.record ? '#ffd257' : '#b9b2d6'}">${res.record ? 'New record!' : en ? 'The night won' : S.won ? 'All bosses beaten!' : 'The flame went out'}</div>
     <div class="T" style="font-size:22px">${en ? `${res.nights} night${res.nights === 1 ? '' : 's'} survived` : `${res.nights} / ${RUSH.length} bosses beaten`}</div>
     <div class="sub">Best: ${en ? `night ${res.best}` : `${res.best} / ${RUSH.length}`} · ${S.kills} monsters · ${S.elites} elites${S.goblins ? ` · ${S.goblins} goblin${S.goblins > 1 ? 's' : ''}` : ''}</div>
-    <div class="rw" style="margin:10px 0">${[['gold', res.rw.gold], ['stones', res.rw.stones], ['gems', res.rw.gems], ['scrolls', res.rw.scrolls], ['xp', res.rw.passXp]].filter(([, n]) => n > 0).map(([k, n], i) => `<div class="rwi" style="animation-delay:${i * 0.08}s"><img src="${IMG(k)}"><b>${fmt(n)}</b></div>`).join('')}${res.items.map((g, i) => `<div class="rwi gt ${g.rar}" style="animation-delay:${0.4 + i * 0.08}s;width:72px;height:76px"><img src="${gearImg(g)}"><b style="font-size:11px;color:${GEAR_RCOL[g.rar]}">${GEAR_RNAME[g.rar]}</b></div>`).join('')}</div>
+    <div class="rw" style="margin:10px 0">${[['gold', res.rw.gold], ['gems', res.rw.gems], ['wood', res.rw.wood], ['stone', res.rw.stone], ['food', res.rw.food], ['stones', res.rw.stones], ['scrolls', res.rw.scrolls], ['xp', res.rw.passXp]].filter(([, n]) => n > 0).map(([k, n], i) => `<div class="rwi" style="animation-delay:${i * 0.08}s"><img src="${IMG(k)}"><b>${fmt(n)}</b></div>`).join('')}${res.items.map((g, i) => `<div class="rwi gt ${g.rar}" style="animation-delay:${0.4 + i * 0.08}s;width:72px;height:76px"><img src="${gearImg(g)}"><b style="font-size:11px;color:${GEAR_RCOL[g.rar]}">${GEAR_RNAME[g.rar]}</b></div>`).join('')}</div>
     <div style="display:flex;gap:10px;justify-content:center"><button class="B x sm" id="hf-eh">Home</button><button class="B sm" id="hf-eu">Heroes</button><button class="B o" id="hf-er">Play again</button></div></div>`, '');
   $('#hf-mend .xb').style.display = 'none';
   const close = () => $('#hf-mend').classList.remove('on');

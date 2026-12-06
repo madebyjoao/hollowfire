@@ -1,5 +1,5 @@
 // Hollowfire — main loop, input, saves, updates.
-import { VERSION, PLOTS, ENEMIES, stageInfo, recPower, BLESSINGS, CHAPTERS } from './data.js';
+import { VERSION, PLOTS, ENEMIES, stageInfo, recPower, BLESSINGS, CHAPTERS, VB, VB_ORDER, VB_PLOT } from './data.js';
 import * as Sim from './sim.js';
 import * as R from './render.js';
 import * as UI from './ui.js';
@@ -14,8 +14,14 @@ const canvas = document.getElementById('hf-c');
 R.init(canvas, meta.settings.gfx);
 // a quiet camp behind the menus
 const demo = Sim.newRun({ stage: Math.min(meta.stage, 30), diff: 'normal', heroes: M.teamOpts(meta), seed: 7 });
-for (const [i, type, lv] of [[0, 'hut', 2], [3, 'tower', 2], [8, 'torch', 2], [13, 'torch', 1], [1, 'totem', 2], [5, 'lodge', 1], [10, 'tower', 3]]) demo.plots[i].b = { type, lv, hp: 1, max: 1, spent: 0 };
-demo.phase = 'night'; demo.pt = 5; demo.plen = 1e9; demo.fuel = 85;
+// the home camp shows your village: each building on its plot, scaffolding while it is being raised
+function syncVillage() {
+  M.vTick(meta).forEach(id => { UI.toast(`${VB[id].name} reached level ${meta.village.b[id]}!`, 2600); sfx.ssr(); saveMeta(); });
+  demo.plots.forEach(p => { p.b = null; });
+  for (const id of VB_ORDER) { const lv = meta.village.b[id]; if (lv) demo.plots[VB_PLOT[id]].b = { type: id, lv, hp: 1, max: 1, spent: 0, up: !!M.vJob(meta, id) }; }
+}
+syncVillage();
+demo.phase = 'day'; demo.pt = 10; demo.plen = 1e9; demo.fuel = 85;
 R.setState(demo, 'home');
 
 const hasRunSave = () => { try { return !!localStorage.getItem(M.RUN_KEY); } catch (e) { return false; } };
@@ -24,7 +30,7 @@ function applySettings() { setSound(meta.settings.sound); setMusic(meta.settings
 
 // ---------------------------------------------------------------- app actions used by the UI
 const app = {
-  meta, sfx, saveMeta, applySettings, hasRunSave,
+  meta, sfx, saveMeta, applySettings, hasRunSave, syncVillage,
   startStage(n, diff) { meta.diff = diff; saveMeta(); S = Sim.newRun({ stage: n, diff, heroes: M.teamOpts(meta), ups: meta.ups }); UI.toast('Lighting the fire…', 3000); R.prepare(S).then(() => beginRun()); },
   startMode(mode) { const ch = Math.min(CHAPTERS.length, stageInfo(Math.min(30, meta.stage)).c); S = Sim.newRun({ mode, heroes: M.teamOpts(meta), ups: meta.ups, theme: CHAPTERS[Math.floor(Math.random() * ch)].theme }); UI.toast('Lighting the fire…', 3000); R.prepare(S).then(() => beginRun()); },
   runBless() { return S ? Object.entries(S.bless || {}).filter(([, n]) => n > 0) : []; },
@@ -34,7 +40,7 @@ const app = {
   pause(v) { paused = v; },
   giveUp() { if (!S) return; S.lost = true; S.over = true; finishRun(); },
   cycleSpeed() { speed = speed >= 3 ? 1 : speed + 1; },
-  toHome() { if (app._pendingReload) { location.reload(); return; } mode = 'home'; S = null; R.setState(demo, 'home'); mood(false); UI.show('home'); },
+  toHome() { if (app._pendingReload) { location.reload(); return; } mode = 'home'; S = null; syncVillage(); R.setState(demo, 'home'); mood(false); UI.show('home'); },
   onSheetClose() { R.select(-1); },
   act(what, a, b) {
     if (!S || S.over) return;
@@ -157,6 +163,16 @@ const endT = (e) => { if (pinch && [...e.changedTouches].some(t => pinch.ids.inc
 canvas.addEventListener('touchend', endT); canvas.addEventListener('touchcancel', endT);
 document.addEventListener('touchend', (e) => { if (touch && touch.id !== 'm' && ![...e.touches].some(t => t.identifier === touch.id)) up(touch.id); if (pinch && e.touches.length < 2) pinch = null; }, { passive: true });
 document.addEventListener('touchcancel', (e) => { if (touch && touch.id !== 'm' && ![...e.touches].some(t => t.identifier === touch.id)) up(touch.id); pinch = null; }, { passive: true });
+// home screen: tap a village building to open it
+let homeTap = null;
+const homeBg = (e) => e.target === canvas || e.target.id === 'hf-home' || e.target.id === 'hf-vlab';
+addEventListener('pointerdown', (e) => { homeTap = mode === 'home' && homeBg(e) ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; });
+addEventListener('pointerup', (e) => {
+  if (mode !== 'home' || !homeTap || UI.screen() !== 'home' || !homeBg(e)) return; const d = Math.hypot(e.clientX - homeTap.x, e.clientY - homeTap.y); homeTap = null; if (d > 12) return;
+  const p = R.pick(e.clientX, e.clientY); if (!p) return; let best = null, bd = 2.4 * 2.4;
+  for (const id of VB_ORDER) { if (!meta.village.b[id]) continue; const q = PLOTS[VB_PLOT[id]], dd = (q.x - p.x) ** 2 + (q.z - p.z) ** 2; if (dd < bd) { bd = dd; best = id; } }
+  if (best) { sfx.tap(); UI.openVB(best); }
+});
 canvas.addEventListener('mousedown', (e) => down('m', e.clientX, e.clientY));
 addEventListener('mousemove', (e) => move('m', e.clientX, e.clientY));
 addEventListener('mouseup', () => up('m'));
@@ -185,7 +201,7 @@ function frame(now) {
     }
     if (S.ev.length) { const evs = S.ev.splice(0); R.events(S, evs); handle(evs); }
     hudT -= dt; if (hudT <= 0) { hudT = 0.1; UI.hud(S, speed); }
-  } else { demo.ev.length = 0; }
+  } else { demo.ev.length = 0; if (UI.screen() === 'home') UI.vLabels((id) => { const q = PLOTS[VB_PLOT[id]]; return R.toScreen(q.x, 0, q.z); }); }
   R.render(paused ? 0 : dt * (mode === 'run' ? Math.min(speed, 2) : 1));
 }
 requestAnimationFrame(frame);
@@ -213,4 +229,5 @@ async function checkUpdate() {
 }
 if ('serviceWorker' in navigator && BUILD && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 setInterval(checkUpdate, 5 * 60 * 1000); checkUpdate();
+setInterval(() => { if (mode === 'run') return; if (meta.village.jobs.some(j => j.until <= Date.now())) { syncVillage(); UI.refreshHome(); } }, 1000);
 window.__hf = { get S() { return S; }, meta, app, R, Sim, M, UI, VERSION, setSpeed(v) { speed = v; }, get mode() { return mode; } };

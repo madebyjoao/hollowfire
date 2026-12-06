@@ -1,7 +1,8 @@
 // Hollowfire — the player's lasting progress (pure logic + localStorage). Saves must survive every update:
 // only add fields, and migrate older saves in load(). Everything is bought with in-game currency only.
 import { HEROES, HERO_IDS, SUMMON, MAX_LV, MAX_STARS, STAR_COST, DUPE_SHARDS, lvCost, UPGRADES, upCost, heroPower, GEAR_SLOTS, GEAR_RAR, GEAR_MAXLV, gearLvCost, gearStats,
-  STAGES, stageInfo, stageReward, recPower, endlessReward, rushReward, MODE_UNLOCK } from './data.js';
+  STAGES, stageInfo, stageReward, recPower, endlessReward, rushReward, MODE_UNLOCK, runResources, DIFFS,
+  VB, VB_ORDER, VRES, vCost, vTime, vCapLv, storeCap, vRate, V_HOURS, SPEEDUP_GEMS, BUILDER2_GEMS, KEEP_STAGE } from './data.js';
 
 export const META_KEY = 'hollowfire.meta.v1', RUN_KEY = 'hollowfire.run.v1';
 const today = (now = Date.now()) => { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -14,16 +15,34 @@ export function fresh(now = Date.now()) {
     ups: {}, team: ['bran', 'wren'], diff: 'normal', stage: 1, stars: {}, runs: 0, wins: 0,
     settings: { sound: true, music: true, gfx: 'high' }, seenHow: false, newHeroes: [],
     stats: { wins: 0, kills: 0, summons: 0, levels: 0, chests: 0, afk: 0, buys: 0, gearUps: 0, stars: 0, nights: 0, bosses: 0, elites: 0, goblins: 0 },
-    records: { endless: 0, rush: 0 }, starChests: 0, ach: {},
+    records: { endless: 0, rush: 0 }, starChests: 0, ach: {}, village: freshVillage(now),
     daily: null, login: { day: 0, last: '' }, pass: { xp: 0, prem: false, free: [], paid: [] },
     shop: { day: '', bought: [], freeChest: 0 }, offers: { bought: [] }, afk: { since: now }, firstGear: false };
+}
+export function freshVillage(now = Date.now()) {
+  const b = { keep: 1, lumber: 1, quarry: 1, farm: 1, store: 1, market: 1, forge: 1, altar: 1, tavern: 1 }, col = {};
+  for (const id of Object.keys(VB)) col[id] = now;
+  return { b, res: { wood: 500, stone: 400, food: 300 }, jobs: [], builders: 1, col, frac: {} };
+}
+// 0.2/0.3 saves: the Tribe upgrades become village buildings, the camp income becomes the Market
+function migrateVillage(m, now) {
+  const v = freshVillage(now), u = m.ups || {}, b = v.b;
+  b.hearth = Math.max(u.roots || 0, u.kindle || 0); b.workshop = Math.max(u.axes || 0, u.wards || 0); b.longhouse = u.kin || 0; b.shrine = u.mastery || 0; b.warhall = u.slot3 ? 1 : 0;
+  let keep = 1; for (const id of ['hearth', 'workshop', 'longhouse', 'shrine', 'warhall']) if (b[id] > 0) keep = Math.max(keep, VB[id].unlock, b[id]);
+  b.keep = Math.min(10, keep); if (m.runs > 0) { b.market = Math.min(b.keep, 3); b.forge = Math.min(b.keep, 3); }
+  for (const id of ['hearth', 'workshop', 'longhouse', 'shrine', 'warhall']) if (!b[id]) delete b[id];
+  if (m.afk && m.afk.since) v.col.market = v.col.forge = m.afk.since;
+  m.village = v; syncUps(m);
 }
 export function load(store = globalThis.localStorage, now = Date.now()) {
   let m = null; try { m = JSON.parse(store.getItem(META_KEY)); } catch (e) { m = null; }
   if (!m || typeof m !== 'object') return fresh(now);
   if (!m.v || m.v < 2) m = migrate1(m, now);
   const f = fresh(now);
-  for (const k of Object.keys(f)) if (m[k] === undefined) m[k] = f[k];
+  const hadVillage = !!m.village;
+  for (const k of Object.keys(f)) if (m[k] === undefined && k !== 'village') m[k] = f[k];
+  if (!hadVillage) migrateVillage(m, now);
+  else { const v = m.village, fv = freshVillage(now); v.b = Object.assign({}, v.b); v.res = Object.assign({}, fv.res, v.res); v.col = Object.assign({}, fv.col, v.col); v.jobs = v.jobs || []; v.frac = v.frac || {}; v.builders = v.builders || 1; }
   m.settings = Object.assign({}, f.settings, m.settings || {}); m.stats = Object.assign({}, f.stats, m.stats || {});
   for (const k of ['login', 'pass', 'shop', 'offers', 'afk', 'records', 'ach']) m[k] = Object.assign({}, f[k], m[k] || {});
   for (const id of Object.keys(m.heroes)) { if (!HEROES[id]) { delete m.heroes[id]; continue; } const h = m.heroes[id]; h.lv = Math.max(1, Math.min(MAX_LV, h.lv | 0 || 1)); h.stars = Math.max(1, Math.min(MAX_STARS, h.stars | 0 || 1)); h.shards = h.shards | 0; }
@@ -51,12 +70,14 @@ export function save(m, store = globalThis.localStorage) { try { store.setItem(M
 // ---------- heroes, gear and power ----------
 export const teamSize = (m) => 2 + (m.ups.slot3 ? 1 : 0);
 export function heroGear(m, id) { return m.gear.filter(g => g.eq === id); }
-export function gearMods(m, id) { const o = { dmg: 0, hp: 0, rate: 0, cd: 0 }; for (const g of heroGear(m, id)) { const s = gearStats(g); for (const k in o) o[k] += s[k]; } return o; }
+export function gearMods(m, id) { const o = { dmg: 0, hp: 0, rate: 0, cd: 0 }; for (const g of heroGear(m, id)) { const s = gearStats(g); for (const k in o) o[k] += s[k]; } const kb = 2 * (vLv(m, 'keep') - 1); o.dmg += kb; o.hp += kb; return o; }
+export const vLv = (m, id) => (m.village && m.village.b[id]) || 0;
+export const heroLvCost = (m, lv) => Math.round(lvCost(lv) * (1 - 0.03 * vLv(m, 'tavern')));
 export function power(m, id) { const h = m.heroes[id]; return h ? heroPower(id, h.lv, h.stars, gearMods(m, id)) : 0; }
 export function teamPower(m) { return m.team.slice(0, teamSize(m)).reduce((a, id) => a + power(m, id), 0); }
 export function teamOpts(m) { return m.team.slice(0, teamSize(m)).filter(id => m.heroes[id]).map(id => ({ id, lv: m.heroes[id].lv, stars: m.heroes[id].stars, gm: gearMods(m, id) })); }
-export function canLevel(m, id) { const h = m.heroes[id]; return !!h && h.lv < MAX_LV && m.gold >= lvCost(h.lv); }
-export function levelUp(m, id) { if (!canLevel(m, id)) return false; const h = m.heroes[id]; m.gold -= lvCost(h.lv); h.lv++; m.stats.levels++; return true; }
+export function canLevel(m, id) { const h = m.heroes[id]; return !!h && h.lv < MAX_LV && m.gold >= heroLvCost(m, h.lv); }
+export function levelUp(m, id) { if (!canLevel(m, id)) return false; const h = m.heroes[id]; m.gold -= heroLvCost(m, h.lv); h.lv++; m.stats.levels++; return true; }
 export function canStar(m, id) { const h = m.heroes[id]; return !!h && h.stars < MAX_STARS && h.shards >= STAR_COST[h.stars]; }
 export function starUp(m, id) { if (!canStar(m, id)) return false; const h = m.heroes[id]; h.shards -= STAR_COST[h.stars]; h.stars++; return true; }
 function giveShards(m, id, n) { if (m.heroes[id]) m.heroes[id].shards += n; else { m.heroes[id] = { lv: 1, stars: 1, shards: Math.max(0, n - DUPE_SHARDS[HEROES[id].rar] * 2) }; if (!m.newHeroes.includes(id)) m.newHeroes.push(id); } }
@@ -153,7 +174,9 @@ export function finishStage(m, n, diff, won, nightsDone, nights, stars, kills, r
 }
 export const stageReady = (m, n) => ({ power: teamPower(m), rec: recPower(n) });
 // what a run carries home on top of the reward table: loot (elites, treasure goblins), the Bounty blessing, kill counters
+function addRes(m, r) { const v = m.village.res; for (const k of VRES) if (r[k]) v[k] += r[k]; }
 function addRun(m, rw, run) {
+  addRes(m, rw);
   rw.gold = Math.round(rw.gold * (run.goldK || 1)) + (run.loot ? run.loot.gold : 0); rw.gems += run.loot ? run.loot.gems : 0;
   rw.loot = run.loot ? run.loot.gems : 0;
   m.stats.bosses += run.bossKills || 0; m.stats.elites += run.elites || 0; m.stats.goblins += run.goblins || 0;
@@ -222,7 +245,7 @@ const QUESTS = [
   { id: 'summon', text: 'Summon {n} hero', stat: 'summons', n: 1, gems: 30, xp: 20 },
   { id: 'level', text: 'Level up heroes {n} times', stat: 'levels', n: 3, gems: 20, xp: 20 },
   { id: 'chest', text: 'Open {n} chest', stat: 'chests', n: 1, gems: 20, xp: 20 },
-  { id: 'afk', text: 'Collect camp income', stat: 'afk', n: 1, gems: 20, xp: 20 },
+  { id: 'afk', text: 'Collect from your village', stat: 'afk', n: 1, gems: 20, xp: 20 },
   { id: 'gear', text: 'Upgrade gear {n} times', stat: 'gearUps', n: 2, gems: 20, xp: 20 },
   { id: 'stars', text: 'Earn {n} new stars', stat: 'stars', n: 2, gems: 40, xp: 30 },
 ];
@@ -320,6 +343,7 @@ export function badges(m, now = Date.now()) {
     summon: m.scrolls > 0 || m.gems >= SUMMON.gems,
     quests: q.some(x => x.ready) || (!m.daily.bonus && q.every(x => x.done)) || achList(m).some(a => a.ready),
     battle: canStarChest(m),
+    village: vAnyUp(m, now) || Object.values(vPending(m, now).by).some(n => n >= 1),
     login: canLogin(m, now),
     pass: Array.from({ length: passLevel(m) }, (_, i) => i + 1).some(t => canClaimTier(m, 'free', t) || canClaimTier(m, 'prem', t)),
     shop: freeChestIn(m, now) === 0 || !deals(m, now).length || !m.shop.bought.includes('gift'),
@@ -328,3 +352,70 @@ export function badges(m, now = Date.now()) {
   };
 }
 export { today };
+
+// ---------- village ----------
+// building levels set the Tribe upgrade values that battles read (m.ups)
+export function syncUps(m) {
+  const b = m.village.b; m.ups = m.ups || {};
+  m.ups.roots = m.ups.kindle = b.hearth || 0; m.ups.axes = m.ups.wards = b.workshop || 0; m.ups.kin = b.longhouse || 0; m.ups.mastery = b.shrine || 0; m.ups.slot3 = b.warhall ? 1 : 0;
+}
+export const vJob = (m, id) => m.village.jobs.find(j => j.id === id);
+export const vCap = (m) => storeCap(vLv(m, 'store'));
+// finish upgrades whose timer ran out; returns the ids that finished
+export function vTick(m, now = Date.now()) {
+  const done = [];
+  m.village.jobs = m.village.jobs.filter(j => { if (j.until > now) return true; vFinish(m, j, now); done.push(j.id); return false; });
+  return done;
+}
+function vFinish(m, j, now) {
+  const v = m.village; if (VB[j.id].prod) { vCollect(m, now, j.id); }
+  v.b[j.id] = j.to; v.col[j.id] = v.col[j.id] || now; syncUps(m); m.stats.vups = (m.stats.vups || 0) + 1;
+}
+// what each producing building has piled up (capped at V_HOURS; wood/stone/food also by free storage when collected)
+export function vPending(m, now = Date.now()) {
+  const v = m.village, out = { wood: 0, stone: 0, food: 0, gold: 0, stones: 0, scrolls: 0, by: {} };
+  for (const id of VB_ORDER) { const B = VB[id]; if (!B.prod || !v.b[id] || vJob(m, id)) continue;
+    const h = Math.min(V_HOURS, Math.max(0, (now - (v.col[id] || now)) / 3600e3)), n = vRate(id, v.b[id], m.stage) * h;
+    out[B.prod] += n; out.by[id] = n; }
+  return out;
+}
+export const vFull = (m, id, now = Date.now()) => { const v = m.village, B = VB[id]; if (!B.prod || !v.b[id]) return false; return (now - (v.col[id] || now)) / 3600e3 >= V_HOURS || (VRES.includes(B.prod) && v.res[B.prod] >= vCap(m)); };
+// collect one building, or every building when id is omitted; returns what was added
+export function vCollect(m, now = Date.now(), only) {
+  const v = m.village, P = vPending(m, now), cap = vCap(m), got = {};
+  for (const [id, n] of Object.entries(P.by)) {
+    if (only && id !== only) continue; const k = VB[id].prod; v.col[id] = now;
+    if (VRES.includes(k)) { const add = Math.max(0, Math.min(Math.floor(n), cap - v.res[k])); v.res[k] += add; if (add) got[k] = (got[k] || 0) + add; }
+    else if (k === 'scrolls') { v.frac.scrolls = (v.frac.scrolls || 0) + n; const w = Math.floor(v.frac.scrolls); if (w) { v.frac.scrolls -= w; m.scrolls += w; got.scrolls = w; } }
+    else { const w = Math.floor(n); if (k === 'gold') m.gold += w; else m.stones += w; if (w) got[k] = (got[k] || 0) + w; }
+  }
+  if (Object.keys(got).length && !only) m.stats.afk++;
+  return got;
+}
+// can this building be built / raised now? { ok, why, cost, time }
+export function vCanUp(m, id, now = Date.now()) {
+  const v = m.village, B = VB[id], lv = v.b[id] || 0, keep = v.b.keep, cost = vCost(id, lv), time = vTime(id, lv);
+  const r = { ok: false, why: '', cost, time, lv };
+  if (lv >= B.max) { r.why = 'Max level'; return r; }
+  if (vJob(m, id)) { r.why = 'Upgrading'; return r; }
+  if (keep < B.unlock) { r.why = `Needs Keep level ${B.unlock}`; return r; }
+  if (id === 'keep' && m.stage < KEEP_STAGE[lv + 1]) { r.why = `Reach stage ${stageInfo(KEEP_STAGE[lv + 1]).name} first`; return r; }
+  if (id !== 'keep' && lv >= vCapLv(id, keep)) { r.why = `Raise the Keep first`; return r; }
+  if (v.jobs.length >= v.builders) { r.why = 'Your builder is busy'; return r; }
+  for (const [k, n] of Object.entries(cost)) { const have = k === 'gold' ? m.gold : v.res[k]; if (have < n) { r.why = `Not enough ${k}`; return r; } }
+  r.ok = true; return r;
+}
+export function vUpgrade(m, id, now = Date.now()) {
+  const c = vCanUp(m, id, now); if (!c.ok) return false; const v = m.village;
+  for (const [k, n] of Object.entries(c.cost)) { if (k === 'gold') m.gold -= n; else v.res[k] -= n; }
+  if (VB[id].prod && v.b[id]) vCollect(m, now, id);
+  v.jobs.push({ id, to: c.lv + 1, until: now + c.time * 1000, total: c.time }); return true;
+}
+export const vSpeedCost = (m, id, now = Date.now()) => { const j = vJob(m, id); return j ? SPEEDUP_GEMS(Math.max(0, (j.until - now) / 1000)) : 0; };
+export function vSpeed(m, id, now = Date.now()) {
+  const j = vJob(m, id); if (!j) return false; const g = vSpeedCost(m, id, now); if (m.gems < g) return false;
+  m.gems -= g; j.until = now; vTick(m, now); return true;
+}
+export function buyBuilder(m) { if (m.village.builders >= 2 || m.gems < BUILDER2_GEMS) return false; m.gems -= BUILDER2_GEMS; m.village.builders = 2; m.stats.buys++; return true; }
+export const vFullAny = (m, now = Date.now()) => VB_ORDER.some(id => VB[id].prod && VRES.includes(VB[id].prod) && m.village.res[VB[id].prod] >= vCap(m));
+export const vAnyUp = (m, now = Date.now()) => VB_ORDER.some(id => vCanUp(m, id, now).ok);

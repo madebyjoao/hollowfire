@@ -278,18 +278,21 @@ const BMODEL = {
   lodge: [['lumbermill', 2.0], ['lumbermill', 2.3], ['lumbermill', 2.6]],
   well: [['well', 1.6], ['well', 1.9], ['well', 2.2]],
 };
+// village buildings (home screen): [piece, height at level 1]; they grow a little with each level
+const VMODEL = { keep: ['castle', 3.4], lumber: ['lumbermill', 2.1], quarry: ['mine', 1.9], farm: ['windmill', 3.0], store: ['home_A', 2.0], market: ['market', 1.7], forge: ['blacksmith', 2.1],
+  altar: ['shrine', 1.6], tavern: ['tavern', 2.3], hearth: ['shrine_candles', 1.5], workshop: ['watermill', 2.1], longhouse: ['home_B', 2.4], shrine: ['church', 2.9], warhall: ['barracks', 2.3] };
 function syncBuildings(S, t, dt) {
   S.plots.forEach((p, i) => {
-    const b = p.b, cur = bld[i], key = b ? b.type + b.lv : '';
+    const b = p.b, cur = bld[i], key = b ? b.type + b.lv + (b.up ? 'u' : '') : '';
     if ((cur && cur.key) !== key) {
       if (cur) world.remove(cur.g);
       bld[i] = null;
       if (b && R.core) {
-        const [name, h] = BMODEL[b.type][b.lv - 1];
+        const vm = VMODEL[b.type], [name, h] = vm ? [vm[0], vm[1] * (1 + 0.035 * (b.lv - 1))] : BMODEL[b.type][b.lv - 1];
         const g = new THREE.Group(); g.position.set(PLOTS[i].x, 0, PLOTS[i].z); g.rotation.y = -Math.atan2(PLOTS[i].z, PLOTS[i].x) + Math.PI / 2;
         const body = new THREE.Group(); g.add(body);
         const m = piece(name); if (m) { const bb = new THREE.Box3().setFromObject(m); m.scale.setScalar(h / Math.max(0.01, bb.max.y - bb.min.y)); m.position.y = -bb.min.y * m.scale.y; body.add(m); }
-        const o = { g, body, key, type: b.type, pop: 0.7, h };
+        const o = { g, body, key, type: b.type, pop: vm && cur ? 0 : 0.7, h, up: !!b.up };
         if (b.type === 'lodge') for (let k = 0; k < b.lv; k++) { const l = piece('lumber'); if (l) { l.scale.setScalar(0.9); l.position.set(-1.0 + k * 0.3, k * 0.2, 1.0); body.add(l); } }
         if (b.type === 'torch') { const f = flames(2, 1.6); body.add(f); o.f = f; o.fh = [1.0, 1.85, 2.2][b.lv - 1]; }
         if (b.type === 'totem') { const e = new THREE.Mesh(G.sph, basic(new THREE.Color('#7fe3ff').multiplyScalar(2.5))); e.scale.setScalar(0.22); e.position.y = h + 0.35; body.add(e); o.orb = e; }
@@ -300,13 +303,13 @@ function syncBuildings(S, t, dt) {
     }
     const o = bld[i]; if (!o) return;
     if (o.pop > 0) { o.pop -= dt; const k = Math.max(0, o.pop); o.body.scale.y = Math.max(0.05, 1 - k * 1.3); if (o.scaff) o.scaff.visible = k > 0.1; if (k > 0.1 && Math.random() < 0.3) spark(PLOTS[i].x + (Math.random() - 0.5), 0.3, PLOTS[i].z + (Math.random() - 0.5), '#c8a070', 0.8); }
-    else { o.body.scale.y = 1; if (o.scaff) o.scaff.visible = false; }
+    else { o.body.scale.y = 1; if (o.scaff) { o.scaff.visible = o.up; if (o.up) { o.scaff.position.set(1.0, 0, 0.6); if (Math.random() < dt * 3) spark(PLOTS[i].x, 0.8 + Math.random(), PLOTS[i].z, '#ffd27a', 0.6, 1); } } }
     o.g.position.x = PLOTS[i].x + (b.hitT > 0 ? Math.sin(t * 80) * 0.05 : 0);
     if (o.f) { setInst(o.f, 0, 0, o.fh, 0, 0.42, 0.7 + Math.sin(t * 9) * 0.05, 1); setInst(o.f, 1, 0.04, o.fh, 0.03, 0.26, 0.45, 1); o.f.count = 2; o.f.setColorAt(0, _c.set('#ff9a3a').multiplyScalar(1.5)); o.f.setColorAt(1, _c.set('#ffd27a').multiplyScalar(1.5)); o.f.instanceMatrix.needsUpdate = true; if (o.f.instanceColor) o.f.instanceColor.needsUpdate = true; }
     if (o.orb) o.orb.position.y = o.h + 0.35 + Math.sin(t * 2) * 0.08;
     if (o.w) o.w.material.opacity = 0.6 + Math.sin(t * 3) * 0.25;
   });
-  PLOTS.forEach((pp, i) => setInst(plotRings, i, pp.x, 0.03, pp.z, S.plots[i].b ? 0.0001 : 0.85 + Math.sin(t * 2 + i) * 0.03));
+  PLOTS.forEach((pp, i) => setInst(plotRings, i, pp.x, 0.03, pp.z, S.plots[i].b || R.mode === 'home' ? 0.0001 : 0.85 + Math.sin(t * 2 + i) * 0.03));
   if (R.sel >= 0) setInst(plotRings, R.sel, PLOTS[R.sel].x, 0.04, PLOTS[R.sel].z, 1.2);
   // range of the selected building: what it covers
   const sb = R.sel >= 0 && S.plots[R.sel] && S.plots[R.sel].b, RC = { tower: '#ffd27a', totem: '#c8a0ff', torch: '#ffe9a0' };
@@ -536,7 +539,7 @@ export function render(dtReal) {
   const S = R.S, dt = Math.min(0.05, dtReal), t = (lastT += dt);
   HFU.hfT.value = t;
   const dayK = S.phase === 'day' ? Math.max(0, Math.min(1, S.pt / 2.5, (S.plen - S.pt) / 6)) : 0;
-  HFU.hfDay.value = dayK * 0.55;
+  HFU.hfDay.value = dayK * (R.mode === 'home' ? 0.8 : 0.55);
   R.hemi.intensity = 0.8 + dayK * 0.9; moon.intensity = 1.3 + dayK * 0.9;
   scene.background.setRGB(0.02 + dayK * 0.05, 0.027 + dayK * 0.06, 0.05 + dayK * 0.09); scene.fog.color.copy(scene.background);
   resize();
@@ -589,13 +592,13 @@ export function render(dtReal) {
   if (bars.back.instanceColor) bars.back.instanceColor.needsUpdate = true; if (bars.fill.instanceColor) bars.fill.instanceColor.needsUpdate = true;
   stepParticles(dt); stepFx(dt); stepRings(dt); stepBolts(dt); stepBeams(dt);
   const home = R.mode === 'home';
-  const tx = home ? Math.sin(t * 0.08) * 1.2 + 1.2 : sh.x * 0.6, tz = home ? 0.8 : sh.z * 0.6;
+  const tx = home ? Math.sin(t * 0.06) * 0.5 : sh.x * 0.6, tz = home ? -2.2 : sh.z * 0.6;
   if (!R.camInit) { camT.set(tx, 0, tz); R.camInit = true; }
   camT.x += (tx - camT.x) * Math.min(1, dt * 3); camT.z += (tz - camT.z) * Math.min(1, dt * 3);
   const shake = R.shake > 0 ? (R.shake -= dt, R.shake * 0.3) : 0;
-  const zoom = home ? 0.62 : R.zoom;
-  camera.position.set(camT.x + camOff.x * zoom + (Math.random() - 0.5) * shake, camOff.y * zoom * (home ? 0.75 : 1), camT.z + camOff.z * zoom + (Math.random() - 0.5) * shake);
-  camera.lookAt(camT.x, home ? 0.9 : 0, camT.z);
+  const zoom = home ? 1.5 : R.zoom;
+  camera.position.set(camT.x + camOff.x * zoom + (Math.random() - 0.5) * shake, camOff.y * zoom * (home ? 1.05 : 1), camT.z + camOff.z * zoom + (Math.random() - 0.5) * shake);
+  camera.lookAt(camT.x, home ? 0.6 : 0, camT.z);
   moon.position.set(camT.x - 8, 16, camT.z + 6); moon.target.position.set(camT.x, 0, camT.z); HFU.hfCam.value.set(camT.x, camT.z);
   if (composer) composer.render(); else renderer.render(scene, camera);
   R.calls = renderer.info.render.calls;

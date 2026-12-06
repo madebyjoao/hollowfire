@@ -1,5 +1,5 @@
 // Hollowfire — all game data (pure, shared by the game and the balance sim).
-export const VERSION = '0.3.1';
+export const VERSION = '0.4.0';
 
 export const MAP_R = 21;            // forest edge where monsters appear
 export const FIRE_R0 = 4.2;         // light radius with an empty fire
@@ -218,7 +218,7 @@ export const upCost = (id, lv) => Math.round(UPGRADES[id].base * Math.pow(UPGRAD
 export const WIN_GEMS = { easy: 15, normal: 30, hard: 50 };
 export function stageReward(n, diff, won, nightsDone, nights, firstClear, stars) {
   const k = DIFFS[diff].reward, part = won ? 1 : 0.35 * nightsDone / nights;
-  const r = { gold: Math.round((150 + 40 * n) * k * part / 5) * 5, stones: Math.round((3 + n * 0.4) * k * part), passXp: won ? 20 + 2 * n : 5, gems: 0, scrolls: 0, gear: 0 };
+  const r = { gold: Math.round((150 + 40 * n) * k * part / 5) * 5, stones: Math.round((3 + n * 0.4) * k * part), passXp: won ? 20 + 2 * n : 5, gems: 0, scrolls: 0, gear: 0, ...runResources(n, k, won ? 1 : 0.5 * nightsDone / nights) };
   if (won) r.gems = WIN_GEMS[diff] + (stars >= 3 ? 10 : 0);
   if (won && firstClear) { r.gems += stageInfo(n).boss ? 120 : 40; if (stageInfo(n).k === 10) r.scrolls = 2; }
   if (won && firstClear && diff === 'hard') r.gems += 60;
@@ -228,8 +228,51 @@ export function stageReward(n, diff, won, nightsDone, nights, firstClear, stars)
 
 // endless: per night survived; record bonus for nights past the best. rush: per boss round cleared, bonus the first time a round is cleared
 export function endlessReward(nights, best) {
-  return { gold: Math.round((100 * nights + 12 * nights * (nights + 1)) / 5) * 5, gems: 8 * nights + 20 * Math.max(0, nights - best), stones: 2 * nights, passXp: 5 * nights, scrolls: nights >= 20 && best < 20 ? 2 : 0, gear: Math.floor(nights / 6) };
+  return { ...runResources(Math.min(30, 1 + 2 * nights), 0.25 * nights, 1), gold: Math.round((100 * nights + 12 * nights * (nights + 1)) / 5) * 5, gems: 8 * nights + 20 * Math.max(0, nights - best), stones: 2 * nights, passXp: 5 * nights, scrolls: nights >= 20 && best < 20 ? 2 : 0, gear: Math.floor(nights / 6) };
 }
 export function rushReward(rounds, best) {
-  return { gold: 500 * rounds + 60 * rounds * rounds, gems: 30 * rounds + 60 * Math.max(0, rounds - best), stones: 6 * rounds, passXp: 12 * rounds, scrolls: rounds >= 8 && best < 8 ? 3 : 0, gear: Math.floor(rounds / 2) };
+  return { ...runResources(20, 0.6 * rounds, 1), gold: 500 * rounds + 60 * rounds * rounds, gems: 30 * rounds + 60 * Math.max(0, rounds - best), stones: 6 * rounds, passXp: 12 * rounds, scrolls: rounds >= 8 && best < 8 ? 3 : 0, gear: Math.floor(rounds / 2) };
 }
+
+// ---------- village (outside runs): buildings level up on real-time timers ----------
+// c: cost to go from level L to L+1 is c * g^L (L = 0 builds it); t: seconds = t0 * tg^L (capped); unlock: Keep level needed to build;
+// cap: 'keep' = can't pass the Keep's level, 'keep2' = up to twice the Keep's level; ups: Tribe upgrade keys this building sets for runs
+export const VRES = ['wood', 'stone', 'food'];
+export const VB = {
+  keep:     { name: 'Keep', desc: 'The heart of your village. Its level limits every other building and unlocks new ones. Heroes +2% health and damage per level.', max: 10, c: { wood: 300, stone: 220, food: 150 }, g: 1.75, t0: 120, tg: 2.0, unlock: 0 },
+  lumber:   { name: 'Lumber Camp', desc: 'Produces wood.', max: 15, c: { wood: 50, stone: 40, food: 20 }, g: 1.5, t0: 20, tg: 1.65, unlock: 1, cap: 'keep2', prod: 'wood' },
+  quarry:   { name: 'Quarry', desc: 'Produces stone.', max: 15, c: { wood: 60, stone: 30, food: 20 }, g: 1.5, t0: 20, tg: 1.65, unlock: 1, cap: 'keep2', prod: 'stone' },
+  farm:     { name: 'Farm', desc: 'Produces food.', max: 15, c: { wood: 60, stone: 40, food: 10 }, g: 1.5, t0: 20, tg: 1.65, unlock: 1, cap: 'keep2', prod: 'food' },
+  store:    { name: 'Storehouse', desc: 'Holds wood, stone and food. Production stops when it is full.', max: 15, c: { wood: 90, stone: 80, food: 0 }, g: 1.55, t0: 30, tg: 1.6, unlock: 1, cap: 'keep2' },
+  market:   { name: 'Market', desc: 'Earns gold while you are away. Pays more as you clear more of the campaign.', max: 10, c: { wood: 120, stone: 100, food: 60 }, g: 1.55, t0: 40, tg: 1.7, unlock: 1, cap: 'keep', prod: 'gold' },
+  forge:    { name: 'Forge', desc: 'Makes forge stones while you are away. Tap Open for the Armory.', max: 10, c: { wood: 150, stone: 150, food: 0 }, g: 1.6, t0: 40, tg: 1.7, unlock: 1, cap: 'keep', prod: 'stones', open: 'armory' },
+  altar:    { name: 'Spirit Altar', desc: 'Slowly grows summon scrolls. Tap Open to summon heroes.', max: 5, c: { wood: 200, stone: 300, food: 100 }, g: 2.0, t0: 90, tg: 2.2, unlock: 1, cap: 'keep', prod: 'scrolls', open: 'summon' },
+  tavern:   { name: 'Tavern', desc: 'Your heroes rest here. Each level makes hero level-ups 3% cheaper. Tap Open for your heroes.', max: 10, c: { wood: 100, stone: 60, food: 80 }, g: 1.6, t0: 40, tg: 1.7, unlock: 1, cap: 'keep', open: 'heroes' },
+  hearth:   { name: 'Hearth', desc: 'Battles start with +10 max fuel and +15 wood per level.', max: 5, c: { wood: 150, stone: 80, food: 50, gold: 400 }, g: 1.7, t0: 60, tg: 1.9, unlock: 2, cap: 'keep', ups: ['roots', 'kindle'] },
+  workshop: { name: 'Workshop', desc: 'In battles villagers chop 8% faster and buildings get 12% more health per level.', max: 5, c: { wood: 200, stone: 150, food: 0, gold: 450 }, g: 1.6, t0: 60, tg: 1.9, unlock: 2, cap: 'keep', ups: ['axes', 'wards'] },
+  longhouse:{ name: 'Longhouse', desc: 'Battles start with 1 more villager per level.', max: 3, c: { wood: 300, stone: 200, food: 200, gold: 1200 }, g: 2.2, t0: 300, tg: 2.4, unlock: 3, cap: 'keep', ups: ['kin'] },
+  shrine:   { name: 'Shrine of Spirits', desc: 'The shaman deals 10% more damage per level.', max: 10, c: { wood: 200, stone: 250, food: 0, gold: 500 }, g: 1.45, t0: 90, tg: 1.7, unlock: 3, cap: 'keep', ups: ['mastery'] },
+  warhall:  { name: 'War Hall', desc: 'Lets you bring a third hero into battle.', max: 1, c: { wood: 1500, stone: 1500, food: 1000, gold: 6000 }, g: 1, t0: 1800, tg: 1, unlock: 4, cap: 'keep', ups: ['slot3'] },
+};
+export const VB_ORDER = ['keep', 'lumber', 'quarry', 'farm', 'store', 'market', 'forge', 'altar', 'tavern', 'hearth', 'workshop', 'longhouse', 'shrine', 'warhall'];
+// which camp plot each building stands on in the 3D village (0-5 inner ring, 6-15 outer ring; camera looks from +z)
+export const VB_PLOT = { keep: 13, shrine: 14, tavern: 12, forge: 15, market: 6, store: 7, quarry: 10, lumber: 11, farm: 0, altar: 1, hearth: 2, workshop: 3, warhall: 4, longhouse: 5 };   // 8 and 9 (in front, under the Battle button) stay empty
+export const KEEP_STAGE = [0, 0, 3, 6, 11, 14, 18, 21, 24, 27, 30];      // campaign stage reached needed to raise the Keep to level L
+export const vCost = (id, lv) => { const B = VB[id], k = Math.pow(B.g, lv), o = {}; for (const r of [...VRES, 'gold']) if (B.c[r]) o[r] = Math.round(B.c[r] * k / 10) * 10; return o; };
+export const vTime = (id, lv) => Math.round(Math.min(12 * 3600, VB[id].t0 * Math.pow(VB[id].tg, lv)));
+export const vCapLv = (id, keep) => { const B = VB[id]; return Math.min(B.max, B.cap === 'keep2' ? keep * 2 : B.cap === 'keep' ? keep : B.max); };
+export const storeCap = (lv) => Math.round(800 * Math.pow(1.45, Math.max(0, lv - 1)) / 10) * 10;
+// production per hour at level lv (stage = campaign stage reached, for gold and stones)
+export function vRate(id, lv, stage = 1) {
+  if (!lv) return 0;
+  if (id === 'lumber' || id === 'quarry' || id === 'farm') return Math.round(40 * lv * Math.pow(1.15, lv - 1) * ({ lumber: 1, quarry: 0.75, farm: 0.9 })[id]);
+  if (id === 'market') return Math.round((240 + 45 * stage) * (0.5 + 0.1 * lv));
+  if (id === 'forge') return +((1 + stage / 6) * (0.6 + 0.1 * lv)).toFixed(2);
+  if (id === 'altar') return +(lv / 48).toFixed(4);                     // scrolls per hour: one every 48/lv hours
+  return 0;
+}
+export const V_HOURS = 10;              // production piles up for at most this many hours before it must be collected
+export const SPEEDUP_GEMS = (sec) => sec <= 60 ? 0 : Math.ceil(sec / 120);
+export const BUILDER2_GEMS = 800;
+// village resources won in battle (k = difficulty reward)
+export const runResources = (n, k, part) => ({ wood: Math.round((80 + 15 * n) * k * part), stone: Math.round((50 + 10 * n) * k * part), food: Math.round((60 + 12 * n) * k * part) });

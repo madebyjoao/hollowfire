@@ -38,6 +38,7 @@ const ENV = {
   // KayKit Medieval Hexagon (camp buildings and nature)
   tent: 'tent', home_A: 'building_home_A_blue', home_B: 'building_home_B_blue', tower_base: 'building_tower_base_blue', tower_A: 'building_tower_A_blue', tower_B: 'building_tower_B_blue',
   lumbermill: 'building_lumbermill_blue', well: 'building_well_blue', church: 'building_church_blue', windmill: 'building_windmill_blue', blacksmith: 'building_blacksmith_blue', market: 'building_market_blue',
+  castle: 'building_castle_blue', mine: 'building_mine_blue', tavern: 'building_tavern_blue', barracks: 'building_barracks_blue', archery: 'building_archeryrange_blue', watermill: 'building_watermill_blue', catapult: 'building_tower_catapult_blue', wall: 'wall_straight', wall_gate: 'wall_straight_gate',
   scaffolding: 'building_scaffolding', stage_A: 'building_stage_A', stage_B: 'building_stage_B', stage_C: 'building_stage_C', ruin: 'building_destroyed',
   tree_A: 'tree_single_A', tree_B: 'tree_single_B', tree_A_cut: 'tree_single_A_cut', tree_B_cut: 'tree_single_B_cut', trees_A: 'trees_A_large', trees_B: 'trees_B_large', trees_Am: 'trees_A_medium',
   rock_A: 'rock_single_A', rock_B: 'rock_single_B', rock_C: 'rock_single_C', rock_D: 'rock_single_D', rock_E: 'rock_single_E',

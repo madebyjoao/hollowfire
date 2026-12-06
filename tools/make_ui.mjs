@@ -19,11 +19,16 @@ for (const [id, [c, weapons]] of Object.entries(HERO)) {
 }
 const ITEM = { gold: ['Money_Coins_Stack_Large.gltf'], gems: ['Gems_Pile_Small.gltf'], gem: ['Gem_Large.gltf'], scrolls: ['Scroll.glb', '#ffe8b0'], stones: ['Iron_Nuggets.gltf'], shards: ['Crystal2.glb', '#d8a8ff'],
   xp: ['Star.glb'], power: ['Crown.glb'], chest_wood: ['Chest_Closed.glb', '#c89060'], chest_silver: ['Chest_Closed.glb', '#d8e4f0'], chest_gold: ['Chest_Closed.glb', '#ffd870'], chest_open: ['Chest_Open.glb'],
+  stone: ['Stone_Bricks_Stack_Medium.gltf'], food: ['Food_Crate_Large_Apples.gltf'],
   skull: ['Skull.glb'], heart: ['Heart.glb'], key: ['Key1.glb'], book: ['Book1_Closed.glb'], wood: ['Wood_Log_Stack.gltf'],
   w_C: ['sword_A.gltf'], w_R: ['axe_B.gltf'], w_E: ['sword_D.gltf'], w_L: ['sword_F.gltf'], w_M: ['sword_G.gltf'],
   a_C: ['Armor_Leather.glb'], a_R: ['Armor_Metal.glb'], a_E: ['Armor_Metal2.glb'], a_L: ['Armor_Golden.glb'], a_M: ['Armor_Black.glb'],
   h_C: ['shield_A.gltf'], h_R: ['shield_B.gltf'], h_E: ['shield_C.gltf'], h_L: ['shield_D.gltf'], h_M: ['shield_D.gltf', '#ff9ab0'],
   c_C: ['Ring1.glb'], c_R: ['Ring3.glb'], c_E: ['Necklace1.glb'], c_L: ['Necklace2.glb'], c_M: ['Necklace3.glb'] };
+// village buildings (KayKit Medieval Hexagon blue set, Halloween shrines): v_<id>.png
+const VBI = { keep: 'building_castle_blue.gltf', lumber: 'building_lumbermill_blue.gltf', quarry: 'building_mine_blue.gltf', farm: 'building_windmill_blue.gltf', store: 'building_home_A_blue.gltf', market: 'building_market_blue.gltf',
+  forge: 'building_blacksmith_blue.gltf', altar: 'shrine.gltf', tavern: 'building_tavern_blue.gltf', hearth: 'shrine_candles.gltf', workshop: 'building_watermill_blue.gltf', longhouse: 'building_home_B_blue.gltf', shrine: 'building_church_blue.gltf', warhall: 'building_barracks_blue.gltf' };
+for (const [k, f] of Object.entries(VBI)) jobs.push({ out: `v_${k}.png`, file: `/m/${f}`, w: 128, h: 128, yaw: 0.6, pitch: 0, dist: 2.2, up: 0.5, rim: '#ffd7a0' });
 for (const [k, [f, tint]] of Object.entries(ITEM)) jobs.push({ out: `i_${k}.png`, file: `/m/${f}`, tint, w: 128, h: 128, yaw: /^w_/.test(k) ? 0.8 : 0.5, pitch: /^w_/.test(k) ? 0 : 0, dist: /^w_/.test(k) ? 1.9 : 2.2, up: 0.5, rim: '#ffd7a0' });
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const p = await b.newPage(); p.on('console', m => { if (/ERR/.test(m.text())) console.log(m.text()); });
@@ -33,5 +38,5 @@ for (const j of jobs) { if (only && !j.out.includes(only)) continue; const url =
 await b.close();
 // shrink: 8-bit palette PNGs
 const sharp = (await import('sharp')).default;
-for (const f of fs.readdirSync(OUT)) { const p2 = `${OUT}/${f}`; const buf = await sharp(p2).png({ palette: true, quality: 90, effort: 8 }).toBuffer(); fs.writeFileSync(p2, buf); }
+for (const f of jobs.filter(j => !only || j.out.includes(only)).map(j => j.out)) { const p2 = `${OUT}/${f}`; if (!fs.existsSync(p2)) continue; const buf = await sharp(p2).png({ palette: true, quality: 90, effort: 8 }).toBuffer(); fs.writeFileSync(p2, buf); }
 console.log('ui images', fs.readdirSync(OUT).length, (fs.readdirSync(OUT).reduce((a, f) => a + fs.statSync(`${OUT}/${f}`).size, 0) / 1024 | 0) + ' KB');
