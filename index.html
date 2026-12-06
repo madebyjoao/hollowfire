@@ -273,6 +273,19 @@ img { -webkit-user-drag: none; pointer-events: none; }
 .endst .star { width: 46px; height: 46px; animation: hfpop .5s backwards; }
 .toggles { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 10px 0; }
 @media (max-height: 400px) { .side { top: calc(var(--st) + 70px); gap: 2px; } .ib .bb { width: 48px; height: 48px; } .ib .bb img { width: 40px; height: 40px; } .battle .B { min-height: 54px; font-size: 24px; } .afk { bottom: calc(var(--sb) + 92px); } .logo { top: calc(var(--st) + 58px); } .logo h1 { font-size: 36px; } .card { height: 116px; } .lday { height: 98px; } .lday img { width: 44px; height: 44px; } }
+
+#hf-dn { position: absolute; inset: 0; pointer-events: none; z-index: 6; overflow: hidden; }
+#hf-dn .dn { position: absolute; font-family: 'Lilita One'; opacity: 0; -webkit-text-stroke: 3px #120a20; paint-order: stroke fill; transform: translate(-50%, 0); white-space: nowrap; }
+#hf-dn .dn.go { animation: hfdn .8s ease-out forwards; }
+@keyframes hfdn { 0% { opacity: 0; transform: translate(-50%, 6px) scale(.7); } 15% { opacity: 1; transform: translate(-50%, -4px) scale(1.15); } 100% { opacity: 0; transform: translate(-50%, -34px) scale(1); } }
+@keyframes hfbob { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-4px) rotate(4deg); } }
+.bcard { width: 168px; padding: 10px 8px 12px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; animation: hfrise .35s backwards; border-width: 3px; }
+.bcard:active { transform: scale(.96); }
+.bcard .bic { width: 64px; height: 60px; display: flex; align-items: center; justify-content: center; }
+.bcard .bic img { width: 56px; height: 56px; object-fit: contain; }
+@keyframes hfrise { from { opacity: 0; transform: translateY(16px) scale(.9); } }
+.bc .bd2 { font-size: 10px; color: #b9b2d6; line-height: 1; margin-top: 1px; }
+@media (max-height: 400px) { .bcard { width: 150px; padding: 8px 6px; } .bcard .bic { height: 48px; } .bcard .bic img { width: 46px; height: 46px; } }
 </style>
 </head>
 <body>

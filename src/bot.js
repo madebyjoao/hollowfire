@@ -1,6 +1,6 @@
 // Hollowfire — a simple player bot, used by the balance sim and by browser tests (window.__auto).
 import { BUILDINGS, PLOTS, ENEMIES, FEED, SHAMAN } from './data.js';
-import { fireR, build, upgrade, feed, nova, canAfford, skipDay } from './sim.js';
+import { fireR, build, upgrade, feed, nova, canAfford, skipDay, choose } from './sim.js';
 
 // what to build, in order: [type, plot] or ['up', plot]
 export const PLAN = [
@@ -12,6 +12,7 @@ export const PLAN = [
 export function makeBot(opt = {}) {
   const skill = opt.skill ?? 0.8; let think = 0, step = 0, rnd = opt.rnd || Math.random;
   return function bot(S, dt) {
+    if (S.choice) { choose(S, opt.pick ? opt.pick(S.choice) : S.choice[Math.floor(rnd() * S.choice.length)]); return; }
     think -= dt; const sh = S.sh;
     // economy: keep fuel healthy first, then build
     const fuelLow = S.fuel < S.fuelMax * (S.phase === 'night' ? 0.55 : 0.45);
@@ -30,7 +31,9 @@ export function makeBot(opt = {}) {
     let tgt = null, bd = 1e9;
     for (const e of S.en) { const r = Math.hypot(e.x, e.z); if (r > FR + 4) continue; const s = r - (ENEMIES[e.type].fly ? 2 : 0); if (s < bd) { bd = s; tgt = e; } }
     let gx = 0, gz = 1.8;
+    const gob = S.en.find(e => ENEMIES[e.type].thief && e.hp > 0);
     if (sh.hp < sh.max * 0.35) { gx = 0; gz = 1.4; }
+    else if (gob && rnd() < skill + 0.15) { gx = gob.x; gz = gob.z; }
     else if (tgt) { const r = Math.hypot(tgt.x, tgt.z) || 1, keep = Math.max(1.4, r - SHAMAN.range * 0.6); gx = tgt.x / r * keep; gz = tgt.z / r * keep; }
     const dx = gx - sh.x, dz = gz - sh.z, m = Math.hypot(dx, dz);
     if (m > 0.4) { sh.vx = dx / m; sh.vz = dz / m; } else { sh.vx = 0; sh.vz = 0; }

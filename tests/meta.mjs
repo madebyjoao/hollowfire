@@ -35,8 +35,14 @@ const of = M.offers(s, now); ok(of.length >= 2, 'offers listed'); s.gems = 9999;
 s.afk.since = now - 5 * 3600e3; const a = M.claimAfk(s, now); ok(a && a.gold > 0 && Math.abs(a.hours - 5) < 0.01, 'camp income for 5 h');
 s.afk.since = now - 40 * 3600e3; ok(M.afkPending(s, now).hours === 12, 'camp income caps at 12 h');
 // campaign
-const fs1 = M.finishStage(s, 1, 'normal', true, 3, 3, 3, 120, rnd); ok(fs1.firstClear && fs1.rw.gems === 40 && s.stage >= 2 && M.bestStars(s, 1) === 3, 'stage clear: gems, unlock, stars');
-const fs2 = M.finishStage(s, 1, 'normal', true, 3, 3, 3, 120, rnd); ok(!fs2.firstClear && fs2.rw.gems === 0, 'no gems on replay');
+const fs1 = M.finishStage(s, 1, 'normal', true, 3, 3, 3, 120, rnd); ok(fs1.firstClear && fs1.rw.gems === 30 + 10 + 40 && s.stage >= 2 && M.bestStars(s, 1) === 3, 'stage clear: gems, unlock, stars');
+const fs2 = M.finishStage(s, 1, 'normal', true, 3, 3, 3, 120, rnd); ok(!fs2.firstClear && fs2.rw.gems === 40, 'replay pays win gems (30 + 10 for 3 stars)');
 const fs3 = M.finishStage(s, 2, 'normal', false, 1, 3, 0, 40, rnd); ok(fs3.rw.gold > 0 && fs3.items.length === 0, 'defeat still pays a little gold');
+const fs4 = M.finishStage(s, 2, 'normal', true, 3, 3, 1, 50, rnd, { loot: { gems: 12, gold: 300 }, goldK: 1.5, elites: 2, goblins: 1, bossKills: 0 }); ok(fs4.rw.gems === 30 + 40 + 12 && s.stats.elites === 2 && s.stats.goblins === 1, 'run loot and counters');
+const fm = M.finishMode(s, 'endless', 7, 300, rnd, {}); ok(fm.record && s.records.endless === 7 && fm.rw.gems === 8 * 7 + 20 * 7, 'endless record + reward');
+const fm2 = M.finishMode(s, 'endless', 5, 200, rnd, {}); ok(!fm2.record && s.records.endless === 7 && fm2.rw.gems === 40, 'endless no record');
+s.stars = {}; for (let n = 1; n <= 5; n++) s.stars[n] = { normal: 3 }; ok(M.totalStars(s) === 15 && M.canStarChest(s), 'star chest ready at 15');
+const gs0 = s.gems; const sc = M.claimStarChest(s, rnd); ok(sc && s.gems === gs0 + 150 && !M.canStarChest(s), 'star chest claim');
+s.stats.kills = 600; const ak = M.achList(s).find(x => x.id === 'kills'); ok(ak.ready && ak.gems === 50, 'achievement ready'); const ga1 = s.gems; M.claimAch(s, 'kills'); ok(s.gems === ga1 + 50 && !M.achList(s).find(x => x.id === 'kills').ready, 'achievement claim');
 const B = M.badges(s, now); ok(typeof B.heroes === 'boolean' && typeof B.shop === 'boolean', 'badges compute');
 console.log(fails ? `${fails} FAILED` : 'ALL PASS'); process.exit(fails ? 1 : 0);

@@ -1,7 +1,7 @@
 // Hollowfire — the player's lasting progress (pure logic + localStorage). Saves must survive every update:
 // only add fields, and migrate older saves in load(). Everything is bought with in-game currency only.
 import { HEROES, HERO_IDS, SUMMON, MAX_LV, MAX_STARS, STAR_COST, DUPE_SHARDS, lvCost, UPGRADES, upCost, heroPower, GEAR_SLOTS, GEAR_RAR, GEAR_MAXLV, gearLvCost, gearStats,
-  STAGES, stageInfo, stageReward, recPower } from './data.js';
+  STAGES, stageInfo, stageReward, recPower, endlessReward, rushReward, MODE_UNLOCK } from './data.js';
 
 export const META_KEY = 'hollowfire.meta.v1', RUN_KEY = 'hollowfire.run.v1';
 const today = (now = Date.now()) => { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -13,7 +13,8 @@ export function fresh(now = Date.now()) {
     heroes: { bran: { lv: 1, stars: 1, shards: 0 }, wren: { lv: 1, stars: 1, shards: 0 } }, gear: [], gid: 1, pity: 0, pulls: 0,
     ups: {}, team: ['bran', 'wren'], diff: 'normal', stage: 1, stars: {}, runs: 0, wins: 0,
     settings: { sound: true, music: true, gfx: 'high' }, seenHow: false, newHeroes: [],
-    stats: { wins: 0, kills: 0, summons: 0, levels: 0, chests: 0, afk: 0, buys: 0, gearUps: 0, stars: 0, nights: 0 },
+    stats: { wins: 0, kills: 0, summons: 0, levels: 0, chests: 0, afk: 0, buys: 0, gearUps: 0, stars: 0, nights: 0, bosses: 0, elites: 0, goblins: 0 },
+    records: { endless: 0, rush: 0 }, starChests: 0, ach: {},
     daily: null, login: { day: 0, last: '' }, pass: { xp: 0, prem: false, free: [], paid: [] },
     shop: { day: '', bought: [], freeChest: 0 }, offers: { bought: [] }, afk: { since: now }, firstGear: false };
 }
@@ -24,7 +25,7 @@ export function load(store = globalThis.localStorage, now = Date.now()) {
   const f = fresh(now);
   for (const k of Object.keys(f)) if (m[k] === undefined) m[k] = f[k];
   m.settings = Object.assign({}, f.settings, m.settings || {}); m.stats = Object.assign({}, f.stats, m.stats || {});
-  for (const k of ['login', 'pass', 'shop', 'offers', 'afk']) m[k] = Object.assign({}, f[k], m[k] || {});
+  for (const k of ['login', 'pass', 'shop', 'offers', 'afk', 'records', 'ach']) m[k] = Object.assign({}, f[k], m[k] || {});
   for (const id of Object.keys(m.heroes)) { if (!HEROES[id]) { delete m.heroes[id]; continue; } const h = m.heroes[id]; h.lv = Math.max(1, Math.min(MAX_LV, h.lv | 0 || 1)); h.stars = Math.max(1, Math.min(MAX_STARS, h.stars | 0 || 1)); h.shards = h.shards | 0; }
   m.team = (m.team || []).filter(id => m.heroes[id]);
   if (!m.team.length) m.team = Object.keys(m.heroes).slice(0, 2);
@@ -137,9 +138,10 @@ export function buyUp(m, id) { if (!canUp(m, id)) return false; const lv = m.ups
 // ---------- campaign ----------
 export const bestStars = (m, n) => { const s = m.stars[n] || {}; return Math.max(s.easy || 0, s.normal || 0, s.hard || 0); };
 export const unlocked = (m, n) => n <= m.stage;
-export function finishStage(m, n, diff, won, nightsDone, nights, stars, kills, rnd = Math.random) {
+export function finishStage(m, n, diff, won, nightsDone, nights, stars, kills, rnd = Math.random, run = {}) {
   const rec = m.stars[n] || (m.stars[n] = {}); const firstClear = won && !(rec[diff] > 0);
   const rw = stageReward(n, diff, won, nightsDone, nights, firstClear, stars);
+  addRun(m, rw, run);
   m.gold += rw.gold; m.stones += rw.stones; m.gems += rw.gems; m.scrolls += rw.scrolls; m.pass.xp += rw.passXp;
   const items = [];
   for (let i = 0; i < rw.gear; i++) { const r = rnd(), I = stageInfo(n); const rar = pickRar(r, I.c === 1 ? [['C', 0.65], ['R', 0.3], ['E', 0.05]] : I.c === 2 ? [['C', 0.35], ['R', 0.45], ['E', 0.17], ['L', 0.03]] : [['R', 0.45], ['E', 0.42], ['L', 0.12], ['M', 0.01]]); items.push(addGear(m, SLOTS[Math.floor(rnd() * SLOTS.length)], rar)); }
@@ -150,6 +152,51 @@ export function finishStage(m, n, diff, won, nightsDone, nights, stars, kills, r
   return { rw, items, firstClear, newStage };
 }
 export const stageReady = (m, n) => ({ power: teamPower(m), rec: recPower(n) });
+// what a run carries home on top of the reward table: loot (elites, treasure goblins), the Bounty blessing, kill counters
+function addRun(m, rw, run) {
+  rw.gold = Math.round(rw.gold * (run.goldK || 1)) + (run.loot ? run.loot.gold : 0); rw.gems += run.loot ? run.loot.gems : 0;
+  rw.loot = run.loot ? run.loot.gems : 0;
+  m.stats.bosses += run.bossKills || 0; m.stats.elites += run.elites || 0; m.stats.goblins += run.goblins || 0;
+}
+
+// ---------- endless nights and boss rush ----------
+export const modeOpen = (m, mode) => m.stage >= MODE_UNLOCK[mode];
+export function finishMode(m, mode, done, kills, rnd = Math.random, run = {}) {
+  const best = m.records[mode] || 0, rw = (mode === 'endless' ? endlessReward : rushReward)(done, best);
+  addRun(m, rw, run);
+  m.gold += rw.gold; m.stones += rw.stones; m.gems += rw.gems; m.scrolls += rw.scrolls; m.pass.xp += rw.passXp;
+  const items = []; for (let i = 0; i < rw.gear; i++) items.push(addGear(m, SLOTS[Math.floor(rnd() * SLOTS.length)], pickRar(rnd(), [['R', 0.5], ['E', 0.38], ['L', 0.11], ['M', 0.01]])));
+  m.runs++; m.stats.kills += kills; if (mode === 'endless') m.stats.nights += done;
+  const record = done > best; if (record) m.records[mode] = done;
+  return { rw, items, record, best: Math.max(best, done), prev: best };
+}
+
+// ---------- star chests: every 15 stars on the campaign map (all difficulties count) ----------
+export const STAR_CHEST = 15;
+export const totalStars = (m) => Object.values(m.stars).reduce((a, s) => a + (s.easy || 0) + (s.normal || 0) + (s.hard || 0), 0);
+export const starChestReward = (i) => (i + 1) % 3 === 0 ? { gems: 200, scrolls: 1, chests: { gold: 1 } } : { gems: 150, scrolls: 1 };
+export const canStarChest = (m) => totalStars(m) >= (m.starChests + 1) * STAR_CHEST;
+export function claimStarChest(m, rnd = Math.random) { if (!canStarChest(m)) return null; const R = starChestReward(m.starChests); m.starChests++; return grant(m, R, {}, rnd); }
+
+// ---------- achievements: tiers of one-time gem rewards ----------
+export const ACH = [
+  { id: 'stage', name: 'Pathfinder', text: 'Clear campaign stages', tiers: [5, 10, 20, 30], gems: [50, 100, 150, 300], val: (m) => m.stage - 1 + (m.stars[STAGES] && bestStars(m, STAGES) ? 1 : 0) },
+  { id: 'kills', name: 'Monster Bane', text: 'Defeat monsters', tiers: [500, 2000, 8000, 25000], gems: [50, 100, 200, 300], val: (m) => m.stats.kills },
+  { id: 'heroes', name: 'Gathering', text: 'Own different heroes', tiers: [4, 8, 12, 15], gems: [50, 100, 200, 400], val: (m) => Object.keys(m.heroes).length },
+  { id: 'bosses', name: 'Giant Slayer', text: 'Defeat bosses', tiers: [3, 10, 30, 80], gems: [50, 100, 200, 300], val: (m) => m.stats.bosses },
+  { id: 'elites', name: 'Glow Hunter', text: 'Defeat elite monsters', tiers: [10, 50, 200, 600], gems: [50, 100, 200, 300], val: (m) => m.stats.elites },
+  { id: 'goblins', name: 'Thief Catcher', text: 'Catch treasure goblins', tiers: [3, 15, 50, 120], gems: [50, 100, 200, 300], val: (m) => m.stats.goblins },
+  { id: 'stars3', name: 'Perfectionist', text: 'Stages with 3 stars', tiers: [5, 15, 30], gems: [80, 150, 300], val: (m) => Object.keys(m.stars).filter(n => bestStars(m, +n) >= 3).length },
+  { id: 'endless', name: 'Night Watch', text: 'Endless: best night', tiers: [5, 10, 15, 20, 25], gems: [50, 100, 150, 250, 400], val: (m) => m.records.endless || 0 },
+  { id: 'rush', name: 'Boss Breaker', text: 'Boss rush: best round', tiers: [2, 4, 6, 8], gems: [60, 120, 200, 400], val: (m) => m.records.rush || 0 },
+  { id: 'summons', name: 'Spirit Caller', text: 'Summon heroes', tiers: [10, 50, 150], gems: [50, 120, 250], val: (m) => m.stats.summons },
+  { id: 'power', name: 'Rising Power', text: 'Reach team power', tiers: [2000, 5000, 10000, 20000], gems: [50, 100, 200, 300], val: (m) => teamPower(m) },
+];
+export function achList(m) {
+  return ACH.map(A => { const t = m.ach[A.id] || 0, v = A.val(m), done = t >= A.tiers.length, goal = A.tiers[Math.min(t, A.tiers.length - 1)];
+    return { id: A.id, name: A.name, text: A.text, tier: t, tiers: A.tiers.length, val: v, goal, gems: done ? 0 : A.gems[t], done, ready: !done && v >= goal }; });
+}
+export function claimAch(m, id) { const a = achList(m).find(x => x.id === id); if (!a || !a.ready) return null; m.ach[id] = a.tier + 1; m.gems += a.gems; return [{ k: 'gems', n: a.gems }]; }
 
 // ---------- camp income while away ----------
 export function afkRates(m) { return { gold: 240 + 45 * m.stage, stones: 1 + Math.floor(m.stage / 6) }; }
@@ -271,7 +318,8 @@ export function badges(m, now = Date.now()) {
   return {
     heroes: Object.keys(m.heroes).some(id => canStar(m, id)) || m.newHeroes.length > 0,
     summon: m.scrolls > 0 || m.gems >= SUMMON.gems,
-    quests: q.some(x => x.ready) || (!m.daily.bonus && q.every(x => x.done)),
+    quests: q.some(x => x.ready) || (!m.daily.bonus && q.every(x => x.done)) || achList(m).some(a => a.ready),
+    battle: canStarChest(m),
     login: canLogin(m, now),
     pass: Array.from({ length: passLevel(m) }, (_, i) => i + 1).some(t => canClaimTier(m, 'free', t) || canClaimTier(m, 'prem', t)),
     shop: freeChestIn(m, now) === 0 || !deals(m, now).length || !m.shop.bought.includes('gift'),

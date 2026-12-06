@@ -1,5 +1,5 @@
 // Hollowfire — all game data (pure, shared by the game and the balance sim).
-export const VERSION = '0.2.1';
+export const VERSION = '0.3.0';
 
 export const MAP_R = 21;            // forest edge where monsters appear
 export const FIRE_R0 = 4.2;         // light radius with an empty fire
@@ -9,9 +9,9 @@ export const WOOD_FUEL = 1.5;       // fuel per wood
 export const FEED = 10;             // wood per tap on "Feed"
 
 export const DIFFS = {
-  easy:   { name: 'Easy',   hp: 0.65, dmg: 0.7,  count: 0.8,  drain: 0.7, reward: 0.7 },
-  normal: { name: 'Normal', hp: 1,    dmg: 1,    count: 1,    drain: 1,   reward: 1 },
-  hard:   { name: 'Hard',   hp: 1.3,  dmg: 1.25, count: 1.15, drain: 1.2, reward: 1.6 },
+  easy:   { name: 'Easy',   hp: 0.75, dmg: 0.78, count: 0.8,  drain: 0.75, reward: 0.7 },
+  normal: { name: 'Normal', hp: 1.18, dmg: 1.12, count: 1.04, drain: 1.08, reward: 1 },
+  hard:   { name: 'Hard',   hp: 1.55, dmg: 1.4,  count: 1.2,  drain: 1.3,  reward: 1.6 },
 };
 
 // day / night lengths (seconds)
@@ -57,9 +57,48 @@ export const ENEMIES = {
   colossus:{ name: 'Bone Colossus', hp: 2300, speed: 1.0, dmg: 55, rate: 0.5, drain: 10, souls: 60, r: 1.2, burn: 0.3, boss: true, slam: 2.2, wreck: true },
   necro:   { name: 'The Pale Necromancer', hp: 2600, speed: 1.1, dmg: 26, rate: 0.7, drain: 10, souls: 80, r: 0.8, burn: 0.3, boss: true, ranged: 5.5, raise: 7 },
   frost:   { name: 'Frostfang Golem', hp: 3800, speed: 0.95, dmg: 60, rate: 0.5, drain: 12, souls: 100, r: 1.3, burn: 0.3, boss: true, slam: 2.6, chill: true, wreck: true },
+  goblin:  { name: 'Treasure Goblin', hp: 230, speed: 3.6, dmg: 0, rate: 0, drain: 0, souls: 10, r: 0.45, burn: 0.5, thief: true },
   brood:   { name: 'Brood Mother', hp: 4200, speed: 1.05, dmg: 45, rate: 0.6, drain: 14, souls: 150, r: 1.5, burn: 0.3, boss: true, spawn: 6 },
 };
 export const LIGHT_DPS = 3, LIGHT_SLOW = 0.68;
+// elites: tougher glowing monsters that drop gems; the treasure goblin runs around the camp and escapes after a while
+export const ELITE = { hp: 4, dmg: 1.5, r: 1.3, souls: 5, gems: 3 };
+export const GOBLIN = { life: 24, gems: 15, gold: 200 };
+export const eliteCount = (mode, night, diff) => mode === 'rush' ? 1 : mode === 'endless' ? Math.min(4, 1 + Math.floor(night / 5)) : night < 2 ? 0 : 1 + (night >= 4 ? 1 : 0) + (diff === 'hard' ? 1 : 0);
+
+// ---------- dawn blessings: after each night (and at the start) pick 1 of 3 ----------
+// k: effect id handled by the sim; v: amount; max: how many times it can be taken in a run
+export const BLESSINGS = {
+  kindling: { name: 'Kindling Cache', desc: '+40 wood now', icon: 'wood', max: 9 },
+  souls:    { name: 'Soul Harvest', desc: '+15 souls now', icon: 'soul', max: 9 },
+  roots:    { name: 'Deep Roots', desc: '+20 max fuel and +20 fuel', icon: 'fire', max: 3 },
+  bright:   { name: 'Bright Flame', desc: 'The fire\'s light reaches further', icon: 'fire', max: 3 },
+  slow:     { name: 'Slow Burn', desc: 'The fire burns 20% slower', icon: 'fire', max: 3 },
+  bolts:    { name: 'Skull Bolts', desc: 'Shaman deals +30% damage', icon: 'shaman', max: 5 },
+  haste:    { name: 'Swift Spirit', desc: 'Shaman attacks 25% faster', icon: 'shaman', max: 4 },
+  ring:     { name: 'Wide Ring', desc: 'Spirit Ring: +40% damage, 20% shorter cooldown', icon: 'shaman', max: 3 },
+  valor:    { name: 'Valor', desc: 'Heroes deal +20% damage', icon: 'hero', max: 5 },
+  vigor:    { name: 'Vigor', desc: 'Heroes get +25% health and are healed', icon: 'hero', max: 4 },
+  archers:  { name: 'Eagle Eyes', desc: 'Watchtowers: +35% damage, +1 range', icon: 'tower', max: 4 },
+  storm:    { name: 'Storm Shrines', desc: 'Spirit Shrines: +1 jump, +25% damage', icon: 'totem', max: 4 },
+  lanterns: { name: 'Bright Lanterns', desc: 'Lanterns light 25% wider, all light burns 30% more', icon: 'torch', max: 3 },
+  masons:   { name: 'Master Masons', desc: 'Buildings: +30% health, cost 20% less', icon: 'hut', max: 2 },
+  woodsmen: { name: 'Woodsmen', desc: '+30% chopping speed and 1 new villager', icon: 'lodge', max: 3 },
+  bounty:   { name: 'Bounty', desc: '+25% gold from this battle', icon: 'gold', max: 4 },
+};
+
+// ---------- extra modes ----------
+// Endless: night j plays like the last night of stage 1 + 2 (j - 1) (stage 30 from night 16, then +12% a night); bosses every 5 nights.
+export const endlessStage = (j) => Math.min(STAGES_N, 1 + (j - 1) * 2);
+export const endlessK = (j) => j > 15 ? Math.pow(1.12, j - 15) : 1;
+export const RUSH_K = 1.6;
+export const endlessBoss = (j) => j % 5 === 0 ? RUSH[(j / 5 - 1) % RUSH.length].bosses : null;
+// Boss rush: 8 rounds, each a boss fight with a few minions, scaled like the given stage
+export const RUSH = [
+  { stage: 5, bosses: ['colossus'] }, { stage: 9, bosses: ['necro'] }, { stage: 13, bosses: ['brood'] }, { stage: 17, bosses: ['frost'] },
+  { stage: 21, bosses: ['colossus', 'necro'] }, { stage: 24, bosses: ['brood', 'frost'] }, { stage: 27, bosses: ['necro', 'frost'] }, { stage: 30, bosses: ['colossus', 'brood', 'frost'] },
+];
+export const MODE_UNLOCK = { endless: 6, rush: 11 };   // campaign stage reached
 
 // ---------- campaign: 3 chapters x 10 stages ----------
 export const CHAPTERS = [
@@ -68,6 +107,7 @@ export const CHAPTERS = [
   { name: 'Frostfang', theme: 'frost', pool: ['wolf', 'rogue', 'caster', 'husk', 'shade', 'brute', 'fiend'], bosses: { 5: ['frost'], 10: ['frost', 'necro'] } },
 ];
 export const STAGES = CHAPTERS.length * 10;
+const STAGES_N = 30;
 const NIGHTS_BY_K = [0, 3, 3, 4, 4, 4, 5, 5, 6, 6, 7];
 export function stageInfo(n) {
   const c = Math.ceil(n / 10), k = (n - 1) % 10 + 1, C = CHAPTERS[c - 1];
@@ -175,11 +215,21 @@ export const UPGRADES = {
 export const upCost = (id, lv) => Math.round(UPGRADES[id].base * Math.pow(UPGRADES[id].grow, lv) / 10) * 10;
 
 // ---------- stage rewards ----------
+export const WIN_GEMS = { easy: 15, normal: 30, hard: 50 };
 export function stageReward(n, diff, won, nightsDone, nights, firstClear, stars) {
   const k = DIFFS[diff].reward, part = won ? 1 : 0.35 * nightsDone / nights;
   const r = { gold: Math.round((150 + 40 * n) * k * part / 5) * 5, stones: Math.round((3 + n * 0.4) * k * part), passXp: won ? 20 + 2 * n : 5, gems: 0, scrolls: 0, gear: 0 };
-  if (won && firstClear) { r.gems = stageInfo(n).boss ? 120 : 40; if (stageInfo(n).k === 10) r.scrolls = 2; }
+  if (won) r.gems = WIN_GEMS[diff] + (stars >= 3 ? 10 : 0);
+  if (won && firstClear) { r.gems += stageInfo(n).boss ? 120 : 40; if (stageInfo(n).k === 10) r.scrolls = 2; }
   if (won && firstClear && diff === 'hard') r.gems += 60;
   if (won) r.gear = 1 + (stars >= 3 ? 1 : 0);
   return r;
+}
+
+// endless: per night survived; record bonus for nights past the best. rush: per boss round cleared, bonus the first time a round is cleared
+export function endlessReward(nights, best) {
+  return { gold: Math.round((100 * nights + 12 * nights * (nights + 1)) / 5) * 5, gems: 8 * nights + 20 * Math.max(0, nights - best), stones: 2 * nights, passXp: 5 * nights, scrolls: nights >= 20 && best < 20 ? 2 : 0, gear: Math.floor(nights / 6) };
+}
+export function rushReward(rounds, best) {
+  return { gold: 500 * rounds + 60 * rounds * rounds, gems: 30 * rounds + 60 * Math.max(0, rounds - best), stones: 6 * rounds, passXp: 12 * rounds, scrolls: rounds >= 8 && best < 8 ? 3 : 0, gear: Math.floor(rounds / 2) };
 }

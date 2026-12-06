@@ -7,7 +7,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { PLOTS, ENEMIES, MAP_R } from './data.js';
+import { PLOTS, ENEMIES, MAP_R, BUILDINGS } from './data.js';
 import { lights, fireR } from './sim.js';
 import { FX, FX_W, FX_H } from './fxdata.js';
 import { loadCore, loadChar, charReady, makeChar, makeQuat, piece, pieceParts, setPatch, loadSkin } from './models.js';
@@ -34,7 +34,7 @@ function patch(m, ground) {
     sh.fragmentShader = HF_HEAD + '\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
       ${fade ? `{ float hk = clamp((hfW.z - hfCam.y - 1.0) / 4.5, 0.0, 1.0) * (1.0 - smoothstep(4.5, 7.0, abs(hfW.x - hfCam.x))) * smoothstep(0.7, 1.8, hfW.y);
         if (hk > 0.0 && fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898,78.233))) * 43758.5453) < smoothstep(0.25, 0.6, hk)) discard; }` : ''}
-      float hfTorch; float hfL0 = hfLight(hfW.xz, hfTorch);
+      float hfTorch; float hfL0 = hfLight(hfW.xz, hfTorch);${m.userData.hfLit ? ' hfL0 = max(hfL0, 0.8);' : ''}
       vec3 hfTint = mix(vec3(0.86,0.97,1.12), vec3(1.15,0.96,0.78), hfTorch);
       vec3 hfLit = gl_FragColor.rgb * mix(vec3(1.0), hfTint, 1.0 - hfDay);
       vec3 hfDark = gl_FragColor.rgb * vec3(0.07,0.085,0.16) + vec3(0.003,0.005,0.014);
@@ -43,7 +43,7 @@ function patch(m, ground) {
       ${ground ? `float hfD = length(hfW.xz - hfL[0].xy); float hfR = hfL[0].z;
       gl_FragColor.rgb += vec3(0.10,0.42,1.0) * ((1.0-smoothstep(0.0, 1.2, abs(hfD - hfR))) * 0.32 + (1.0-smoothstep(0.0, hfR, hfD)) * 0.05) * (1.0 - hfDay*0.7);` : ''}`);
   };
-  m.customProgramCacheKey = () => (ground ? 'hfg' : 'hf') + (fade ? 'f' : '') + (m.alphaTest > 0 ? 'a' : '') + (m.userData.hfGlow ? 'e' : '');
+  m.customProgramCacheKey = () => (ground ? 'hfg' : 'hf') + (fade ? 'f' : '') + (m.alphaTest > 0 ? 'a' : '') + (m.userData.hfGlow ? 'e' : '') + (m.userData.hfLit ? 'l' : '');
   return m;
 }
 setPatch((m) => patch(m));
@@ -95,6 +95,7 @@ function instGroup(name, n, opts = {}) {
 
 // ---------------------------------------------------------------- state
 const R = { ready: false, S: null, mode: 'home', meteors: [], corpses: [], sel: -1, zoom: 1, shake: 0 };
+let eliteRings, rangeRing, gobPin;
 let world, ground, fireG, fireFlames, ringFlames, torchFlames, plotRings, bld = [], eyes, flies, decorTufts = [];
 let forest = null, decor = null, shaman = null, heroRigs = [], enemyRigs = new Map(), villRigs = new Map(), allyRigs = new Map(), pools = {}, ringPool = [], boltPool = [], beamPool = [];
 let shotInst, arrowInst, particles, bars;
@@ -116,7 +117,7 @@ export function init(canvas, q = 'high') {
   for (let i = 0; i < 4; i++) { const l = new THREE.PointLight('#ffa040', 0, 7, 1.6); scene.add(l); torchLights.push(l); }
   flameGeo = new THREE.PlaneGeometry(1, 1); flameGeo.translate(0, 0.5, 0);
   G.box = new THREE.BoxGeometry(1, 1, 1); G.cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 10); G.sph = new THREE.SphereGeometry(0.5, 12, 10);
-  G.ring = new THREE.RingGeometry(0.82, 1, 56); G.ring.rotateX(-Math.PI / 2); G.disc = new THREE.CircleGeometry(1, 40); G.disc.rotateX(-Math.PI / 2);
+  G.ring = new THREE.RingGeometry(0.82, 1, 56); G.ring.rotateX(-Math.PI / 2); G.thin = new THREE.RingGeometry(0.965, 1, 120); G.thin.rotateX(-Math.PI / 2); G.disc = new THREE.CircleGeometry(1, 40); G.disc.rotateX(-Math.PI / 2);
   world = new THREE.Group(); scene.add(world);
   buildGround(); buildEffects();
   ringFlames = flames(700, 0.8); torchFlames = flames(500, 0.85); world.add(ringFlames, torchFlames);
@@ -168,6 +169,9 @@ function buildGround() {
   ground = new THREE.Mesh(new THREE.CircleGeometry(60, 72), gm); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; world.add(ground);
   const dirt = new THREE.Mesh(new THREE.CircleGeometry(5.6, 48), patch(new THREE.MeshLambertMaterial({ map: dirtTex(), transparent: true, depthWrite: false })));
   dirt.rotation.x = -Math.PI / 2; dirt.position.y = 0.012; dirt.receiveShadow = true; world.add(dirt);
+  eliteRings = new THREE.InstancedMesh(G.ring, basic('#ffb020', 0.85, true), 24); eliteRings.frustumCulled = false; eliteRings.count = 0; eliteRings.material.depthTest = false; eliteRings.renderOrder = 4; world.add(eliteRings);
+  gobPin = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.6, 4).rotateX(Math.PI), basic('#ffd24a')); gobPin.material.depthTest = false; gobPin.renderOrder = 30; gobPin.visible = false; world.add(gobPin);
+  rangeRing = new THREE.Mesh(G.thin, basic('#ffffff', 0.55, true)); rangeRing.visible = false; rangeRing.renderOrder = 4; rangeRing.material.depthTest = false; world.add(rangeRing);
   plotRings = new THREE.InstancedMesh(G.ring, basic('#7fd0ff', 0.5, true), PLOTS.length); plotRings.frustumCulled = false;
   PLOTS.forEach((p, i) => setInst(plotRings, i, p.x, 0.03, p.z, 0.95)); world.add(plotRings);
   const eg = new THREE.PlaneGeometry(0.12, 0.08); eyes = new THREE.InstancedMesh(eg, basic(new THREE.Color('#ff3a1a').multiplyScalar(3), 1, true), 80); eyes.frustumCulled = false; eyes.userData.list = [];
@@ -304,6 +308,13 @@ function syncBuildings(S, t, dt) {
   });
   PLOTS.forEach((pp, i) => setInst(plotRings, i, pp.x, 0.03, pp.z, S.plots[i].b ? 0.0001 : 0.85 + Math.sin(t * 2 + i) * 0.03));
   if (R.sel >= 0) setInst(plotRings, R.sel, PLOTS[R.sel].x, 0.04, PLOTS[R.sel].z, 1.2);
+  // range of the selected building: what it covers
+  const sb = R.sel >= 0 && S.plots[R.sel] && S.plots[R.sel].b, RC = { tower: '#ffd27a', totem: '#c8a0ff', torch: '#ffe9a0' };
+  if (sb && RC[sb.type]) { const B = BUILDINGS[sb.type], lv = sb.lv - 1, rr = sb.type === 'tower' ? B.range[lv] + S.mods.trange : sb.type === 'totem' ? B.range[lv] : B.light[lv] * S.mods.lightR;
+    rangeRing.visible = true; rangeRing.material.color.set(RC[sb.type]); rangeRing.material.opacity = 0.45 + Math.sin(t * 4) * 0.15; rangeRing.position.set(PLOTS[R.sel].x, 0.06, PLOTS[R.sel].z); rangeRing.scale.set(rr, 1, rr); }
+  else rangeRing.visible = false;
+  const gob = S.en.find(e => e.hp > 0 && ENEMIES[e.type].thief); gobPin.visible = !!gob; if (gob) { gobPin.position.set(gob.x, 2.3 + Math.sin(t * 6) * 0.15, gob.z); gobPin.rotation.y = t * 3; }
+  let ne2 = 0; for (const e of S.en) if (e.elite && e.hp > 0 && ne2 < 24) setInst(eliteRings, ne2++, e.x, 0.05, e.z, e.r * 1.5 + Math.sin(t * 5 + e.id) * 0.06); eliteRings.count = ne2; eliteRings.instanceMatrix.needsUpdate = true;
   plotRings.instanceMatrix.needsUpdate = true; plotRings.material.opacity = S.phase === 'day' ? 0.45 : 0.12;
 }
 
@@ -331,6 +342,7 @@ const ENEMY_LOOK = {
   caster:   { c: 'skeleton_mage', h: 1.5, eyes: '#7dff9a', right: 'skstaff', atk: 'cast' },
   wolf:     { c: 'werewolf_wolf', h: 1.4, tint: '#7a7488', eyes: '#ff3a2a', atk: 'punch' },
   brute:    { c: 'skeleton_warrior', h: 1.95, eyes: '#ff3a2a', right: 'skaxe', left: 'skshield', atk: 'heavy' },
+  goblin:   { c: 'puglin', h: 1.05, tint: '#ffd24a', lit: true },
   fiend:    { c: 'imp', h: 2.05, atk: 'throw', skins: { marsh: 'imp_2', frost: 'imp_3' } },
   colossus: { c: 'skeleton_golem', h: 3.4, eyes: '#ff3a1a', right: 'golemaxe', atk: 'heavy' },
   necro:    { c: 'necromancer', h: 2.3, tint: '#d8c8ff', eyes: '#7dff9a', right: 'skstaff', orb: '#7dff9a', atk: 'cast' },
@@ -351,7 +363,7 @@ export function shamanRig(h = 1.75) { return makeChar('druid', { height: h, righ
 function enemyRig(type) {
   if (type === 'spider' || type === 'brood') return makeQuat('spider', { size: type === 'brood' ? 4.2 : 1.15, byWidth: true, mul: type === 'brood' ? '#5a3048' : '#4a4058', glow: type === 'brood' ? '#3a0010' : null, map: { idle: 'Spider_Idle', walk: 'Spider_Walk', attack: 'Spider_Attack', die: 'Spider_Death' } });
   if (type === 'shade') return makeQuat('mon_ghost', { size: 1.2, color: '#3a3f6a', glow: '#2a3a8a', glowI: 0.7, opacity: 0.85, map: { idle: 'Flying_Idle', walk: 'Fast_Flying', run: 'Fast_Flying', attack: 'Headbutt', die: 'Death' } });
-  const L = ENEMY_LOOK[type]; return L ? makeChar(L.c, { height: L.h, tint: L.tint, eyes: L.eyes, right: L.right, left: L.left, orb: L.orb, skin: L.skins && R.S && L.skins[R.S.theme] }) : null;
+  const L = ENEMY_LOOK[type]; return L ? makeChar(L.c, { height: L.h, tint: L.tint, eyes: L.eyes, right: L.right, left: L.left, orb: L.orb, lit: L.lit, skin: L.skins && R.S && L.skins[R.S.theme] }) : null;
 }
 function fallback(col, h = 1) { const g = new THREE.Group(); const b = new THREE.Mesh(G.cyl, lam(col)); b.scale.set(0.5 * h, 0.8 * h, 0.5 * h); b.position.y = 0.4 * h; g.add(b); return { root: g, state() {}, once() {}, update() {}, flash() {}, reset() {}, carry() {}, has: () => false }; }
 function rebuildActors() {
@@ -548,6 +560,8 @@ export function render(dtReal) {
     r.root.visible = true;
     r.root.position.set(e.x, E.fly ? 0.35 + Math.sin(t * 3 + e.id) * 0.12 : 0, e.z); r.root.rotation.y = -e.face;
     r.state(e.moving ? (E.speed > 2.4 ? 'run' : 'walk') : 'idle'); r.update(dt); r.flash(e.flash > 0 ? 1 : 0);
+    r.root.scale.setScalar(e.elite ? 1.3 : 1);
+    if ((e.elite || E.thief) && Math.random() < dt * 14) spark(e.x + (Math.random() - 0.5) * e.r * 2, 0.2 + Math.random() * 1.4, e.z + (Math.random() - 0.5) * e.r * 2, E.thief ? '#ffe27a' : '#ffb020', 0.35, 1, -0.8);
   }
   for (const [id, r] of enemyRigs) if (!seen.has(id)) { release(r); enemyRigs.delete(id); }
   R.corpses = R.corpses.filter(c => { c.r.dying -= dt; c.r.update(dt); if (c.r.dying < 0.5) c.r.root.position.y -= dt * 1.2; if (c.r.dying <= 0) { release(c.r); return false; } return true; });

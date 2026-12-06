@@ -1,7 +1,7 @@
 // Hollowfire — HTML interface: home hub, campaign, heroes, armory, summon, shop, quests, pass, tribe, HUD and build sheet.
 import { VERSION, HEROES, HERO_IDS, BUILDINGS, BUILD_ORDER, DIFFS, SHAMAN, FEED, SUMMON, UPGRADES, upCost, MAX_LV, MAX_STARS, STAR_COST, heroMul, lvCost, ENEMIES,
-  GEAR_SLOTS, GEAR_RNAME, GEAR_RCOL, GEAR_MAXLV, gearLvCost, gearStats, CHAPTERS, STAGES, stageInfo, recPower } from './data.js';
-import { villagerCap, canAfford } from './sim.js';
+  GEAR_SLOTS, GEAR_RNAME, GEAR_RCOL, GEAR_MAXLV, gearLvCost, gearStats, CHAPTERS, STAGES, stageInfo, recPower, BLESSINGS, RUSH, MODE_UNLOCK, endlessReward, rushReward, WIN_GEMS } from './data.js';
+import { villagerCap, canAfford, costOf } from './sim.js';
 import * as M from './meta.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -76,7 +76,10 @@ export function init(a) {
     <div class="toast" id="hf-toast" style="opacity:0"></div><div id="hf-arrows"></div>
     <div class="P hf-sheet" id="hf-sheet"></div>
   </div>
-  ${modal('stage', '')}${modal('reward', 'Rewards')}${modal('end', '')}${modal('login', 'Daily Login')}${modal('set', 'Settings')}${modal('pause', 'Paused')}${modal('how', 'How to play')}${modal('pick', 'Equip')}${modal('item', '')}`;
+  ${modal('bless', 'Choose a blessing')}${modal('stage', '')}${modal('reward', 'Rewards')}${modal('end', '')}${modal('login', 'Daily Login')}${modal('set', 'Settings')}${modal('pause', 'Paused')}${modal('how', 'How to play')}${modal('pick', 'Equip')}${modal('item', '')}`;
+  $('#hf-map .hd .ribbon').outerHTML = '<div class="tabs" id="hf-mtabs"></div>'; $('#hf-quests .hd .ribbon').outerHTML = '<div class="tabs" id="hf-qtabs"></div>';
+  $('#hf-hud .res').insertAdjacentHTML('beforeend', '<span class="pill nop" id="hf-loot" style="display:none"></span>');
+  root.insertAdjacentHTML('beforeend', '<div id="hf-dn"></div>');
   $$('[data-home]').forEach(b => b.onclick = () => { app.sfx.tap(); show('home'); });
   $$('[data-go]').forEach(b => b.onclick = () => { app.sfx.tap(); const g = b.dataset.go; if (g === 'login') openLogin(); else show(g); });
   $$('.M .xb').forEach(b => b.onclick = () => { app.sfx.tap(); closeModal(b.closest('.M').id.slice(4)); });
@@ -111,6 +114,7 @@ function home() {
   $('#hf-pw').textContent = fmt(M.teamPower(m));
   $('#hf-stage').textContent = `Stage ${stageInfo(m.stage).name} · ${stageInfo(m.stage).chapter.name}`;
   $('#hf-cont').style.display = app.hasRunSave() ? '' : 'none';
+  { const bb = $('#hf-battle'); let bd = bb.querySelector('.badge'); if (B.battle && !bd) bb.appendChild(h('<span class="badge">!</span>')); if (!B.battle && bd) bd.remove(); }
   for (const [k, v] of Object.entries({ login: B.login, quests: B.quests, pass: B.pass, shop: B.shop, heroes: B.heroes, summon: B.summon, armory: B.gear, tribe: B.tribe })) {
     const b = $(`.ib[data-go="${k}"]`); if (!b) continue; let bd = b.querySelector('.badge'); if (v && !bd) b.appendChild(h('<span class="badge">!</span>')); if (!v && bd) bd.remove(); }
   homeTick();
@@ -119,19 +123,50 @@ function homeTick() { const p = M.afkPending(app.meta); $('#hf-afkt').innerHTML 
 export function setLoad(p) { const b = $('#hf-lbar'); if (b) b.style.width = Math.round(p * 100) + '%'; }
 
 // ---------- campaign ----------
-let chap = 0;
+let chap = 0, mapMode = 'stage';
 function map() {
   const m = app.meta; if (chap === 0) chap = stageInfo(m.stage).c;
+  $('#hf-mtabs').innerHTML = [['stage', 'Campaign'], ['endless', 'Endless'], ['rush', 'Boss Rush']].map(([k, n]) => `<button class="${mapMode === k ? 'on' : ''}" data-mm="${k}">${n}${k !== 'stage' && !M.modeOpen(m, k) ? ' ' + SVG.lock.replace('width="22" height="22"', 'width="14" height="14"') : ''}</button>`).join('');
+  $$('#hf-mtabs [data-mm]').forEach(b => b.onclick = () => { const k = b.dataset.mm; if (k !== 'stage' && !M.modeOpen(m, k)) { app.sfx.deny(); toast(`Reach stage ${stageInfo(MODE_UNLOCK[k]).name} to unlock`); return; } app.sfx.tap(); mapMode = k; map(); });
+  if (mapMode !== 'stage') return modePanel(mapMode);
   $('#hf-chaps').innerHTML = CHAPTERS.map((C, i) => { const n0 = i * 10 + 1, open = m.stage >= n0, st = Array.from({ length: 10 }, (_, k) => M.bestStars(m, n0 + k)).reduce((a, b) => a + b, 0);
     return `<button class="P2" data-c="${i + 1}" style="padding:8px;text-align:left;${chap === i + 1 ? 'border-color:#ffd257;box-shadow:0 0 12px rgba(255,210,90,.5)' : ''};${open ? '' : 'opacity:.5'}"><div class="T" style="font-size:16px">Chapter ${i + 1}</div><div style="font-size:13px">${C.name}</div><div class="sub">${open ? `${st}/30 stars` : 'Locked'}</div></button>`; }).join('') +
-    `<div class="P2" style="padding:8px;margin-top:auto"><div class="sub">Team power</div><div class="pow"><img src="${IMG('power')}">${fmt(M.teamPower(m))}</div></div>`;
+    starChestBox(m);
+  const scb = $('#hf-schest'); if (scb) scb.onclick = () => { const out = M.claimStarChest(m); if (!out) { app.sfx.deny(); toast(`Collect ${M.STAR_CHEST} stars for each chest: win stages on any difficulty`); return; } app.sfx.ssr(); app.saveMeta(); rewards(out, 'Star chest'); map(); curs(); };
   $$('#hf-chaps [data-c]').forEach(b => b.onclick = () => { const c = +b.dataset.c; if (m.stage < (c - 1) * 10 + 1) { app.sfx.deny(); toast('Clear the previous chapter first'); return; } app.sfx.tap(); chap = c; map(); });
-  const C = CHAPTERS[chap - 1], el = $('#hf-mapv'); el.className = 'map ' + C.theme;
+  const C = CHAPTERS[chap - 1], el = $('#hf-mapv'); el.className = 'map ' + C.theme; $('#hf-chaps').style.display = '';
   const pts = Array.from({ length: 10 }, (_, k) => ({ x: 7 + k * 9.6, y: k % 2 ? 30 + (k % 4 === 1 ? 0 : 6) : 70 - (k % 4 === 0 ? 0 : 6) }));
   el.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M${pts.map(p => `${p.x} ${p.y}`).join(' L')}" fill="none" stroke="rgba(255,230,160,.55)" stroke-width="1.4" stroke-dasharray="2 2" vector-effect="non-scaling-stroke" style="stroke-width:5px"/></svg>` +
     pts.map((p, k) => { const n = (chap - 1) * 10 + k + 1, I2 = stageInfo(n), open = M.unlocked(m, n), stars = M.bestStars(m, n);
       return `<button class="node ${I2.boss ? 'boss' : ''} ${open ? '' : 'lock'} ${n === m.stage ? 'cur' : ''}" data-n="${n}" style="left:${p.x}%;top:${p.y}%">${!open ? SVG.lock : I2.boss ? `<img src="${IMG('skull')}">` : I2.name}${open ? `<span class="stars">${[1, 2, 3].map(s => `<i class="star ${s <= stars ? 'on' : ''}"></i>`).join('')}</span>` : ''}</button>`; }).join('');
   $$('#hf-mapv .node').forEach(b => b.onclick = () => { const n = +b.dataset.n; if (!M.unlocked(m, n)) { app.sfx.deny(); toast('Clear the stage before it first'); return; } app.sfx.tap(); openStage(n); });
+}
+function starChestBox(m) {
+  const tot = M.totalStars(m), need = (m.starChests + 1) * M.STAR_CHEST, ready = M.canStarChest(m), into = tot - m.starChests * M.STAR_CHEST;
+  return `<button class="P2" id="hf-schest" style="padding:6px 8px;margin-top:auto;display:flex;align-items:center;gap:6px;text-align:left;${ready ? 'border-color:#ffd257;box-shadow:0 0 14px rgba(255,210,90,.6)' : ''}"><img src="${IMG(ready ? 'chest_gold' : 'chest_silver')}" style="width:38px;height:38px;${ready ? 'animation:hfbob 1s infinite' : ''}"><div style="flex:1"><div class="T" style="font-size:13px">${ready ? 'Open chest!' : 'Star chest'}</div><div class="sbar" style="height:12px;margin-top:3px"><i style="width:${Math.min(100, into / M.STAR_CHEST * 100)}%"></i><span style="font-size:9px">${Math.min(tot, need)}/${need}</span></div></div></button>`;
+}
+// ---------- endless nights / boss rush ----------
+function modePanel(mode) {
+  const m = app.meta, best = m.records[mode] || 0, pw = M.teamPower(m), ts = M.teamSize(m);
+  $('#hf-chaps').style.display = 'none';
+  const el = $('#hf-mapv'); el.className = 'map ' + (mode === 'endless' ? 'marsh' : 'frost');
+  const ex = mode === 'endless' ? endlessReward(Math.max(5, best + 3), best) : rushReward(Math.min(8, best + 1), best);
+  const desc = mode === 'endless' ? 'Survive night after night. Monsters get stronger every night and a boss comes every 5 nights. Each night survived pays gold and gems, and nights past your record pay 20 extra gems.'
+    : `${RUSH.length} boss fights in a row, each harder than the last, with a blessing between fights. Every boss beaten pays gold and gems; the first time you reach a round pays 60 extra gems.`;
+  el.innerHTML = `<div class="P" style="position:absolute;inset:6px;padding:12px 14px;display:flex;gap:14px;background:rgba(20,14,40,.88)">
+    <div style="flex:1;display:flex;flex-direction:column;gap:7px;min-width:0">
+      <div class="T" style="font-size:24px">${mode === 'endless' ? 'Endless Nights' : 'Boss Rush'}</div>
+      <div class="sub" style="font-size:12px">${desc}</div>
+      <div style="display:flex;gap:16px;align-items:center"><div><div class="sub">Best</div><div class="T" style="font-size:22px;color:#ffd257">${mode === 'endless' ? `Night ${best}` : `${best} / ${RUSH.length}`}</div></div><div><div class="sub">Team power</div><div class="pow"><img src="${IMG('power')}">${fmt(pw)}</div></div></div>
+      ${mode === 'rush' ? `<div style="display:flex;gap:4px;flex-wrap:wrap">${RUSH.map((r, i) => `<span class="pill nop" style="height:24px;font-size:11px;padding:0 8px;${i < best ? 'color:#8cf05a' : ''}">${i + 1}. ${r.bosses.map(b => ENEMIES[b].name.replace(/^The /, '').split(' ').pop()).join(' + ')}</span>`).join('')}</div>` : ''}
+    </div>
+    <div style="width:200px;display:flex;flex-direction:column;gap:7px">
+      <div class="sub">Team</div><div style="display:flex;gap:6px">${Array.from({ length: 3 }, (_, i) => { const id = m.team[i]; if (i >= ts) return `<div class="card" style="width:58px;height:74px;opacity:.4;display:flex;align-items:center;justify-content:center;font-size:10px;text-align:center">Tribe<br>upgrade</div>`; return `<button class="card ${id ? HEROES[id].rar : ''}" data-slot="${i}" style="width:58px;height:74px">${id ? `<img src="${PORT(id)}"><div class="nb"><div class="nm" style="font-size:11px">Lv ${m.heroes[id].lv}</div></div>` : '<span class="T" style="font-size:28px;line-height:70px">+</span>'}</button>`; }).join('')}</div>
+      <div class="sub">${mode === 'endless' ? `Reaching night ${Math.max(5, best + 3)} pays` : `Beating round ${Math.min(8, best + 1)} pays`}</div><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="pill nop" style="height:28px"><img src="${IMG('gems')}">${fmt(ex.gems)}</span><span class="pill nop" style="height:28px"><img src="${IMG('gold')}">${fmt(ex.gold)}</span></div>
+      <button class="B g" id="hf-mgo" style="margin-top:auto;min-height:54px;font-size:24px">Start</button>
+    </div></div>`;
+  $$('#hf-mapv [data-slot]').forEach(b => b.onclick = () => { app.sfx.tap(); pickTeam(0, () => { show('map'); }); });
+  $('#hf-mgo').onclick = () => { if (!m.team.length) { app.sfx.deny(); return; } app.sfx.tap(); app.startMode(mode); };
 }
 let stageDiff = 'normal';
 function openStage(n) {
@@ -148,23 +183,23 @@ function openStage(n) {
       <div style="display:flex;gap:16px;align-items:center"><div><div class="sub">Your power</div><div class="pow ${pw >= rec ? 'ok' : 'bad'}"><img src="${IMG('power')}">${fmt(pw)}</div></div><div><div class="sub">Recommended</div><div class="pow"><img src="${IMG('power')}">${fmt(rec)}</div></div></div>
       ${pw < rec * 0.8 ? '<div style="color:#ff8a7a;font-size:13px">Your heroes look too weak. Level them up, star them up or equip better gear.</div>' : ''}
       <div class="diff">${Object.entries(DIFFS).map(([k, d]) => `<button data-d="${k}" class="${stageDiff === k ? 'on' : ''} ${k === 'hard' && !(rec2.normal > 0) ? 'lock' : ''}">${d.name}${rec2[k] ? ` ${'★'.repeat(0)}` : ''}</button>`).join('')}</div>
-      <div class="sub" style="font-size:12px">${stageDiff === 'easy' ? 'Weaker monsters, 70% rewards.' : stageDiff === 'hard' ? 'Unlocked by clearing Normal. 1.6x rewards, +60 gems on first clear.' : 'The intended challenge.'}</div>
+      <div class="sub" style="font-size:12px">${stageDiff === 'easy' ? 'Weaker monsters, 70% gold.' : stageDiff === 'hard' ? 'Unlocked by clearing Normal. 1.6x gold, more gems.' : 'The intended challenge.'} Elites and treasure goblins drop extra gems.</div>
     </div>
     <div style="width:210px;display:flex;flex-direction:column;gap:7px">
       <div class="sub">Team</div><div style="display:flex;gap:6px" id="hf-team">${Array.from({ length: 3 }, (_, i) => { const id = m.team[i]; if (i >= ts) return `<div class="card" style="width:62px;height:80px;opacity:.4;display:flex;align-items:center;justify-content:center;font-size:10px;text-align:center">Tribe<br>upgrade</div>`; return `<button class="card ${id ? HEROES[id].rar : ''}" data-slot="${i}" style="width:62px;height:80px">${id ? `<img src="${PORT(id)}"><div class="nb"><div class="nm" style="font-size:11px">Lv ${m.heroes[id].lv}</div></div>` : '<span class="T" style="font-size:28px;line-height:74px">+</span>'}</button>`; }).join('')}</div>
-      <div class="sub">First clear</div><div style="display:flex;gap:6px;flex-wrap:wrap">${rec2.normal ? '<span class="sub">Claimed</span>' : `<span class="pill nop" style="height:28px">${`<img src="${IMG('gems')}">`}${I2.boss ? 120 : 40}</span>`}<span class="pill nop" style="height:28px"><img src="${IMG('gold')}">${fmt(150 + 40 * n)}</span></div>
+      <div class="sub">Win rewards${rec2[stageDiff] ? '' : ' (first clear)'}</div><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="pill nop" style="height:28px"><img src="${IMG('gems')}">${WIN_GEMS[stageDiff] + (rec2[stageDiff] ? 0 : (I2.boss ? 120 : 40) + (stageDiff === 'hard' ? 60 : 0))}</span><span class="pill nop" style="height:28px"><img src="${IMG('gold')}">${fmt(Math.round((150 + 40 * n) * DIFFS[stageDiff].reward))}</span></div>
       <button class="B g" id="hf-fight" style="margin-top:auto;min-height:54px;font-size:24px">Fight</button>
     </div></div>`, '');
   $$('#hf-mstage [data-d]').forEach(b => b.onclick = () => { if (b.classList.contains('lock')) { app.sfx.deny(); toast('Clear this stage on Normal first'); return; } app.sfx.tap(); stageDiff = b.dataset.d; openStage(n); });
   $$('#hf-mstage [data-slot]').forEach(b => b.onclick = () => { app.sfx.tap(); pickTeam(n); });
   $('#hf-fight').onclick = () => { if (!m.team.length) { app.sfx.deny(); return; } app.sfx.tap(); closeModal('stage'); app.startStage(n, stageDiff); };
 }
-function pickTeam(n) {
+function pickTeam(n, back) {
   const m = app.meta, ts = M.teamSize(m);
   const ids = HERO_IDS.filter(id => m.heroes[id]).sort((a, b) => M.power(m, b) - M.power(m, a));
   openModal('pick', `<div class="sub" style="text-align:center;margin-bottom:6px">Pick up to ${ts} heroes</div><div class="grid" style="width:min(560px,80vw);grid-template-columns:repeat(auto-fill,minmax(88px,1fr))">${ids.map(id => heroCard(id, { sel: m.team.includes(id), pick: m.team.includes(id) ? m.team.indexOf(id) + 1 : 0, power: true })).join('')}</div><div style="text-align:center;margin-top:8px"><button class="B g" id="hf-pdone">Done</button></div>`, 'Team');
-  $$('#hf-mpick .card').forEach(c => c.onclick = () => { app.sfx.tap(); const id = c.dataset.id, i = m.team.indexOf(id); if (i >= 0) m.team.splice(i, 1); else { if (m.team.length >= ts) m.team.pop(); m.team.push(id); } app.saveMeta(); pickTeam(n); });
-  $('#hf-pdone').onclick = () => { app.sfx.tap(); $('#hf-mpick').classList.remove('on'); openStage(n); };
+  $$('#hf-mpick .card').forEach(c => c.onclick = () => { app.sfx.tap(); const id = c.dataset.id, i = m.team.indexOf(id); if (i >= 0) m.team.splice(i, 1); else { if (m.team.length >= ts) m.team.pop(); m.team.push(id); } app.saveMeta(); pickTeam(n, back); });
+  $('#hf-pdone').onclick = () => { app.sfx.tap(); $('#hf-mpick').classList.remove('on'); if (back) back(); else openStage(n); };
 }
 
 // ---------- heroes ----------
@@ -283,8 +318,13 @@ function shopTick() {
 }
 
 // ---------- quests, login, pass ----------
+let qTab = 'daily';
 function quests() {
-  const m = app.meta, L = M.questList(m), D = M.daily(m), all = L.every(q => q.done);
+  const m = app.meta, AL = M.achList(m);
+  $('#hf-qtabs').innerHTML = [['daily', 'Daily Quests'], ['ach', 'Achievements']].map(([k, n]) => `<button class="${qTab === k ? 'on' : ''}" data-qt="${k}">${n}${k === 'ach' && AL.some(a => a.ready) ? '<span class="badge" style="top:-6px;right:-6px">!</span>' : ''}</button>`).join('');
+  $$('#hf-qtabs [data-qt]').forEach(b => b.onclick = () => { app.sfx.tap(); qTab = b.dataset.qt; quests(); });
+  if (qTab === 'ach') return achievements(AL);
+  const L = M.questList(m), D = M.daily(m), all = L.every(q => q.done);
   $('#hf-questsv').innerHTML = L.map(q => `<div class="P2 q ${q.done ? 'done' : ''}"><div class="qt"><b>${q.text}</b><div class="sbar" style="margin-top:4px"><i style="width:${q.prog / q.n * 100}%;background:linear-gradient(#8cf05a,#2f8c1c)"></i><span>${q.prog} / ${q.n}</span></div></div><div class="qr">${I('gems', '')}${q.gems} ${I('xp', '')}${q.xp}</div>
     <button class="B ${q.ready ? 'g' : 'x'} sm" data-q="${q.id}" style="width:90px">${q.done ? 'Done' : q.ready ? 'Claim' : 'Go'}</button></div>`).join('') +
     `<div class="P2 q"><div class="qt"><b>Finish all 5 quests</b><div class="sub">Silver Chest</div></div><img src="${IMG('chest_silver')}" style="width:46px;height:46px"><button class="B ${all && !D.bonus ? 'o' : 'x'} sm" id="hf-qb" style="width:90px">${D.bonus ? 'Done' : 'Claim'}</button></div>`;
@@ -327,10 +367,33 @@ function openSettings() {
   $$('#hf-mset [data-k]').forEach(b => b.onclick = () => { const k = b.dataset.k; if (k === 'gfx') s.gfx = s.gfx === 'high' ? 'low' : 'high'; else s[k] = !s[k]; app.applySettings(); app.saveMeta(); openSettings(); });
   $('#hf-howb').onclick = () => { app.sfx.tap(); showHow(); };
 }
+function achievements(AL) {
+  const m = app.meta; AL = AL.slice().sort((a, b) => (b.ready - a.ready) || (a.done - b.done));
+  $('#hf-questsv').innerHTML = AL.map(a => `<div class="P2 q ${a.done ? 'done' : ''}"><div class="qt"><b>${a.name} <span class="sub" style="font-size:11px">${a.done ? 'complete' : `tier ${a.tier + 1}/${a.tiers}`}</span></b><div class="sub" style="font-size:11px">${a.text}</div><div class="sbar" style="margin-top:3px"><i style="width:${a.done ? 100 : Math.min(100, a.val / a.goal * 100)}%;background:linear-gradient(#ffe08a,#f08a12)"></i><span>${a.done ? 'Done' : `${fmt(Math.min(a.val, a.goal))} / ${fmt(a.goal)}`}</span></div></div><div class="qr">${a.done ? '' : `${I('gems', '')}${a.gems}`}</div>
+    <button class="B ${a.ready ? 'g' : 'x'} sm" data-ach="${a.id}" style="width:90px">${a.done ? 'Done' : a.ready ? 'Claim' : '...'}</button></div>`).join('');
+  $$('[data-ach]').forEach(b => b.onclick = () => { const out = M.claimAch(m, b.dataset.ach); if (!out) { app.sfx.deny(); return; } app.sfx.buy(); app.saveMeta(); rewards(out, 'Achievement'); quests(); curs(); });
+}
+// ---------- dawn blessings ----------
+const blessIcon = (S, id) => { const k = BLESSINGS[id].icon;
+  if (k === 'wood' || k === 'gold') return `<img src="${IMG(k)}">`; if (k === 'soul') return `<img src="${SOUL}">`;
+  if (k === 'shaman') return `<img src="${PORT('shaman')}" style="border-radius:14px">`; if (k === 'hero') return `<img src="${PORT(S.heroes[0] ? S.heroes[0].id : 'bran')}" style="border-radius:14px">`;
+  if (k === 'fire') return '<svg width="56" height="56" viewBox="0 0 40 40"><path d="M20 3c6 8 12 12 12 21a12 12 0 0 1-24 0c0-6 4-8 6-12 0 4 2 6 4 6 0-6 0-10 2-15z" fill="#4fc6ff"/><path d="M20 16c3 4 6 6 6 10a6 6 0 0 1-12 0c0-3 2-4 3-6 0 2 1 3 2 3 0-3 0-4 1-7z" fill="#e8fbff"/></svg>';
+  return BSVG[k] ? BSVG[k].replace('width="44" height="40"', 'width="60" height="54"') : ''; };
+export function blessings(S) {
+  if (!S.choice) return;
+  const have = Object.entries(S.bless).filter(([, n]) => n > 0);
+  openModal('bless', `<div class="sub" style="text-align:center;margin-bottom:8px">${S.night === 1 && S.phase === 'day' && S.pt === 0 ? 'A gift for the start of the battle.' : 'You made it through the night.'} Pick one:</div>
+    <div style="display:flex;gap:10px;justify-content:center">${S.choice.map((id, i) => { const B = BLESSINGS[id], n = S.bless[id] || 0;
+      return `<button class="P2 bcard" data-b="${id}" style="animation-delay:${i * 0.08}s"><div class="bic">${blessIcon(S, id)}</div><div class="T" style="font-size:16px">${B.name}</div><div class="sub" style="font-size:12px;line-height:1.25">${B.desc}</div>${n ? `<div class="sub" style="font-size:11px;color:#8cf05a">Taken ${n}x</div>` : ''}</button>`; }).join('')}</div>
+    ${have.length ? `<div class="sub" style="text-align:center;margin-top:8px;font-size:11px">Your blessings: ${have.map(([id, n]) => `${BLESSINGS[id].name}${n > 1 ? ' x' + n : ''}`).join(', ')}</div>` : ''}`, 'Choose a blessing');
+  $('#hf-mbless .xb').style.display = 'none';
+  $$('#hf-mbless [data-b]').forEach(b => press(b, () => { $('#hf-mbless').classList.remove('on'); app.choose(b.dataset.b); }));
+}
 export function openPause() {
   app.pause(true); const s = app.meta.settings;
   openModal('pause', `<div class="toggles">${[['sound', 'Sound'], ['music', 'Music'], ['gfx', 'Graphics']].map(([k, n]) => `<button class="B ${k === 'gfx' ? (s.gfx === 'high' ? 'g' : 'x') : s[k] ? 'g' : 'x'} sm" data-k="${k}">${n}: ${k === 'gfx' ? (s.gfx === 'high' ? 'High' : 'Low') : s[k] ? 'On' : 'Off'}</button>`).join('')}</div>
-    <div style="display:flex;gap:10px;justify-content:center;margin-top:8px"><button class="B sm" id="hf-phow">How to play</button><button class="B r sm" id="hf-quit">Give up</button><button class="B g" id="hf-res">Resume</button></div>`, 'Paused');
+    ${app.runBless && app.runBless().length ? `<div class="sub" style="text-align:center;margin-top:8px;font-size:12px">Blessings: ${app.runBless().map(([id, n]) => `${BLESSINGS[id].name}${n > 1 ? ' x' + n : ''}`).join(', ')}</div>` : ''}
+    <div style="display:flex;gap:10px;justify-content:center;margin-top:8px"><button class="B sm" id="hf-phow">How to play</button><button class="B r sm" id="hf-quit">${app.runMode && app.runMode() !== 'stage' ? 'End run' : 'Give up'}</button><button class="B g" id="hf-res">Resume</button></div>`, 'Paused');
   $$('#hf-mpause [data-k]').forEach(b => b.onclick = () => { const k = b.dataset.k; if (k === 'gfx') s.gfx = s.gfx === 'high' ? 'low' : 'high'; else s[k] = !s[k]; app.applySettings(); app.saveMeta(); openPause(); });
   $('#hf-res').onclick = () => { app.sfx.tap(); closeModal('pause'); };
   $('#hf-quit').onclick = () => { app.sfx.tap(); $('#hf-mpause').classList.remove('on'); app.giveUp(); };
@@ -340,6 +403,7 @@ export function showHow() {
   openModal('how', `<div class="howto"><p><b>Keep the Hollowfire burning.</b> Its fuel is your light and your life: if it goes out, the night wins.</p>
     <p><b>Day:</b> villagers chop trees inside the light. Tap a glowing rune to build. Tap <b>Feed</b> to turn ${FEED} wood into fuel; more fuel means more light.</p>
     <p><b>Night:</b> monsters pour out of the dark. Light burns and slows them. Drag anywhere to move the shaman; he attacks on his own. Tap <b>Spirit Ring</b> to blast everything close.</p>
+    <p><b>Blessings:</b> at the start and after every night, pick 1 of 3 upgrades for this battle. <b>Glowing elites</b> and the <b>Treasure Goblin</b> (chase it before it escapes) drop gems.</p>
     <p><b>Heroes</b> fight by themselves. Tap a hero's picture to make them follow you or guard the fire.</p>
     <p><b>Between battles:</b> level heroes with gold, collect shards for stars, equip and merge gear, and summon new heroes. Your <b>Power</b> should match the stage.</p></div>
     <div style="text-align:center;margin-top:8px"><button class="B g" id="hf-hok">Got it</button></div>`, 'How to play');
@@ -371,7 +435,8 @@ export function hideHint() { $('#hf-hint').style.display = 'none'; }
 const setH = (id, v) => { if (last[id] === v) return; last[id] = v; const e = document.getElementById(id); if (e) e.innerHTML = v; };
 export function hud(S, speed) {
   const night = S.phase === 'night';
-  setH('hf-phi', night ? SVG.moon : SVG.sun); setH('hf-pht', `${night ? 'Night' : 'Day'} ${S.night}/${S.nights}`);
+  setH('hf-phi', night ? SVG.moon : SVG.sun); setH('hf-pht', S.mode === 'endless' ? `${night ? 'Night' : 'Day'} ${S.night}` : S.mode === 'rush' ? `${night ? 'Boss' : 'Day'} ${S.night}/${S.nights}` : `${night ? 'Night' : 'Day'} ${S.night}/${S.nights}`);
+  const lt = $('#hf-loot'); if (S.loot && S.loot.gems > 0) { lt.style.display = ''; setH('hf-loot', `<img src="${IMG('gems')}">${S.loot.gems}`); } else lt.style.display = 'none';
   $('#hf-ph').classList.toggle('night', night); $('#hf-pb').style.width = Math.min(100, S.pt / S.plen * 100) + '%';
   setH('hf-wood', `<img src="${IMG('wood')}">${S.wood}`); setH('hf-soul', `<img src="${SOUL}" style="width:28px;height:28px;left:-3px;top:-2px">${S.souls}`); setH('hf-vill', `<img src="${VILL}" style="width:28px;height:28px;left:-3px;top:-2px">${S.vill.length}/${villagerCap(S)}`);
   $('#hf-fb').style.width = Math.max(0, S.fuel / S.fuelMax * 100) + '%'; $('#hf-fuel').classList.toggle('low', S.fuel < S.fuelMax * 0.25);
@@ -403,12 +468,12 @@ const BIMG = { hut: 'assets/ui/i_chest_wood.png' };
 function renderSheet(S) {
   const el = $('#hf-sheet'), p = S.plots[sheetPlot], b = p && p.b;
   if (!b) {
-    el.innerHTML = `<div class="sh"><b>Build</b><button class="xs" id="hf-sx">${SVG.x}</button></div><div class="bl hscroll">${BUILD_ORDER.map(t => { const B = BUILDINGS[t]; return `<button class="bc ${canAfford(S, B.cost[0]) ? '' : 'no'}" data-t="${t}"><div class="bi">${bIcon(t)}</div><div class="bn">${B.name}</div><div class="bp">${costHTML(B.cost[0])}</div></button>`; }).join('')}</div>`;
+    el.innerHTML = `<div class="sh"><b>Build</b><button class="xs" id="hf-sx">${SVG.x}</button></div><div class="bl hscroll">${BUILD_ORDER.map(t => { const B = BUILDINGS[t]; return `<button class="bc ${canAfford(S, B.cost[0]) ? '' : 'no'}" data-t="${t}"><div class="bi">${bIcon(t)}</div><div class="bn">${B.name}</div><div class="bp">${costHTML(costOf(S, B.cost[0]))}</div><div class="bd2">${BSHORT[t]}</div></button>`; }).join('')}</div>`;
     $$('.bc', el).forEach(c => { c.onclick = () => app.act('build', sheetPlot, c.dataset.t); c.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true }); });
   } else {
     const B = BUILDINGS[b.type], up = b.lv < 3 ? B.cost[b.lv] : null;
-    el.innerHTML = `<div class="sh"><b>${B.name} · level ${b.lv}</b><button class="xs" id="hf-sx">${SVG.x}</button></div><div class="binfo"><div class="bi">${bIcon(b.type)}</div><div class="tx">${B.desc}<br>${statLine(b.type, b.lv)}${up ? `<br><span style="color:#8cf05a">Next: ${statLine(b.type, b.lv + 1)}</span>` : ''}</div>
-      <div style="display:flex;flex-direction:column;gap:6px">${up ? `<button class="B ${canAfford(S, up) ? 'g' : 'off'} sm" id="hf-sup">Upgrade ${costHTML(up)}</button>` : '<span class="sub">Max level</span>'}<button class="B x sm" id="hf-sdel">Tear down +${I('wood')}${Math.floor(b.spent * 0.5)}</button></div></div>`;
+    el.innerHTML = `<div class="sh"><b>${B.name} · level ${b.lv}</b><button class="xs" id="hf-sx">${SVG.x}</button></div><div class="binfo"><div class="bi">${bIcon(b.type)}</div><div class="tx">${B.desc}<br>${statLine(b.type, b.lv)}${up ? `<br><span style="color:#8cf05a">Next: ${statLine(b.type, b.lv + 1)}</span>` : ''}<br><span style="color:#ffd27a">${didLine(S, b)}</span></div>
+      <div style="display:flex;flex-direction:column;gap:6px">${up ? `<button class="B ${canAfford(S, up) ? 'g' : 'off'} sm" id="hf-sup">Upgrade ${costHTML(costOf(S, up))}</button>` : '<span class="sub">Max level</span>'}<button class="B x sm" id="hf-sdel">Tear down +${I('wood')}${Math.floor(b.spent * 0.5)}</button></div></div>`;
     const u = $('#hf-sup'); if (u) u.onclick = () => app.act('upgrade', sheetPlot);
     $('#hf-sdel').onclick = () => app.act('demolish', sheetPlot);
   }
@@ -425,11 +490,22 @@ const BSVG = {
   well: '<svg width="44" height="40" viewBox="0 0 40 36"><path d="M6 12L20 4l14 8z" fill="#4a7ad0"/><path d="M10 12v12M30 12v12" stroke="#5a3a22" stroke-width="3"/><ellipse cx="20" cy="26" rx="12" ry="5" fill="#a8acb8"/><ellipse cx="20" cy="25" rx="8" ry="3" fill="#4fc0ff"/></svg>',
 };
 const bIcon = (t) => BSVG[t];
+const BSHORT = { hut: '+villagers', torch: 'light, burns', tower: 'archer', totem: 'lightning', lodge: 'chop faster', well: 'feeds fire' };
+function didLine(S, b) {
+  const d = Math.round(b.dealt || 0), i = S.plots.findIndex(p => p.b === b);
+  if (b.type === 'tower' || b.type === 'totem') return `This battle: ${fmt(d)} damage dealt`;
+  if (b.type === 'torch') return `This battle: ${fmt(d)} burn damage · also lets villagers chop here`;
+  if (b.type === 'well') return `This battle: ${fmt(d)} fuel added`;
+  if (b.type === 'hut') return `Sheltering ${S.vill.filter(v => v.home === i).length} at night · camp holds ${villagerCap(S)} villagers`;
+  if (b.type === 'lodge') return `All villagers chop faster while it stands`;
+  return '';
+}
 function statLine(t, lv) {
   const B = BUILDINGS[t], i = lv - 1;
-  return ({ hut: `Room for ${B.cap[i]} villagers`, torch: `Light radius ${B.light[i]}`, tower: `Damage ${B.dmg[i]}, range ${B.range[i]}`, totem: `Damage ${B.dmg[i]}, ${B.jumps[i]} jumps every ${B.every[i]} s`, lodge: `Chopping +${Math.round(B.chop[i] * 100)}%`, well: `+${B.fuel[i]} fuel per second` })[t] + ` · health ${B.hp[i]}`;
+  const L = { hut: () => `Room for ${B.cap[i]} villagers`, torch: () => `Light radius ${B.light[i]}`, tower: () => `Damage ${B.dmg[i]}, range ${B.range[i]}`, totem: () => `Damage ${B.dmg[i]}, ${B.jumps[i]} jumps every ${B.every[i]} s`, lodge: () => `Chopping +${Math.round(B.chop[i] * 100)}%`, well: () => `+${B.fuel[i]} fuel per second` };
+  return L[t]() + ` · health ${B.hp[i]}`;
 }
-const sheetSig = (S) => { const p = S.plots[sheetPlot]; const b = p && p.b; return (b ? b.type + b.lv : '-') + '|' + Math.min(S.wood, 999) + '|' + Math.min(S.souls, 999); };
+const sheetSig = (S) => { const p = S.plots[sheetPlot]; const b = p && p.b; return (b ? b.type + b.lv + '|' + Math.round((b.dealt || 0) / 10) : '-') + '|' + Math.min(S.wood, 999) + '|' + Math.min(S.souls, 999); };
 function refreshSheet(S) { const el = $('#hf-sheet'); if (el.dataset.sig !== sheetSig(S)) renderSheet(S); }
 export function sheetRefresh(S) { if (sheetPlot >= 0) renderSheet(S); }
 
@@ -441,6 +517,7 @@ export function endScreen(S, res) {
     ${S.won ? `<div class="endst">${[1, 2, 3].map(s => `<i class="star ${s <= stars ? 'on' : ''}" style="animation-delay:${s * 0.15}s"></i>`).join('')}</div>` : ''}
     <div class="sub">Stage ${I2.name} · ${DIFFS[S.diff].name} · ${res.nights}/${S.nights} nights · ${S.kills} monsters${S.won ? ` · ${stars < 3 ? (S.minFuelPct < 0.4 ? 'Keep the fire above 40% for a star. ' : '') + (S.ruins ? 'Lose no building for a star.' : '') : 'Perfect!'}` : ''}</div>
     <div class="rw" style="margin:10px 0">${[['gold', res.rw.gold], ['stones', res.rw.stones], ['gems', res.rw.gems], ['scrolls', res.rw.scrolls], ['xp', res.rw.passXp]].filter(([, n]) => n > 0).map(([k, n], i) => `<div class="rwi" style="animation-delay:${i * 0.08}s"><img src="${IMG(k)}"><b>${fmt(n)}</b></div>`).join('')}${res.items.map((g, i) => `<div class="rwi gt ${g.rar}" style="animation-delay:${0.4 + i * 0.08}s;width:72px;height:76px"><img src="${gearImg(g)}"><b style="font-size:11px;color:${GEAR_RCOL[g.rar]}">${GEAR_RNAME[g.rar]}</b></div>`).join('')}</div>
+    ${res.rw.loot ? `<div class="sub" style="margin-bottom:6px;color:#ffd257">Elites and goblins: +${res.rw.loot} gems</div>` : ''}
     ${!S.won ? `<div class="sub" style="margin-bottom:8px">Tip: your power is ${fmt(res.power)} and this stage suggests ${fmt(res.rec)}. Level up heroes, merge gear or summon.</div>` : ''}
     <div style="display:flex;gap:10px;justify-content:center"><button class="B x sm" id="hf-eh">Home</button><button class="B sm" id="hf-eu">Heroes</button><button class="B ${S.won ? 'x' : 'o'} sm" id="hf-er">Retry</button>${S.won && S.stage < STAGES ? '<button class="B g" id="hf-en">Next stage</button>' : ''}</div></div>`, '');
   $('#hf-mend .xb').style.display = 'none';
@@ -449,4 +526,34 @@ export function endScreen(S, res) {
   $('#hf-eu').onclick = () => { app.sfx.tap(); close(); app.toHome(); show('heroes'); };
   $('#hf-er').onclick = () => { app.sfx.tap(); close(); app.toHome(); show('map'); openStage(S.stage); };
   const nx = $('#hf-en'); if (nx) nx.onclick = () => { app.sfx.tap(); close(); app.toHome(); chap = stageInfo(S.stage + 1).c; show('map'); openStage(S.stage + 1); };
+}
+
+// ---------------------------------------------------------------- end of an endless / boss rush run
+export function endMode(S, res) {
+  const en = S.mode === 'endless';
+  openModal('end', `${res.record ? '<div class="rays" style="inset:-30%"></div>' : ''}<div style="text-align:center;min-width:min(520px,80vw)">
+    <div class="T" style="font-size:32px;color:${res.record ? '#ffd257' : '#b9b2d6'}">${res.record ? 'New record!' : en ? 'The night won' : S.won ? 'All bosses beaten!' : 'The flame went out'}</div>
+    <div class="T" style="font-size:22px">${en ? `${res.nights} night${res.nights === 1 ? '' : 's'} survived` : `${res.nights} / ${RUSH.length} bosses beaten`}</div>
+    <div class="sub">Best: ${en ? `night ${res.best}` : `${res.best} / ${RUSH.length}`} · ${S.kills} monsters · ${S.elites} elites${S.goblins ? ` · ${S.goblins} goblin${S.goblins > 1 ? 's' : ''}` : ''}</div>
+    <div class="rw" style="margin:10px 0">${[['gold', res.rw.gold], ['stones', res.rw.stones], ['gems', res.rw.gems], ['scrolls', res.rw.scrolls], ['xp', res.rw.passXp]].filter(([, n]) => n > 0).map(([k, n], i) => `<div class="rwi" style="animation-delay:${i * 0.08}s"><img src="${IMG(k)}"><b>${fmt(n)}</b></div>`).join('')}${res.items.map((g, i) => `<div class="rwi gt ${g.rar}" style="animation-delay:${0.4 + i * 0.08}s;width:72px;height:76px"><img src="${gearImg(g)}"><b style="font-size:11px;color:${GEAR_RCOL[g.rar]}">${GEAR_RNAME[g.rar]}</b></div>`).join('')}</div>
+    <div style="display:flex;gap:10px;justify-content:center"><button class="B x sm" id="hf-eh">Home</button><button class="B sm" id="hf-eu">Heroes</button><button class="B o" id="hf-er">Play again</button></div></div>`, '');
+  $('#hf-mend .xb').style.display = 'none';
+  const close = () => $('#hf-mend').classList.remove('on');
+  $('#hf-eh').onclick = () => { app.sfx.tap(); close(); app.toHome(); };
+  $('#hf-eu').onclick = () => { app.sfx.tap(); close(); app.toHome(); show('heroes'); };
+  $('#hf-er').onclick = () => { app.sfx.tap(); close(); app.toHome(); mapMode = S.mode; show('map'); };
+}
+
+// ---------------------------------------------------------------- floating damage numbers
+const DN_COL = { tarrow: '#ffd27a', totem: '#d6b4ff', skull: '#9fe8ff', nova: '#9fe8ff', meteor: '#ffab6a', strike: '#ffab6a', fire: '#ffab6a' };
+let dnPool = [], dnI = 0, dnLast = 0;
+export function dmgNum(x, y, n, src, big) {
+  const now = performance.now(), bld = src === 'tarrow' || src === 'totem';
+  if (!bld && !big && now - dnLast < 70) return; dnLast = now;
+  const box = $('#hf-dn'); if (!box) return;
+  if (dnPool.length < 28) { const e = document.createElement('div'); e.className = 'dn'; box.appendChild(e); dnPool.push(e); }
+  const e = dnPool[dnI++ % dnPool.length];
+  e.textContent = n; e.style.color = DN_COL[src] || '#ffffff'; e.style.fontSize = (big ? 20 : bld ? 15 : 13) + 'px';
+  e.style.left = (x + (Math.random() - 0.5) * 24) + 'px'; e.style.top = y + 'px';
+  e.classList.remove('go'); void e.offsetWidth; e.classList.add('go');
 }
