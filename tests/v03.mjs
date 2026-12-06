@@ -13,6 +13,7 @@ await p.goto('http://localhost:8124/index.html'); await p.waitForTimeout(6500);
 const js = (f, a) => p.evaluate(f, a), shot = (n) => p.screenshot({ path: `${OUT}/v03_${process.env.SIZE || 'L'}_${n}.png` });
 await js(() => document.querySelectorAll('.M.on').forEach(m => m.classList.remove('on')));
 await p.click('#hf-battle'); await p.waitForTimeout(500); await shot('01map');
+const hidden = await js(() => [...document.querySelectorAll('#hf-mapv .node')].filter(n => n.getBoundingClientRect().width === 0).map(n => n.dataset.n)); if (hidden.length) { errors++; console.log('HIDDEN NODES', hidden); }
 await p.click('#hf-schest'); await p.waitForTimeout(600); await shot('02starchest'); await js(() => document.querySelectorAll('.M.on').forEach(m => m.classList.remove('on')));
 await js(() => window.__hf.UI.show('map')); await p.click('[data-mm="endless"]'); await p.waitForTimeout(400); await shot('03endless');
 await p.click('[data-mm="rush"]'); await p.waitForTimeout(400); await shot('04rush');
