@@ -383,7 +383,7 @@ export function vPending(m, now = Date.now()) {
   for (const id of VB_ORDER) { const B = VB[id]; if (!B.prod || !v.b[id] || vJob(m, id)) continue;
     const h = Math.min(V_HOURS, Math.max(0, (now - (v.col[id] || now)) / 3600e3)), n = vRate(id, v.b[id], m.stage) * h;
     out[B.prod] += n; out.by[id] = n; }
-  if (m.world) for (const nd of worldNodes(m)) { if (m.world.own[nd.id] !== 'you') continue; const k = wProd(nd), h = Math.min(V_HOURS, Math.max(0, (now - (m.world.col[nd.id] || now)) / 3600e3)), n = wRate(nd) * h; out[k] = (out[k] || 0) + n; out.by['w:' + nd.id] = n; }
+  if (m.world) for (const nd of worldNodes(m)) { if (m.world.own[nd.id] !== 'you' || (nd.t !== 'plot' && nd.t !== 'fort')) continue; const k = wProd(nd), h = Math.min(V_HOURS, Math.max(0, (now - (m.world.col[nd.id] || now)) / 3600e3)), n = wRate(nd) * h; out[k] = (out[k] || 0) + n; out.by['w:' + nd.id] = n; }
   return out;
 }
 export const vFull = (m, id, now = Date.now()) => { const v = m.village, B = VB[id]; if (!B.prod || !v.b[id]) return false; return (now - (v.col[id] || now)) / 3600e3 >= V_HOURS || (VRES.includes(B.prod) && v.res[B.prod] >= vCap(m)); };

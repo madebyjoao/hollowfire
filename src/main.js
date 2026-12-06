@@ -1,5 +1,6 @@
 // Hollowfire — main loop, input, saves, updates.
 import { VERSION, PLOTS, ENEMIES, stageInfo, recPower, BLESSINGS, CHAPTERS, VB, VB_ORDER, VB_PLOT, LORDS, nodeStage } from './data.js';
+import { WS } from './worldmap.js';
 import * as Sim from './sim.js';
 import * as R from './render.js';
 import * as UI from './ui.js';
@@ -33,6 +34,14 @@ const app = {
   meta, sfx, saveMeta, applySettings, hasRunSave, syncVillage,
   startStage(n, diff) { meta.diff = diff; saveMeta(); S = Sim.newRun({ stage: n, diff, heroes: M.teamOpts(meta), ups: meta.ups }); UI.toast('Lighting the fire…', 3000); R.prepare(S).then(() => beginRun()); },
   startMode(mode) { const ch = Math.min(CHAPTERS.length, stageInfo(Math.min(30, meta.stage)).c); S = Sim.newRun({ mode, heroes: M.teamOpts(meta), ups: meta.ups, theme: CHAPTERS[Math.floor(Math.random() * ch)].theme }); UI.toast('Lighting the fire…', 3000); R.prepare(S).then(() => beginRun()); },
+  onScreen(name) {
+    if (mode === 'run') return;
+    if (name === 'village') { mode = 'village'; R.setState(demo, 'village'); }
+    else if (name === 'world') { mode = 'world'; R.enterWorld(meta, M.worldNodes(meta)).then(() => { if (mode === 'world') { R.worldSync(meta); } }); }
+    else if (mode === 'village' || mode === 'world') { mode = 'home'; R.setState(demo, 'home'); }
+  },
+  worldSync() { R.worldSync(meta); },
+  worldFocus(id) { const o = R.worldObj(id); if (o) { R.cams.world.x = o.x; R.cams.world.z = o.z + 2; } },
   runBless() { return S ? Object.entries(S.bless || {}).filter(([, n]) => n > 0) : []; },
   runMode() { return S ? S.mode : 'stage'; },
   startSiege(id) { const n = M.wNode(meta, id), L = LORDS.find(x => x.id === n.lord); S = Sim.newRun({ mode: 'siege', siege: { id, lv: n.lv, stage: nodeStage(n), lord: L.id, name: L.name, tint: L.tint }, heroes: M.teamOpts(meta), ups: meta.ups, theme: CHAPTERS[Math.min(2, Math.floor((n.lv - 1) / 4))].theme }); UI.toast('Marching to the castle…', 3000); R.prepare(S).then(() => beginRun()); },
@@ -169,16 +178,37 @@ const endT = (e) => { if (pinch && [...e.changedTouches].some(t => pinch.ids.inc
 canvas.addEventListener('touchend', endT); canvas.addEventListener('touchcancel', endT);
 document.addEventListener('touchend', (e) => { if (touch && touch.id !== 'm' && ![...e.touches].some(t => t.identifier === touch.id)) up(touch.id); if (pinch && e.touches.length < 2) pinch = null; }, { passive: true });
 document.addEventListener('touchcancel', (e) => { if (touch && touch.id !== 'm' && ![...e.touches].some(t => t.identifier === touch.id)) up(touch.id); pinch = null; }, { passive: true });
-// home screen: tap a village building to open it
-let homeTap = null;
-const homeBg = (e) => e.target === canvas || e.target.id === 'hf-home' || e.target.id === 'hf-vlab';
-addEventListener('pointerdown', (e) => { homeTap = mode === 'home' && homeBg(e) ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; });
-addEventListener('pointerup', (e) => {
-  if (mode !== 'home' || !homeTap || UI.screen() !== 'home' || !homeBg(e)) return; const d = Math.hypot(e.clientX - homeTap.x, e.clientY - homeTap.y); homeTap = null; if (d > 12) return;
-  const p = R.pick(e.clientX, e.clientY); if (!p) return; let best = null, bd = 2.4 * 2.4;
-  for (const id of VB_ORDER) { if (!meta.village.b[id]) continue; const q = PLOTS[VB_PLOT[id]], dd = (q.x - p.x) ** 2 + (q.z - p.z) ** 2; if (dd < bd) { bd = dd; best = id; } }
-  if (best) { sfx.tap(); UI.openVB(best); }
-});
+// village view and world map: drag to pan (with a little glide), pinch / wheel to zoom, tap a building or a place
+const freeBg = (e) => e.target === canvas || e.target.id === 'hf-village' || e.target.id === 'hf-world' || e.target.id === 'hf-vlab' || e.target.id === 'hf-wlab';
+let fd = null, fpinch = null, glide = { vx: 0, vy: 0 };
+const freeOn = () => mode === 'village' || mode === 'world';
+addEventListener('touchstart', (e) => {
+  if (!freeOn() || !freeBg(e)) return;
+  if (e.touches.length >= 2) { const [a, b] = e.touches; fpinch = { d0: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: 1 }; fd = null; return; }
+  const t = e.changedTouches[0]; fd = { id: t.identifier, x: t.clientX, y: t.clientY, x0: t.clientX, y0: t.clientY, t: performance.now(), lt: performance.now(), moved: false }; glide.vx = glide.vy = 0;
+}, { passive: true });
+addEventListener('touchmove', (e) => {
+  if (!freeOn()) return;
+  if (fpinch && e.touches.length >= 2) { const [a, b] = e.touches, d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); R.zoomBy(fpinch.d0 / d / fpinch.z); fpinch.z = fpinch.d0 / d; return; }
+  if (!fd) return; const t = [...e.touches].find(q => q.identifier === fd.id); if (!t) return;
+  const now = performance.now(), dt = Math.max(1, now - fd.lt); R.pan(fd.x, fd.y, t.clientX, t.clientY);
+  glide.vx = (t.clientX - fd.x) / dt * 16; glide.vy = (t.clientY - fd.y) / dt * 16; fd.x = t.clientX; fd.y = t.clientY; fd.lt = now;
+  if (Math.hypot(fd.x - fd.x0, fd.y - fd.y0) > 10) fd.moved = true;
+}, { passive: true });
+addEventListener('touchend', (e) => {
+  if (fpinch && e.touches.length < 2) { fpinch = null; return; } if (!fd || ![...e.changedTouches].some(q => q.identifier === fd.id)) return;
+  if (!fd.moved && performance.now() - fd.t < 400) freeTap(fd.x, fd.y); else if (performance.now() - fd.lt > 80) glide.vx = glide.vy = 0;
+  fd = null;
+}, { passive: true });
+addEventListener('mousedown', (e) => { if (!freeOn() || !freeBg(e)) return; fd = { id: 'm', x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now(), lt: performance.now(), moved: false }; glide.vx = glide.vy = 0; });
+addEventListener('mousemove', (e) => { if (!fd || fd.id !== 'm') return; R.pan(fd.x, fd.y, e.clientX, e.clientY); glide.vx = e.clientX - fd.x; glide.vy = e.clientY - fd.y; fd.x = e.clientX; fd.y = e.clientY; if (Math.hypot(fd.x - fd.x0, fd.y - fd.y0) > 6) fd.moved = true; });
+addEventListener('mouseup', () => { if (!fd || fd.id !== 'm') return; if (!fd.moved) freeTap(fd.x, fd.y); fd = null; });
+addEventListener('wheel', (e) => { if (freeOn()) R.zoomBy(1 + Math.sign(e.deltaY) * 0.08); }, { passive: true });
+function freeTap(x, y) {
+  const p = R.worldPick(x, y); if (!p) return;
+  if (mode === 'village') { let best = null, bd = 2.4 * 2.4; for (const id of VB_ORDER) { if (!meta.village.b[id]) continue; const q = PLOTS[VB_PLOT[id]], dd = (q.x - p.x) ** 2 + (q.z - p.z) ** 2; if (dd < bd) { bd = dd; best = id; } } if (best) { sfx.tap(); UI.openVB(best); } }
+  else { let best = null, bd = 2.6 * 2.6; for (const [id, o] of Object.entries(R.worldObjs())) { const dd = (o.x - p.x) ** 2 + (o.z - p.z) ** 2; if (dd < bd) { bd = dd; best = id; } } if (best === 'home') { sfx.tap(); UI.show('village'); } else if (best) { sfx.tap(); UI.openNode(best); } }
+}
 canvas.addEventListener('mousedown', (e) => down('m', e.clientX, e.clientY));
 addEventListener('mousemove', (e) => move('m', e.clientX, e.clientY));
 addEventListener('mouseup', () => up('m'));
@@ -207,8 +237,13 @@ function frame(now) {
     }
     if (S.ev.length) { const evs = S.ev.splice(0); R.events(S, evs); handle(evs); }
     hudT -= dt; if (hudT <= 0) { hudT = 0.1; UI.hud(S, speed); }
-  } else { demo.ev.length = 0; if (UI.screen() === 'home') UI.vLabels((id) => { const q = PLOTS[VB_PLOT[id]]; return R.toScreen(q.x, 0, q.z); }); }
-  R.render(paused ? 0 : dt * (mode === 'run' ? Math.min(speed, 2) : 1));
+  } else {
+    demo.ev.length = 0;
+    if (freeOn() && !fd && (Math.abs(glide.vx) > 0.3 || Math.abs(glide.vy) > 0.3)) { const cx = innerWidth / 2, cy = innerHeight / 2; R.pan(cx, cy, cx + glide.vx, cy + glide.vy); glide.vx *= 0.9; glide.vy *= 0.9; }
+    if (mode === 'village') UI.vLabels((id) => { const q = PLOTS[VB_PLOT[id]]; return R.toScreen(q.x, 0, q.z); });
+  }
+  if (mode === 'world') { R.render(dt, { reach: M.wReach(meta) }); UI.wLabels((id) => { const o = R.worldObj(id); return o ? R.toScreen(o.x, o.n.t === 'capital' ? 3.6 : o.n.t === 'fort' ? 2.8 : 1.9, o.z) : null; }); }
+  else R.render(paused ? 0 : dt * (mode === 'run' ? Math.min(speed, 2) : 1));
 }
 requestAnimationFrame(frame);
 // loading: core models + the characters the home camp shows
@@ -239,6 +274,7 @@ setInterval(() => {
   const reps = M.wTick(meta); if (reps.length) { saveMeta(); if (mode !== 'run') { UI.showReports(); } else UI.toast(`Battle report: ${reps.filter(r => r.won).length} won, ${reps.filter(r => !r.won).length} lost`); }
   if (mode === 'run') return;
   if (meta.village.jobs.some(j => j.until <= Date.now())) syncVillage();
-  if (UI.screen() === 'world' || UI.screen() === 'home') UI.refreshHome();
+  if (['world', 'home', 'village'].includes(UI.screen())) UI.refreshHome();
+  if (mode === 'world') R.worldSync(meta);
 }, 1000);
 window.__hf = { get S() { return S; }, meta, app, R, Sim, M, UI, VERSION, setSpeed(v) { speed = v; }, get mode() { return mode; } };

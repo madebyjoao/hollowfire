@@ -10,16 +10,18 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { PLOTS, ENEMIES, MAP_R, BUILDINGS } from './data.js';
 import { lights, fireR } from './sim.js';
 import { FX, FX_W, FX_H } from './fxdata.js';
+import { buildWorld as buildWorldMap, loadWorldSkins, setOwner, WS } from './worldmap.js';
 import { loadCore, loadChar, charReady, makeChar, makeQuat, piece, pieceParts, setPatch, loadSkin } from './models.js';
 
 const TAU = Math.PI * 2;
+let renderPass = null;
 let renderer, scene, camera, composer, bloom, W = 1, H = 1, quality = 'high', moon, fireLight, torchLights = [];
 const camT = new THREE.Vector3(), camOff = new THREE.Vector3(0, 13.2, 9.4);
 
 // ---------------------------------------------------------------- darkness: every lit material darkens outside the light circles
 const MAXL = 20;
-const HFU = { hfL: { value: Array.from({ length: MAXL }, () => new THREE.Vector4(0, 0, -10, 0)) }, hfN: { value: 1 }, hfT: { value: 0 }, hfDay: { value: 0 }, hfCam: { value: new THREE.Vector2() } };
-const HF_HEAD = `uniform vec4 hfL[${MAXL}]; uniform int hfN; uniform float hfT; uniform float hfDay; uniform vec2 hfCam; varying vec3 hfW;
+const HFU = { hfL: { value: Array.from({ length: MAXL }, () => new THREE.Vector4(0, 0, -10, 0)) }, hfN: { value: 1 }, hfT: { value: 0 }, hfDay: { value: 0 }, hfCam: { value: new THREE.Vector2() }, hfFog: { value: 0 } };
+const HF_HEAD = `uniform vec4 hfL[${MAXL}]; uniform int hfN; uniform float hfT; uniform float hfDay; uniform vec2 hfCam; uniform float hfFog; varying vec3 hfW;
 float hfLight(vec2 p, out float torch){ float lf=0., lt=0.; for(int i=0;i<${MAXL};i++){ if(i>=hfN) break; vec4 c=hfL[i]; float d=length(p-c.xy); float l=1.0-smoothstep(c.z-1.8, c.z+0.4, d); if(c.w>1.5) lt=max(lt,l); else lf=max(lf,l);} torch = lt/(lf+lt+1e-3); return max(max(lf,lt), hfDay); }`;
 function patch(m, ground) {
   if (!m || m.userData.hf) return m; m.userData.hf = true; const fade = !!m.userData.fade;
@@ -37,7 +39,7 @@ function patch(m, ground) {
       float hfTorch; float hfL0 = hfLight(hfW.xz, hfTorch);${m.userData.hfLit ? ' hfL0 = max(hfL0, 0.8);' : ''}
       vec3 hfTint = mix(vec3(0.86,0.97,1.12), vec3(1.15,0.96,0.78), hfTorch);
       vec3 hfLit = gl_FragColor.rgb * mix(vec3(1.0), hfTint, 1.0 - hfDay);
-      vec3 hfDark = gl_FragColor.rgb * vec3(0.07,0.085,0.16) + vec3(0.003,0.005,0.014);
+      vec3 hfDark = mix(gl_FragColor.rgb * vec3(0.07,0.085,0.16) + vec3(0.003,0.005,0.014), mix(vec3(dot(gl_FragColor.rgb, vec3(0.3, 0.5, 0.2))), gl_FragColor.rgb, 0.35) * vec3(0.5, 0.56, 0.72), hfFog);
       gl_FragColor.rgb = mix(hfDark, hfLit, hfL0);
       ${m.userData.hfGlow ? 'gl_FragColor.rgb += totalEmissiveRadiance * (1.0 - hfL0) * 0.85;' : ''}
       ${ground ? `float hfD = length(hfW.xz - hfL[0].xy); float hfR = hfL[0].z;
@@ -138,7 +140,7 @@ function setupComposer() {
   if (quality !== 'high') { composer = null; return; }
   const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   composer = new EffectComposer(renderer, rt);
-  composer.addPass(new RenderPass(scene, camera));
+  renderPass = new RenderPass(scene, camera); composer.addPass(renderPass);
   bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.42, 0.35, 1.05); composer.addPass(bloom);
   composer.addPass(new ShaderPass(VignetteShader));
   composer.addPass(new OutputPass());
@@ -309,7 +311,7 @@ function syncBuildings(S, t, dt) {
     if (o.orb) o.orb.position.y = o.h + 0.35 + Math.sin(t * 2) * 0.08;
     if (o.w) o.w.material.opacity = 0.6 + Math.sin(t * 3) * 0.25;
   });
-  PLOTS.forEach((pp, i) => setInst(plotRings, i, pp.x, 0.03, pp.z, S.plots[i].b || R.mode === 'home' ? 0.0001 : 0.85 + Math.sin(t * 2 + i) * 0.03));
+  PLOTS.forEach((pp, i) => setInst(plotRings, i, pp.x, 0.03, pp.z, S.plots[i].b || (R.mode === 'home' || R.mode === 'village') ? 0.0001 : 0.85 + Math.sin(t * 2 + i) * 0.03));
   if (R.sel >= 0) setInst(plotRings, R.sel, PLOTS[R.sel].x, 0.04, PLOTS[R.sel].z, 1.2);
   // range of the selected building: what it covers
   const sb = R.sel >= 0 && S.plots[R.sel] && S.plots[R.sel].b, RC = { tower: '#ffd27a', totem: '#c8a0ff', torch: '#ffe9a0' };
@@ -535,12 +537,61 @@ function syncChar(map, list, make, upd) {
   for (const o of list) { let r = map.get(o.id); if (!r) { r = make(o); if (!r) continue; map.set(o.id, r); world.add(r.root); } seen.add(o.id); upd(r, o); }
   for (const [id, r] of map) if (!seen.has(id)) { world.remove(r.root); map.delete(id); }
 }
-export function render(dtReal) {
+// ---------------------------------------------------------------- free cameras (village view, world map): drag to pan, pinch to zoom
+R.cams = { village: { x: 0, z: -0.8, zoom: 1.05, min: 0.6, max: 1.6, lim: 9 }, world: { x: 0, z: 1.5, zoom: 0.62, min: 0.35, max: 1.5, lim: 30 } };
+export const cams = R.cams;
+const camFree = () => R.cams[R.mode];
+const _ray = new THREE.Raycaster(), _pl = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), _v2 = new THREE.Vector2(), _hit = new THREE.Vector3();
+function groundAt(x, y) { _v2.set((x / W) * 2 - 1, -(y / H) * 2 + 1); _ray.setFromCamera(_v2, camera); return _ray.ray.intersectPlane(_pl, _hit) ? { x: _hit.x, z: _hit.z } : null; }
+export function pan(x0, y0, x1, y1) { const c = camFree(); if (!c) return; const a = groundAt(x0, y0), b = groundAt(x1, y1); if (!a || !b) return; c.x += a.x - b.x; c.z += a.z - b.z; clampCam(c); }
+export function panVel(vx, vz) { const c = camFree(); if (!c) return; c.x += vx; c.z += vz; clampCam(c); }
+function clampCam(c) { const r = Math.hypot(c.x, c.z); if (r > c.lim) { c.x *= c.lim / r; c.z *= c.lim / r; } }
+export function zoomBy(f) { const c = camFree(); if (!c) return; c.zoom = Math.max(c.min, Math.min(c.max, c.zoom * f)); }
+export const getFreeZoom = () => (camFree() || {}).zoom || 1;
+export function worldPick(x, y) { return groundAt(x, y); }
+// ---------------------------------------------------------------- world map scene
+let wscene = null, wmap = null, wsun = null, marchers = new Map(), wT = 0;
+export async function enterWorld(meta, nodes) {
+  await loadCore(); await loadWorldSkins(); await loadChar('knight');
+  if (!wmap || wmap.seed !== meta.world.seed) {
+    wscene = new THREE.Scene(); wscene.background = new THREE.Color('#8fc8f0'); wscene.fog = new THREE.Fog('#8fc8f0', 55, 110);
+    wscene.add(new THREE.HemisphereLight('#e8f4ff', '#4a5a3a', 1.6));
+    wsun = new THREE.DirectionalLight('#fff2d8', 2.4); wsun.castShadow = quality === 'high'; wsun.shadow.mapSize.set(2048, 2048);
+    Object.assign(wsun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 90 }); wsun.shadow.bias = -0.0008; wsun.shadow.normalBias = 0.04; wscene.add(wsun, wsun.target);
+    wmap = buildWorldMap(meta.world.seed, nodes, (m) => patch(m)); wmap.seed = meta.world.seed; wscene.add(wmap.group);
+    marchers.forEach(m => m.root.parent && m.root.parent.remove(m.root)); marchers.clear();
+  }
+  R.mode = 'world';
+}
+export const worldObj = (id) => wmap && wmap.objs[id];
+export const worldObjs = () => wmap ? wmap.objs : {};
+// flags and marching knights follow the save
+export function worldSync(meta) {
+  if (!wmap) return; const w = meta.world, now = Date.now();
+  for (const [id, o] of Object.entries(wmap.objs)) { if (id === 'home') continue; setOwner(o, w.own[id] === 'you' || (o.n.t === 'capital' && !!w.lords[o.n.lord])); o.o.visible = true; o.empty = o.n.t === 'lair' && (w.lairAt[id] || 0) > now; }
+  const seen = new Set();
+  for (const x of w.marches) { seen.add(x.node); let k = marchers.get(x.node); const tgt = wmap.objs[x.node]; if (!tgt) continue;
+    if (!k) { k = makeChar('knight', { height: 1.3, right: 'sword', left: 'shield' }); if (!k) continue; wscene.add(k.root); marchers.set(x.node, k); }
+    const p = Math.min(1, Math.max(0, 1 - (x.until - now) / 1000 / x.total)), h = wmap.objs.home; k.root.position.set(h.x + (tgt.x - h.x) * p, 0.02, h.z + (tgt.z - h.z) * p); k.root.rotation.y = -Math.atan2(tgt.z - h.z, tgt.x - h.x) + Math.PI / 2; k.state('walk'); }
+  for (const [id, k] of marchers) if (!seen.has(id)) { wscene.remove(k.root); marchers.delete(id); }
+}
+function renderWorld(dt, meta) {
+  wT += dt; const c = R.cams.world;
+  HFU.hfN.value = 1; HFU.hfL.value[0].set(0, 0, meta ? meta.reach * WS : 99, 1); HFU.hfDay.value = 1; HFU.hfFog.value = 1; HFU.hfT.value = wT; HFU.hfCam.value.set(1e4, 1e4);
+  for (const k of marchers.values()) k.update(dt);
+  if (wmap) for (const cl of wmap.clouds) { cl.a += cl.sp * dt; cl.o.position.x = Math.cos(cl.a) * cl.r; cl.o.position.z = Math.sin(cl.a) * cl.r; }
+  const zoom = c.zoom; camera.position.set(c.x, 26 * zoom, c.z + 17 * zoom); camera.lookAt(c.x, 0, c.z);
+  wsun.position.set(c.x - 14, 30, c.z + 10); wsun.target.position.set(c.x, 0, c.z);
+  resize(); if (composer) { renderPass.scene = wscene; composer.render(); renderPass.scene = scene; } else renderer.render(wscene, camera);
+}
+export function render(dtReal, extra) {
+  if (R.mode === 'world' && wscene) { renderWorld(Math.min(0.05, dtReal), extra); return; }
+  HFU.hfFog.value = 0;
   if (!R.ready || !R.S) return;
   const S = R.S, dt = Math.min(0.05, dtReal), t = (lastT += dt);
   HFU.hfT.value = t;
   const dayK = S.phase === 'day' ? Math.max(0, Math.min(1, S.pt / 2.5, (S.plen - S.pt) / 6)) : 0;
-  HFU.hfDay.value = dayK * (R.mode === 'home' ? 0.8 : 0.55);
+  HFU.hfDay.value = dayK * (R.mode === 'home' || R.mode === 'village' ? 0.8 : 0.55);
   R.hemi.intensity = 0.8 + dayK * 0.9; moon.intensity = 1.3 + dayK * 0.9;
   scene.background.setRGB(0.02 + dayK * 0.05, 0.027 + dayK * 0.06, 0.05 + dayK * 0.09); scene.fog.color.copy(scene.background);
   resize();
@@ -592,14 +643,14 @@ export function render(dtReal) {
   bars.back.instanceMatrix.needsUpdate = bars.fill.instanceMatrix.needsUpdate = true;
   if (bars.back.instanceColor) bars.back.instanceColor.needsUpdate = true; if (bars.fill.instanceColor) bars.fill.instanceColor.needsUpdate = true;
   stepParticles(dt); stepFx(dt); stepRings(dt); stepBolts(dt); stepBeams(dt);
-  const home = R.mode === 'home';
-  const tx = home ? Math.sin(t * 0.06) * 0.5 : sh.x * 0.6, tz = home ? -2.2 : sh.z * 0.6;
+  const home = R.mode === 'home', vil = R.mode === 'village', vc = R.cams.village;
+  const tx = vil ? vc.x : home ? Math.sin(t * 0.06) * 0.5 : sh.x * 0.6, tz = vil ? vc.z : home ? -2.2 : sh.z * 0.6;
   if (!R.camInit) { camT.set(tx, 0, tz); R.camInit = true; }
-  camT.x += (tx - camT.x) * Math.min(1, dt * 3); camT.z += (tz - camT.z) * Math.min(1, dt * 3);
+  if (vil) camT.set(tx, 0, tz); else { camT.x += (tx - camT.x) * Math.min(1, dt * 3); camT.z += (tz - camT.z) * Math.min(1, dt * 3); }
   const shake = R.shake > 0 ? (R.shake -= dt, R.shake * 0.3) : 0;
-  const zoom = home ? 1.5 : R.zoom;
-  camera.position.set(camT.x + camOff.x * zoom + (Math.random() - 0.5) * shake, camOff.y * zoom * (home ? 1.05 : 1), camT.z + camOff.z * zoom + (Math.random() - 0.5) * shake);
-  camera.lookAt(camT.x, home ? 0.6 : 0, camT.z);
+  const zoom = vil ? vc.zoom : home ? 1.5 : R.zoom;
+  camera.position.set(camT.x + camOff.x * zoom + (Math.random() - 0.5) * shake, camOff.y * zoom * (home ? 1.05 : vil ? 0.95 : 1), camT.z + camOff.z * zoom + (Math.random() - 0.5) * shake);
+  camera.lookAt(camT.x, home ? 0.6 : vil ? 0.4 : 0, camT.z);
   moon.position.set(camT.x - 8, 16, camT.z + 6); moon.target.position.set(camT.x, 0, camT.z); HFU.hfCam.value.set(camT.x, camT.z);
   if (composer) composer.render(); else renderer.render(scene, camera);
   R.calls = renderer.info.render.calls;

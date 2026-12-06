@@ -24,7 +24,7 @@ await js(() => { document.querySelectorAll('.M.on').forEach(m => m.classList.rem
 await js(() => document.querySelectorAll('.M.on').forEach(m => m.classList.remove('on'))); await p.waitForTimeout(600); await shot('05keepbuilding');
 await js(() => window.__hf.UI.show('tribe')); await p.waitForTimeout(400); await shot('06list');
 // tap a building in 3D
-await js(() => window.__hf.UI.show('home')); await p.waitForTimeout(400);
-const pt = await js(() => { const { R } = window.__hf; return R.toScreen(Math.cos(1.4 * Math.PI) * 7.2, 0, Math.sin(1.4 * Math.PI) * 7.2); });
-console.log('tap at', JSON.stringify(pt), await js((q) => { const el = document.elementFromPoint(q.x, q.y - 24); const g = window.__hf.R.pick(q.x, q.y - 24); return (el ? el.id || el.className : 'none') + ' ' + JSON.stringify(g); }, pt)); await p.touchscreen.tap(pt.x, pt.y - 24); await p.waitForTimeout(500); const opened = await js(() => document.querySelector('#hf-mvb.on') ? 'yes' : 'no'); console.log('3D tap opened panel:', opened); await shot('07tap3d');
+await js(() => window.__hf.UI.show('village')); await p.waitForTimeout(1500);
+await js(() => { const c = window.__hf.R.cams.village; c.x = -2.2; c.z = -6.85 + 1.5; }); await p.waitForTimeout(800);
+const pt = await js(() => window.__hf.R.toScreen(-2.2, 0.5, -6.85)); await p.touchscreen.tap(pt.x, pt.y); await p.waitForTimeout(500); const opened = await js(() => document.querySelector('#hf-mvb.on') ? 'yes' : 'no'); console.log('3D tap opened panel:', opened); await shot('07tap3d');
 console.log('errors', errors); await b.close();

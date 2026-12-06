@@ -13,10 +13,10 @@ await p.addInitScript((s) => { if (sessionStorage.getItem('k')) return; sessionS
 await p.goto('http://localhost:8124/index.html'); await p.waitForTimeout(7000);
 const js = (f, a) => p.evaluate(f, a), shot = (n) => p.screenshot({ path: `${OUT}/wld_${tag}_${n}.png` });
 await js(() => document.querySelectorAll('.M.on').forEach(m => m.classList.remove('on'))); await p.waitForTimeout(500); await shot('00home');
-await p.click('#hf-world'); await p.waitForTimeout(800); await shot('01map');
+await p.click('#hf-worldb'); await p.waitForTimeout(6000); await shot('01map');
 // best target in reach
 const id = await js(() => { const { M, meta } = window.__hf; const c = M.worldNodes(meta).map(n => ({ n, c: M.wCan(meta, n.id) })).filter(x => x.c.ok && !x.c.siege).sort((a, b) => b.c.chance - a.c.chance); return c[0].n.id; });
-await p.click(`[data-wn="${id}"]`); await p.waitForTimeout(400); await shot('02node');
+await js((id) => window.__hf.UI.openNode(id), id); await p.waitForTimeout(400); await shot('02node');
 await p.click('#hf-wgo'); await p.waitForTimeout(600); await shot('03march');
 await js(() => { Math.random = () => 0.001; }); await p.click('#hf-wside [data-wsp]'); await p.waitForTimeout(2200); await shot('04report');
 const own = await js((id) => window.__hf.meta.world.own[id] || window.__hf.meta.world.lairAt[id] ? 'taken' : 'not taken', id); console.log('node', id, own); if (own !== 'taken') { errors++; }
@@ -24,11 +24,15 @@ await js(() => document.querySelectorAll('.M.on').forEach(m => m.classList.remov
 // red lord: take his forts, then siege
 await js(() => { const { M, meta } = window.__hf; for (const n of M.worldNodes(meta)) if (n.t === 'fort' && n.lord === 'red') meta.world.own[n.id] = 'you'; window.__hf.UI.show('world'); });
 await p.waitForTimeout(500); const cap = await js(() => { const { M, meta } = window.__hf; return M.worldNodes(meta).find(n => n.t === 'capital' && n.lord === 'red').id; });
-await js((cap) => { const el = document.querySelector(`[data-wn="${cap}"]`); el.scrollIntoView({ block: 'center', inline: 'center' }); }, cap); await p.waitForTimeout(300); await shot('05reds');
-await p.click(`[data-wn="${cap}"]`); await p.waitForTimeout(400); await shot('06siege');
+await js((cap) => window.__hf.app.worldFocus(cap), cap); await p.waitForTimeout(2500); await shot('05reds');
+await js((cap) => window.__hf.UI.openNode(cap), cap); await p.waitForTimeout(400); await shot('06siege');
 await p.click('#hf-wgo'); await p.waitForFunction(() => document.querySelector('#hf-hud.on'), null, { timeout: 90000 }); await p.waitForTimeout(1500);
 await js(() => { const { S, Sim } = window.__hf; if (S.choice) Sim.choose(S, S.choice[0]); document.querySelectorAll('.M.on').forEach(m => m.classList.remove('on')); window.__hf.app.pause(false); S.night = S.nights; Sim.skipDay(S); });
 await p.waitForTimeout(2500); await js(() => document.getElementById('hf-ban').classList.remove('on')); await shot('07lordnight');
 await js(() => { const { S } = window.__hf; S.won = true; S.over = true; S.ev.push({ t: 'win' }); }); await p.waitForTimeout(3000); await shot('08siegewon');
 const lords = await js(() => JSON.stringify(window.__hf.meta.world.lords)); console.log('lords', lords); if (!/red/.test(lords)) errors++;
+await js(() => { document.querySelectorAll('.M.on').forEach(m => m.classList.remove('on')); window.__hf.app.toHome(); window.__hf.UI.show('world'); }); await p.waitForTimeout(4000);
+await js(() => { const c = window.__hf.R.cams.world; c.x = 0; c.z = 3; }); await p.waitForTimeout(1500);
+const tp = await js(() => { const o = window.__hf.R.worldObj('home'); return window.__hf.R.toScreen(o.x, 0.5, o.z); }); await p.touchscreen.tap(tp.x, tp.y); await p.waitForTimeout(1500);
+const scr = await js(() => window.__hf.UI.screen()); console.log('tap village on map ->', scr); if (scr !== 'village') errors++;
 console.log('errors', errors); await b.close();

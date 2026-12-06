@@ -81,6 +81,8 @@ function weapon(name, tint) {
 // alternative colour textures (assets/ui/tx_<name>.webp), sharing the original texture's settings
 const skins = {}, texLoader = new THREE.TextureLoader();
 export function loadSkin(n) { if (skins[n]) return skins[n].p; const e = skins[n] = { t: null }; e.p = new Promise(res => texLoader.load(`assets/ui/tx_${n}.webp`, (t) => { e.t = t; res(true); }, undefined, () => res(false))); return e.p; }
+export const skinMap = (n, like) => skinTex(n, like);
+export function repatch(m) { m.userData.hf = false; return patchMat ? patchMat(m) : m; }
 function skinTex(n, like) { const e = skins[n]; if (!e || !e.t) return null; if (!e.ready) { const t = e.t; t.colorSpace = like.colorSpace; t.flipY = like.flipY; t.wrapS = like.wrapS; t.wrapT = like.wrapT; t.anisotropy = 4; t.needsUpdate = true; e.ready = true; } return e.t; }
 // name: character file (lower case); o: { height, tint, right, left, rightTint, eyes, orb, emissive, hide, carry, shadows }
 export function makeChar(name, o = {}) {
