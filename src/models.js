@@ -25,7 +25,14 @@ function loadOne(name, packedFile) {
   return (wait[name] = glbOk ? new Promise((res) => loader.load(BASE + name + '.glb', (g) => { cache[name] = g; res(true); }, undefined, () => { glbOk = false; viaScript().then(res); })) : viaScript());
 }
 let coreP = null;
-export function loadCore() { if (!coreP) coreP = Promise.all(CORE.map(n => loadOne(n, 'assets/models.js'))).then(r => r.every(Boolean)); return coreP; }
+export function loadCore() {
+  if (!coreP) coreP = Promise.all(CORE.map(n => loadOne(n, 'assets/models.js'))).then(r => {
+    // the animation libraries were merged from several files, so the loader made bone names unique (hips_4): undo that in the tracks
+    for (const n of ['anim_medium', 'anim_large']) if (cache[n]) for (const c of cache[n].animations) for (const t of c.tracks) t.name = t.name.replace(/_\d+(?=\.)/, '');
+    return r.every(Boolean);
+  });
+  return coreP;
+}
 export const loadChar = (n) => loadOne('c_' + n, `assets/m/c_${n}.js`);
 export const charReady = (n) => !!cache['c_' + n];
 export const coreReady = () => CORE.every(n => cache[n]);
@@ -49,7 +56,9 @@ export function pieceParts(name) {
   const src = srcOf(name); if (!src) return (partCache[name] = null);
   src.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(src.matrixWorld).invert(), out = [];
   const box = new THREE.Box3();
-  src.traverse(o => { if (o.isMesh) { const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld); const g = o.geometry.clone().applyMatrix4(m); g.computeBoundingBox(); box.union(g.boundingBox); out.push({ geometry: g, material: fixMat(o.material) }); } });
+  // geometry is quantized (normalized int16 + a node scale): turn positions/normals back into floats before baking the transform
+  const deq = (geo) => { const g = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(geo.attributes)) { if (k === 'position' || k === 'normal') { const f = new Float32Array(a.count * 3); for (let i = 0; i < a.count; i++) { f[i * 3] = a.getX(i); f[i * 3 + 1] = a.getY(i); f[i * 3 + 2] = a.getZ(i); } g.setAttribute(k, new THREE.BufferAttribute(f, 3)); } else g.setAttribute(k, a); } if (geo.index) g.setIndex(geo.index); return g; };
+  src.traverse(o => { if (o.isMesh) { const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld); const g = deq(o.geometry).applyMatrix4(m); g.computeBoundingBox(); box.union(g.boundingBox); out.push({ geometry: g, material: fixMat(o.material) }); } });
   out.h = box.max.y - box.min.y; out.w = Math.max(box.max.x - box.min.x, box.max.z - box.min.z); out.minY = box.min.y;
   return (partCache[name] = out);
 }

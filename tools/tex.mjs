@@ -1,0 +1,3 @@
+import { NodeIO } from '@gltf-transform/core'; import { ALL_EXTENSIONS } from '@gltf-transform/extensions'; import { MeshoptDecoder } from 'meshoptimizer'; import sharp from 'sharp';
+await MeshoptDecoder.ready; const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+const d = await io.read(process.argv[2]); for (const t of d.getRoot().listTextures()) { const m = await sharp(Buffer.from(t.getImage())).metadata(); const st = await sharp(Buffer.from(t.getImage())).stats(); console.log(t.getName(), m.format, m.width, m.channels, m.hasAlpha, st.channels[3] ? 'alphaMin ' + st.channels[3].min : ''); }

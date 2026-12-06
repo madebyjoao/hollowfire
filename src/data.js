@@ -65,7 +65,7 @@ export const LIGHT_DPS = 3, LIGHT_SLOW = 0.68;
 export const CHAPTERS = [
   { name: 'Hollow Wood', theme: 'wood', pool: ['spider', 'husk', 'shade', 'brute', 'fiend'], bosses: { 5: ['colossus'], 10: ['brood'] } },
   { name: 'Bone Marsh', theme: 'marsh', pool: ['spider', 'husk', 'rogue', 'caster', 'shade', 'wolf', 'brute'], bosses: { 5: ['necro'], 10: ['necro', 'colossus'] } },
-  { name: 'Frostfang', theme: 'frost', pool: ['wolf', 'rogue', 'caster', 'husk', 'shade', 'brute', 'fiend'], bosses: { 5: ['frost'], 10: ['frost', 'colossus'] } },
+  { name: 'Frostfang', theme: 'frost', pool: ['wolf', 'rogue', 'caster', 'husk', 'shade', 'brute', 'fiend'], bosses: { 5: ['frost'], 10: ['frost', 'necro'] } },
 ];
 export const STAGES = CHAPTERS.length * 10;
 const NIGHTS_BY_K = [0, 3, 3, 4, 4, 4, 5, 5, 6, 6, 7];
@@ -84,7 +84,7 @@ const SHARES = [
 ];
 const WINDOW = { spider: [0, 0.75], husk: [0.1, 0.8], rogue: [0.05, 0.75], caster: [0.2, 0.8], shade: [0.2, 0.85], wolf: [0.15, 0.8], brute: [0.35, 0.8], fiend: [0.25, 0.85] };
 export function wavePlan(n, j) {
-  const I = stageInfo(n), t = j + (I.k - 1) * 0.1 + (I.c - 1) * 0.25, B = (14 + 24 * t) * I.countK, g = [];
+  const I = stageInfo(n), t = j + (I.k - 1) * 0.1 + (I.c - 1) * 0.2, B = (14 + 24 * t) * I.countK, g = [];
   const sh = Object.entries(SHARES[I.c - 1]).filter(([k]) => t >= UNLOCK[k]), tot = sh.reduce((a, [, v]) => a + v, 0);
   for (const [type, v] of sh) { const cnt = Math.round(B * v / tot / THREAT[type]); if (cnt >= 1) g.push({ type, n: cnt, t0: WINDOW[type][0], t1: WINDOW[type][1] }); }
   if (I.boss && j === I.nights) I.boss.forEach((b, i) => g.push({ type: b, n: 1, t0: 0.3 + i * 0.15, t1: 0.3 + i * 0.15 }));
@@ -143,7 +143,7 @@ export const GEAR_MAXLV = { C: 10, R: 15, E: 20, L: 30, M: 40 };
 export const GEAR_SLOTS = {
   weapon: { name: 'Weapon', main: 'dmg', vals: { C: 8, R: 15, E: 25, L: 40, M: 60 }, names: ['Rusted Blade', 'Hunter Steel', 'Moonsilver Edge', 'Hollowfire Fang', 'Eclipse Reaver'] },
   armor:  { name: 'Armor', main: 'hp', vals: { C: 10, R: 18, E: 30, L: 48, M: 70 }, names: ['Patched Leather', 'Ringmail', 'Warden Plate', 'Spiritbark Mail', 'Starforged Aegis'] },
-  helm:   { name: 'Helm', main: 'hp', vals: { C: 6, R: 11, E: 18, L: 28, M: 40 }, sub: 'dmg', subv: { C: 3, R: 6, E: 10, L: 15, M: 22 }, names: ['Leather Cap', 'Iron Helm', 'Antler Crown', 'Skull Visor', 'Crown of Ash'] },
+  helm:   { name: 'Shield', main: 'hp', vals: { C: 6, R: 11, E: 18, L: 28, M: 40 }, sub: 'dmg', subv: { C: 3, R: 6, E: 10, L: 15, M: 22 }, names: ['Plank Shield', 'Iron Buckler', 'Warden Kite', 'Spiritbark Ward', 'Aegis of Ash'] },
   charm:  { name: 'Charm', main: 'rate', vals: { C: 4, R: 7, E: 11, L: 16, M: 22 }, sub: 'cd', subv: { C: 3, R: 5, E: 8, L: 12, M: 16 }, names: ['Bone Charm', 'Ember Ring', 'Wisp Locket', 'Heart of the Hollow', 'Eye of Night'] },
 };
 export const gearLvCost = (lv) => ({ gold: Math.round(120 * Math.pow(lv, 1.35)), stones: 2 + Math.floor(lv * 1.2) });
@@ -160,7 +160,7 @@ export function heroPower(id, lv, stars, gm = { dmg: 0, hp: 0, rate: 0 }) {
   const D = HEROES[id], m = heroMul(lv, stars);
   return Math.round((D.hp * m * (1 + gm.hp / 100) * 0.35 + D.dmg * m * (1 + gm.dmg / 100) * D.rate * (1 + gm.rate / 100) * 9) * ({ R: 1, SR: 1.12, SSR: 1.25 })[D.rar]);
 }
-export const recPower = (n) => { const k = (n - 1) % 10 + 1; return Math.round(650 * Math.pow(1.1, n - 1) * (k === 10 ? 1.3 : k === 5 ? 1.1 : 1) / 10) * 10; };
+export const recPower = (n) => { const k = (n - 1) % 10 + 1; return Math.round(600 * Math.pow(1.115, n - 1) * (k === 10 ? 1.4 : k === 5 ? 1.1 : 1) / 10) * 10; };
 
 // ---------- tribe upgrades (permanent, gold) ----------
 export const UPGRADES = {

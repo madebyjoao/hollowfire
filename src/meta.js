@@ -1,50 +1,282 @@
-// Hollowfire — the player's lasting progress (pure logic + localStorage). Saves must survive every update: only add fields, migrate in load().
-import { HEROES, HERO_IDS, SUMMON, MAX_LV, MAX_STARS, lvCost, starNeed, UPGRADES, upCost } from './data.js';
+// Hollowfire — the player's lasting progress (pure logic + localStorage). Saves must survive every update:
+// only add fields, and migrate older saves in load(). Everything is bought with in-game currency only.
+import { HEROES, HERO_IDS, SUMMON, MAX_LV, MAX_STARS, STAR_COST, DUPE_SHARDS, lvCost, UPGRADES, upCost, heroPower, GEAR_SLOTS, GEAR_RAR, GEAR_MAXLV, gearLvCost, gearStats,
+  STAGES, stageInfo, stageReward, recPower } from './data.js';
 
 export const META_KEY = 'hollowfire.meta.v1', RUN_KEY = 'hollowfire.run.v1';
-export function fresh() {
-  return { v: 1, embers: 0, shards: 200, heroes: { bran: { lv: 1, stars: 1, dupes: 0 }, wren: { lv: 1, stars: 1, dupes: 0 } }, pity: 0, pulls: 0,
-    ups: {}, team: ['bran', 'wren'], diff: 'normal', best: {}, runs: 0, wins: 0, settings: { sound: true, music: true, gfx: 'high' }, seenHow: false, newHeroes: [] };
+const today = (now = Date.now()) => { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const seedOf = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+const rng = (seed) => () => { let t = (seed = (seed + 0x6D2B79F5) | 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+
+export function fresh(now = Date.now()) {
+  return { v: 2, gold: 1500, gems: 600, scrolls: 3, stones: 20,
+    heroes: { bran: { lv: 1, stars: 1, shards: 0 }, wren: { lv: 1, stars: 1, shards: 0 } }, gear: [], gid: 1, pity: 0, pulls: 0,
+    ups: {}, team: ['bran', 'wren'], diff: 'normal', stage: 1, stars: {}, runs: 0, wins: 0,
+    settings: { sound: true, music: true, gfx: 'high' }, seenHow: false, newHeroes: [],
+    stats: { wins: 0, kills: 0, summons: 0, levels: 0, chests: 0, afk: 0, buys: 0, gearUps: 0, stars: 0, nights: 0 },
+    daily: null, login: { day: 0, last: '' }, pass: { xp: 0, prem: false, free: [], paid: [] },
+    shop: { day: '', bought: [], freeChest: 0 }, offers: { bought: [] }, afk: { since: now }, firstGear: false };
 }
-export function load(store = globalThis.localStorage) {
+export function load(store = globalThis.localStorage, now = Date.now()) {
   let m = null; try { m = JSON.parse(store.getItem(META_KEY)); } catch (e) { m = null; }
-  const f = fresh(); if (!m || typeof m !== 'object') return f;
-  // fill any missing fields from a fresh save (forward compatible)
+  if (!m || typeof m !== 'object') return fresh(now);
+  if (!m.v || m.v < 2) m = migrate1(m, now);
+  const f = fresh(now);
   for (const k of Object.keys(f)) if (m[k] === undefined) m[k] = f[k];
-  m.settings = Object.assign({}, f.settings, m.settings || {});
-  for (const id of Object.keys(m.heroes)) { if (!HEROES[id]) { delete m.heroes[id]; continue; } const h = m.heroes[id]; h.lv = Math.max(1, Math.min(MAX_LV, h.lv | 0 || 1)); h.stars = Math.max(1, Math.min(MAX_STARS, h.stars | 0 || 1)); h.dupes = h.dupes | 0; }
+  m.settings = Object.assign({}, f.settings, m.settings || {}); m.stats = Object.assign({}, f.stats, m.stats || {});
+  for (const k of ['login', 'pass', 'shop', 'offers', 'afk']) m[k] = Object.assign({}, f[k], m[k] || {});
+  for (const id of Object.keys(m.heroes)) { if (!HEROES[id]) { delete m.heroes[id]; continue; } const h = m.heroes[id]; h.lv = Math.max(1, Math.min(MAX_LV, h.lv | 0 || 1)); h.stars = Math.max(1, Math.min(MAX_STARS, h.stars | 0 || 1)); h.shards = h.shards | 0; }
   m.team = (m.team || []).filter(id => m.heroes[id]);
+  if (!m.team.length) m.team = Object.keys(m.heroes).slice(0, 2);
+  m.gear = (m.gear || []).filter(g => GEAR_SLOTS[g.slot] && GEAR_RAR.includes(g.rar)).map(g => (g.eq && !m.heroes[g.eq] ? Object.assign(g, { eq: null }) : g));
+  m.stage = Math.max(1, Math.min(STAGES, m.stage | 0 || 1));
+  return m;
+}
+// v0.1 save: embers/shards and the old heroes carry over
+function migrate1(o, now) {
+  const m = fresh(now), map = { moss: 'mira', lyra: 'corvin' };
+  m.gold += Math.round((o.embers || 0) * 8); m.gems += Math.round((o.shards || 0) * 3);
+  m.heroes = {};
+  for (const [id, h] of Object.entries(o.heroes || {})) { const nid = map[id] || id; if (!HEROES[nid]) continue; m.heroes[nid] = { lv: Math.max(1, h.lv | 0), stars: Math.max(1, Math.min(MAX_STARS, h.stars | 0 || 1)), shards: (h.dupes | 0) * 10 }; }
+  if (!Object.keys(m.heroes).length) m.heroes = fresh(now).heroes;
+  m.team = (o.team || []).map(id => map[id] || id).filter(id => m.heroes[id]);
+  m.ups = o.ups || {}; m.pity = o.pity | 0; m.pulls = o.pulls | 0; m.runs = o.runs | 0; m.wins = o.wins | 0; m.diff = o.diff || 'normal';
+  m.settings = Object.assign(m.settings, o.settings || {}); m.seenHow = !!o.seenHow;
+  if ((o.best && Object.values(o.best).some(v => v >= 8))) { m.stage = 3; m.gems += 200; }
   return m;
 }
 export function save(m, store = globalThis.localStorage) { try { store.setItem(META_KEY, JSON.stringify(m)); } catch (e) { /* storage full or blocked */ } }
 
+// ---------- heroes, gear and power ----------
 export const teamSize = (m) => 2 + (m.ups.slot3 ? 1 : 0);
-export function teamOpts(m) { return m.team.slice(0, teamSize(m)).filter(id => m.heroes[id]).map(id => ({ id, lv: m.heroes[id].lv, stars: m.heroes[id].stars })); }
+export function heroGear(m, id) { return m.gear.filter(g => g.eq === id); }
+export function gearMods(m, id) { const o = { dmg: 0, hp: 0, rate: 0, cd: 0 }; for (const g of heroGear(m, id)) { const s = gearStats(g); for (const k in o) o[k] += s[k]; } return o; }
+export function power(m, id) { const h = m.heroes[id]; return h ? heroPower(id, h.lv, h.stars, gearMods(m, id)) : 0; }
+export function teamPower(m) { return m.team.slice(0, teamSize(m)).reduce((a, id) => a + power(m, id), 0); }
+export function teamOpts(m) { return m.team.slice(0, teamSize(m)).filter(id => m.heroes[id]).map(id => ({ id, lv: m.heroes[id].lv, stars: m.heroes[id].stars, gm: gearMods(m, id) })); }
+export function canLevel(m, id) { const h = m.heroes[id]; return !!h && h.lv < MAX_LV && m.gold >= lvCost(h.lv); }
+export function levelUp(m, id) { if (!canLevel(m, id)) return false; const h = m.heroes[id]; m.gold -= lvCost(h.lv); h.lv++; m.stats.levels++; return true; }
+export function canStar(m, id) { const h = m.heroes[id]; return !!h && h.stars < MAX_STARS && h.shards >= STAR_COST[h.stars]; }
+export function starUp(m, id) { if (!canStar(m, id)) return false; const h = m.heroes[id]; h.shards -= STAR_COST[h.stars]; h.stars++; return true; }
+function giveShards(m, id, n) { if (m.heroes[id]) m.heroes[id].shards += n; else { m.heroes[id] = { lv: 1, stars: 1, shards: Math.max(0, n - DUPE_SHARDS[HEROES[id].rar] * 2) }; if (!m.newHeroes.includes(id)) m.newHeroes.push(id); } }
 
-// ---------- summoning ----------
+// gear items: { uid, slot, rar, lv, eq }
+export function addGear(m, slot, rar) { const g = { uid: m.gid++, slot, rar, lv: 1, eq: null }; m.gear.push(g); return g; }
+export const gearName = (g) => GEAR_SLOTS[g.slot].names[GEAR_RAR.indexOf(g.rar)];
+export function equip(m, uid, heroId) {
+  const g = m.gear.find(x => x.uid === uid); if (!g || !m.heroes[heroId]) return false;
+  for (const o of m.gear) if (o.eq === heroId && o.slot === g.slot) o.eq = null;
+  g.eq = heroId; return true;
+}
+export function unequip(m, uid) { const g = m.gear.find(x => x.uid === uid); if (g) g.eq = null; }
+export function canGearUp(m, g) { const c = gearLvCost(g.lv); return g.lv < GEAR_MAXLV[g.rar] && m.gold >= c.gold && m.stones >= c.stones; }
+export function gearUp(m, uid) { const g = m.gear.find(x => x.uid === uid); if (!g || !canGearUp(m, g)) return false; const c = gearLvCost(g.lv); m.gold -= c.gold; m.stones -= c.stones; g.lv++; m.stats.gearUps++; return true; }
+// 3 items of the same slot and rarity merge into one of the next rarity (the best one's level carries over at 70%)
+export function mergeGroups(m) {
+  const groups = {};
+  for (const g of m.gear) { if (g.rar === 'M') continue; const k = g.slot + g.rar; (groups[k] ||= []).push(g); }
+  return Object.values(groups).filter(a => a.length >= 3);
+}
+export function merge(m, slot, rar) {
+  const pool = m.gear.filter(g => g.slot === slot && g.rar === rar).sort((a, b) => (b.eq ? 1 : 0) - (a.eq ? 1 : 0) || b.lv - a.lv);
+  if (pool.length < 3 || rar === 'M') return null;
+  const [keep, ...rest] = pool.slice(0, 3); const nr = GEAR_RAR[GEAR_RAR.indexOf(rar) + 1];
+  for (const g of rest) m.gear.splice(m.gear.indexOf(g), 1);
+  keep.rar = nr; keep.lv = Math.max(1, Math.round(keep.lv * 0.7)); return keep;
+}
+export function mergeAll(m) { const out = []; let g; let guard = 0; while (guard++ < 200) { const gr = mergeGroups(m)[0]; if (!gr) break; g = merge(m, gr[0].slot, gr[0].rar); if (g) out.push(g); } return out; }
+
+// ---------- loot tables ----------
+const SLOTS = Object.keys(GEAR_SLOTS);
+function pickRar(r, table) { let a = 0; for (const [k, p] of table) { a += p; if (r < a) return k; } return table[table.length - 1][0]; }
+export const CHESTS = {
+  wood:   { name: 'Wooden Chest', gems: 60, free: 4 * 3600e3, gear: [1, [['C', 0.7], ['R', 0.28], ['E', 0.02]]], gold: [300, 700], stones: 6, shards: 0 },
+  silver: { name: 'Silver Chest', gems: 180, gear: [2, [['C', 0.25], ['R', 0.55], ['E', 0.18], ['L', 0.02]]], gold: [800, 1500], stones: 15, shards: 10 },
+  gold:   { name: 'Golden Chest', gems: 480, gear: [3, [['R', 0.35], ['E', 0.5], ['L', 0.14], ['M', 0.01]]], gold: [2000, 3500], stones: 35, shards: 30, scroll: 1 },
+};
+export function openChest(m, type, rnd = Math.random) {
+  const C = CHESTS[type], out = [];
+  for (let i = 0; i < C.gear[0]; i++) { const g = addGear(m, SLOTS[Math.floor(rnd() * SLOTS.length)], pickRar(rnd(), C.gear[1])); out.push({ k: 'gear', g }); }
+  const gold = Math.round(C.gold[0] + rnd() * (C.gold[1] - C.gold[0])); m.gold += gold; out.push({ k: 'gold', n: gold });
+  m.stones += C.stones; out.push({ k: 'stones', n: C.stones });
+  if (C.shards) { const pool = HERO_IDS.filter(id => HEROES[id].rar !== 'R' || rnd() < 0.5); const id = pool[Math.floor(rnd() * pool.length)]; giveShards(m, id, C.shards); out.push({ k: 'shards', id, n: C.shards }); }
+  if (C.scroll) { m.scrolls += C.scroll; out.push({ k: 'scrolls', n: C.scroll }); }
+  m.stats.chests++;
+  return out;
+}
+export function buyChest(m, type, now = Date.now(), rnd) {
+  const C = CHESTS[type];
+  if (type === 'wood' && now - (m.shop.freeChest || 0) >= C.free) { m.shop.freeChest = now; return openChest(m, type, rnd); }
+  if (m.gems < C.gems) return null; m.gems -= C.gems; m.stats.buys++; return openChest(m, type, rnd);
+}
+export const freeChestIn = (m, now = Date.now()) => Math.max(0, CHESTS.wood.free - (now - (m.shop.freeChest || 0)));
+
+// ---------- summoning (scrolls or gems) ----------
 export function rollOne(m, rnd = Math.random) {
-  m.pity++; m.pulls++;
+  m.pity++; m.pulls++; m.stats.summons++;
   let rar;
   if (m.pity >= SUMMON.pity) rar = 'SSR';
   else { const r = rnd(); rar = r < SUMMON.rates.SSR ? 'SSR' : r < SUMMON.rates.SSR + SUMMON.rates.SR ? 'SR' : 'R'; }
   if (rar === 'SSR') m.pity = 0;
   const pool = HERO_IDS.filter(id => HEROES[id].rar === rar), id = pool[Math.floor(rnd() * pool.length)];
-  const owned = m.heroes[id]; let isNew = false;
-  if (!owned) { m.heroes[id] = { lv: 1, stars: 1, dupes: 0 }; isNew = true; if (!m.newHeroes.includes(id)) m.newHeroes.push(id); }
-  else owned.dupes++;
-  return { id, rar, isNew };
+  const isNew = !m.heroes[id];
+  if (isNew) { m.heroes[id] = { lv: 1, stars: 1, shards: 0 }; if (!m.newHeroes.includes(id)) m.newHeroes.push(id); }
+  else m.heroes[id].shards += DUPE_SHARDS[rar];
+  return { id, rar, isNew, shards: isNew ? 0 : DUPE_SHARDS[rar] };
 }
 export function summon(m, n, rnd) {
-  const cost = n >= 10 ? SUMMON.cost10 : SUMMON.cost * n; if (m.shards < cost) return null;
-  m.shards -= cost; const out = []; for (let i = 0; i < n; i++) out.push(rollOne(m, rnd)); return out;
+  if (m.scrolls >= n) m.scrolls -= n;
+  else { const cost = n >= 10 ? SUMMON.gems10 : SUMMON.gems * n; if (m.gems < cost) return null; m.gems -= cost; }
+  const out = []; for (let i = 0; i < n; i++) out.push(rollOne(m, rnd)); return out;
 }
-// ---------- hero growth ----------
-export function canLevel(m, id) { const h = m.heroes[id]; return h && h.lv < MAX_LV && m.embers >= lvCost(h.lv); }
-export function levelUp(m, id) { if (!canLevel(m, id)) return false; const h = m.heroes[id]; m.embers -= lvCost(h.lv); h.lv++; return true; }
-export function canStar(m, id) { const h = m.heroes[id]; return h && h.stars < MAX_STARS && h.dupes >= starNeed(h.stars); }
-export function starUp(m, id) { if (!canStar(m, id)) return false; const h = m.heroes[id]; h.dupes -= starNeed(h.stars); h.stars++; return true; }
-// ---------- tribe upgrades ----------
-export function canUp(m, id) { const lv = m.ups[id] || 0; return lv < UPGRADES[id].max && m.embers >= upCost(id, lv); }
-export function buyUp(m, id) { if (!canUp(m, id)) return false; const lv = m.ups[id] || 0; m.embers -= upCost(id, lv); m.ups[id] = lv + 1; return true; }
-export function anyAffordable(m) { return Object.keys(UPGRADES).some(id => canUp(m, id)); }
-export function heroBadge(m) { return Object.keys(m.heroes).some(id => canStar(m, id)) || m.newHeroes.length > 0; }
+
+// ---------- tribe upgrades (gold) ----------
+export function canUp(m, id) { const lv = m.ups[id] || 0; return lv < UPGRADES[id].max && m.gold >= upCost(id, lv); }
+export function buyUp(m, id) { if (!canUp(m, id)) return false; const lv = m.ups[id] || 0; m.gold -= upCost(id, lv); m.ups[id] = lv + 1; return true; }
+
+// ---------- campaign ----------
+export const bestStars = (m, n) => { const s = m.stars[n] || {}; return Math.max(s.easy || 0, s.normal || 0, s.hard || 0); };
+export const unlocked = (m, n) => n <= m.stage;
+export function finishStage(m, n, diff, won, nightsDone, nights, stars, kills, rnd = Math.random) {
+  const rec = m.stars[n] || (m.stars[n] = {}); const firstClear = won && !(rec[diff] > 0);
+  const rw = stageReward(n, diff, won, nightsDone, nights, firstClear, stars);
+  m.gold += rw.gold; m.stones += rw.stones; m.gems += rw.gems; m.scrolls += rw.scrolls; m.pass.xp += rw.passXp;
+  const items = [];
+  for (let i = 0; i < rw.gear; i++) { const r = rnd(), I = stageInfo(n); const rar = pickRar(r, I.c === 1 ? [['C', 0.65], ['R', 0.3], ['E', 0.05]] : I.c === 2 ? [['C', 0.35], ['R', 0.45], ['E', 0.17], ['L', 0.03]] : [['R', 0.45], ['E', 0.42], ['L', 0.12], ['M', 0.01]]); items.push(addGear(m, SLOTS[Math.floor(rnd() * SLOTS.length)], rar)); }
+  if (!m.firstGear && won) { m.firstGear = true; items.push(addGear(m, 'weapon', 'R')); }
+  m.runs++; m.stats.kills += kills; m.stats.nights += nightsDone;
+  let newStage = false;
+  if (won) { m.wins++; m.stats.wins++; const prev = rec[diff] || 0; if (stars > prev) { m.stats.stars += stars - prev; rec[diff] = stars; } if (n === m.stage && n < STAGES) { m.stage = n + 1; newStage = true; } }
+  return { rw, items, firstClear, newStage };
+}
+export const stageReady = (m, n) => ({ power: teamPower(m), rec: recPower(n) });
+
+// ---------- camp income while away ----------
+export function afkRates(m) { return { gold: 240 + 45 * m.stage, stones: 1 + Math.floor(m.stage / 6) }; }
+export function afkPending(m, now = Date.now()) { const h = Math.min(12, (now - m.afk.since) / 3600e3), r = afkRates(m); return { hours: h, gold: Math.floor(r.gold * h), stones: Math.floor(r.stones * h) }; }
+export function claimAfk(m, now = Date.now()) { const p = afkPending(m, now); if (p.gold < 1) return null; m.gold += p.gold; m.stones += p.stones; m.afk.since = now; m.stats.afk++; return p; }
+
+// ---------- daily login (7-day calendar, never resets, one step per day claimed) ----------
+export const LOGIN = [{ gems: 100 }, { gold: 5000 }, { scrolls: 1 }, { chest: 'silver' }, { gems: 200 }, { stones: 40 }, { chest: 'gold', scrolls: 2 }];
+export const canLogin = (m, now = Date.now()) => m.login.last !== today(now);
+export function claimLogin(m, now = Date.now(), rnd) {
+  if (!canLogin(m, now)) return null; const R = LOGIN[m.login.day % 7], out = [];
+  if (R.gems) { m.gems += R.gems; out.push({ k: 'gems', n: R.gems }); } if (R.gold) { m.gold += R.gold; out.push({ k: 'gold', n: R.gold }); }
+  if (R.scrolls) { m.scrolls += R.scrolls; out.push({ k: 'scrolls', n: R.scrolls }); } if (R.stones) { m.stones += R.stones; out.push({ k: 'stones', n: R.stones }); }
+  if (R.chest) out.push(...openChest(m, R.chest, rnd));
+  m.login.day = (m.login.day + 1) % 7; m.login.last = today(now); return out;
+}
+
+// ---------- daily quests ----------
+const QUESTS = [
+  { id: 'win', text: 'Win {n} stages', stat: 'wins', n: 2, gems: 30, xp: 30 },
+  { id: 'kill', text: 'Defeat {n} monsters', stat: 'kills', n: 250, gems: 20, xp: 20 },
+  { id: 'nights', text: 'Survive {n} nights', stat: 'nights', n: 6, gems: 20, xp: 20 },
+  { id: 'summon', text: 'Summon {n} hero', stat: 'summons', n: 1, gems: 30, xp: 20 },
+  { id: 'level', text: 'Level up heroes {n} times', stat: 'levels', n: 3, gems: 20, xp: 20 },
+  { id: 'chest', text: 'Open {n} chest', stat: 'chests', n: 1, gems: 20, xp: 20 },
+  { id: 'afk', text: 'Collect camp income', stat: 'afk', n: 1, gems: 20, xp: 20 },
+  { id: 'gear', text: 'Upgrade gear {n} times', stat: 'gearUps', n: 2, gems: 20, xp: 20 },
+  { id: 'stars', text: 'Earn {n} new stars', stat: 'stars', n: 2, gems: 40, xp: 30 },
+];
+export function daily(m, now = Date.now()) {
+  const d = today(now);
+  if (!m.daily || m.daily.day !== d) {
+    const r = rng(seedOf(d)), pool = QUESTS.slice(), pick = [];
+    while (pick.length < 5) pick.push(pool.splice(Math.floor(r() * pool.length), 1)[0]);
+    m.daily = { day: d, quests: pick.map(q => ({ id: q.id, base: m.stats[q.stat], done: false })), bonus: false };
+  }
+  return m.daily;
+}
+export function questList(m, now) { const D = daily(m, now); return D.quests.map(q => { const Q = QUESTS.find(x => x.id === q.id); const prog = Math.min(Q.n, m.stats[Q.stat] - q.base); return { ...Q, text: Q.text.replace('{n}', Q.n), prog, ready: prog >= Q.n && !q.done, done: q.done }; }); }
+export function claimQuest(m, id, now) { const D = daily(m, now), q = D.quests.find(x => x.id === id), L = questList(m, now).find(x => x.id === id); if (!q || !L || !L.ready) return null; q.done = true; m.gems += L.gems; m.pass.xp += L.xp; return [{ k: 'gems', n: L.gems }, { k: 'xp', n: L.xp }]; }
+export function claimQuestBonus(m, now, rnd) { const D = daily(m, now); if (D.bonus || !D.quests.every(q => q.done)) return null; D.bonus = true; return openChest(m, 'silver', rnd); }
+
+// ---------- Spirit Pass: 30 tiers, free track + premium track (gems) ----------
+export const PASS = { tiers: 30, xp: 100, premGems: 1200 };
+export function passReward(track, t) { // t = 1..30
+  if (track === 'free') return t % 10 === 0 ? { chest: 'gold' } : t % 5 === 0 ? { scrolls: 1 } : t % 2 ? { gold: 1000 + t * 100 } : { gems: 40 };
+  return t === 30 ? { ssr: 1 } : t % 5 === 0 ? { scrolls: 2, gems: 150 } : t % 3 === 0 ? { chest: 'silver' } : t % 2 ? { stones: 25 } : { gems: 80 };
+}
+export const passLevel = (m) => Math.min(PASS.tiers, Math.floor(m.pass.xp / PASS.xp));
+export function canClaimTier(m, track, t) { return t <= passLevel(m) && !(m.pass[track === 'free' ? 'free' : 'paid'].includes(t)) && (track === 'free' || m.pass.prem); }
+export function claimTier(m, track, t, rnd = Math.random) {
+  if (!canClaimTier(m, track, t)) return null; m.pass[track === 'free' ? 'free' : 'paid'].push(t);
+  const R = passReward(track, t), out = [];
+  if (R.gems) { m.gems += R.gems; out.push({ k: 'gems', n: R.gems }); } if (R.gold) { m.gold += R.gold; out.push({ k: 'gold', n: R.gold }); }
+  if (R.scrolls) { m.scrolls += R.scrolls; out.push({ k: 'scrolls', n: R.scrolls }); } if (R.stones) { m.stones += R.stones; out.push({ k: 'stones', n: R.stones }); }
+  if (R.chest) out.push(...openChest(m, R.chest, rnd));
+  if (R.ssr) { const pool = HERO_IDS.filter(id => HEROES[id].rar === 'SSR'), id = pool.find(x => !m.heroes[x]) || pool[Math.floor(rnd() * pool.length)]; giveShards(m, id, 60); out.push({ k: 'hero', id }); }
+  return out;
+}
+export function buyPremium(m) { if (m.pass.prem || m.gems < PASS.premGems) return false; m.gems -= PASS.premGems; m.pass.prem = true; m.stats.buys++; return true; }
+export function claimAllPass(m, rnd) { const out = []; for (let t = 1; t <= passLevel(m); t++) for (const tr of ['free', 'prem']) { const r = canClaimTier(m, tr, t) && claimTier(m, tr, t, rnd); if (r) out.push(...r); } return out; }
+
+// ---------- shop: daily deals + limited offers ----------
+const DEALS = [
+  { id: 'gold5', name: 'Pile of Gold', give: { gold: 5000 }, gems: 80 },
+  { id: 'gold20', name: 'Chest of Gold', give: { gold: 22000 }, gems: 300, tag: '-25%' },
+  { id: 'scroll1', name: 'Spirit Scroll', give: { scrolls: 1 }, gems: 240, tag: '-20%' },
+  { id: 'scroll5', name: 'Bundle of Scrolls', give: { scrolls: 5 }, gems: 1150, tag: '-23%' },
+  { id: 'stones', name: 'Forge Stones', give: { stones: 60 }, gold: 6000 },
+  { id: 'stones2', name: 'Forge Stones', give: { stones: 120 }, gems: 150 },
+  { id: 'epic', name: 'Epic Gear', give: { gear: 'E' }, gems: 520 },
+  { id: 'rare', name: 'Rare Gear', give: { gear: 'R' }, gold: 9000 },
+  { id: 'shardsSR', name: 'SR Hero Shards', give: { shards: 'SR', n: 15 }, gems: 260 },
+  { id: 'shardsSSR', name: 'SSR Hero Shards', give: { shards: 'SSR', n: 15 }, gems: 520, tag: 'HOT' },
+];
+export function deals(m, now = Date.now()) {
+  const d = today(now); if (m.shop.day !== d) { m.shop.day = d; m.shop.bought = []; }
+  const r = rng(seedOf('deals' + d)), pool = DEALS.slice(), out = [{ id: 'gift', name: 'Daily Gift', give: { gems: 50 }, free: true }];
+  while (out.length < 6) out.push(pool.splice(Math.floor(r() * pool.length), 1)[0]);
+  // shard deals name a hero
+  return out.map(x => x.give.shards ? { ...x, hero: HERO_IDS.filter(id => HEROES[id].rar === x.give.shards)[Math.floor(r() * 5) % HERO_IDS.filter(id => HEROES[id].rar === x.give.shards).length] } : x);
+}
+function grant(m, give, extra, rnd) {
+  const out = [];
+  if (give.gold) { m.gold += give.gold; out.push({ k: 'gold', n: give.gold }); } if (give.gems) { m.gems += give.gems; out.push({ k: 'gems', n: give.gems }); }
+  if (give.scrolls) { m.scrolls += give.scrolls; out.push({ k: 'scrolls', n: give.scrolls }); } if (give.stones) { m.stones += give.stones; out.push({ k: 'stones', n: give.stones }); }
+  if (give.gear) { const g = addGear(m, SLOTS[Math.floor(rnd() * SLOTS.length)], give.gear); out.push({ k: 'gear', g }); }
+  if (give.shards && extra.hero) { giveShards(m, extra.hero, give.n); out.push({ k: 'shards', id: extra.hero, n: give.n }); }
+  if (give.chests) for (const [t, n] of Object.entries(give.chests)) for (let i = 0; i < n; i++) out.push(...openChest(m, t, rnd));
+  return out;
+}
+export function buyDeal(m, id, now = Date.now(), rnd = Math.random) {
+  const D = deals(m, now).find(x => x.id === id); if (!D || m.shop.bought.includes(id)) return null;
+  if (D.gems && m.gems < D.gems) return null; if (D.gold && m.gold < D.gold) return null;
+  if (D.gems) m.gems -= D.gems; if (D.gold) m.gold -= D.gold; m.shop.bought.push(id); if (!D.free) m.stats.buys++;
+  return grant(m, D.give, D, rnd);
+}
+// limited offers: a new set every 3 days, each once per set
+export const OFFERS = [
+  { id: 'starter', name: 'Starter Pack', give: { scrolls: 5, gold: 20000, chests: { gold: 1 } }, gems: 980, value: 'x5 VALUE', once: true },
+  { id: 'hero', name: 'Hero Bundle', give: { scrolls: 10, chests: { silver: 2 } }, gems: 2200, value: 'x3 VALUE' },
+  { id: 'forge', name: 'Forge Bundle', give: { stones: 300, gold: 40000, gear: 'L' }, gems: 1500, value: 'x4 VALUE' },
+  { id: 'chests', name: 'Treasure Hoard', give: { chests: { gold: 3, silver: 3 } }, gems: 1800, value: 'x2 VALUE' },
+];
+export function offers(m, now = Date.now()) {
+  const set = Math.floor(now / (3 * 86400e3)), r = rng(set * 7 + 3), pool = OFFERS.filter(o => o.id !== 'starter');
+  const pick = [OFFERS[0], pool[Math.floor(r() * pool.length)]]; const p2 = pool.filter(o => o !== pick[1]); pick.push(p2[Math.floor(r() * p2.length)]);
+  const ends = (set + 1) * 3 * 86400e3;
+  return pick.filter(o => !(o.once && m.offers.bought.includes(o.id))).map(o => ({ ...o, key: o.once ? o.id : o.id + set, ends }));
+}
+export function buyOffer(m, key, now = Date.now(), rnd = Math.random) {
+  const O = offers(m, now).find(o => o.key === key); if (!O || m.offers.bought.includes(key) || m.gems < O.gems) return null;
+  m.gems -= O.gems; m.offers.bought.push(key); m.stats.buys++; return grant(m, O.give, O, rnd);
+}
+
+// ---------- badges ----------
+export function badges(m, now = Date.now()) {
+  const q = questList(m, now);
+  return {
+    heroes: Object.keys(m.heroes).some(id => canStar(m, id)) || m.newHeroes.length > 0,
+    summon: m.scrolls > 0 || m.gems >= SUMMON.gems,
+    quests: q.some(x => x.ready) || (!m.daily.bonus && q.every(x => x.done)),
+    login: canLogin(m, now),
+    pass: Array.from({ length: passLevel(m) }, (_, i) => i + 1).some(t => canClaimTier(m, 'free', t) || canClaimTier(m, 'prem', t)),
+    shop: freeChestIn(m, now) === 0 || !deals(m, now).length || !m.shop.bought.includes('gift'),
+    tribe: Object.keys(UPGRADES).some(id => canUp(m, id)),
+    gear: mergeGroups(m).length > 0,
+  };
+}
+export { today };

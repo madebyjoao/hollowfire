@@ -1,20 +1,21 @@
 // Hollowfire — main loop, input, saves, updates.
-import { VERSION, NIGHTS, PLOTS, runReward, DIFFS, ENEMIES } from './data.js';
+import { VERSION, PLOTS, ENEMIES, stageInfo, recPower } from './data.js';
 import * as Sim from './sim.js';
 import * as R from './render.js';
 import * as UI from './ui.js';
 import * as M from './meta.js';
 import { sfx, unlock, setSound, setMusic, mood } from './audio.js';
 import { makeBot } from './bot.js';
+import { loadCore } from './models.js';
 
 const meta = M.load();
 let S = null, mode = 'home', speed = 1, paused = false, bot = null, acc = 0;
 const canvas = document.getElementById('hf-c');
 R.init(canvas, meta.settings.gfx);
 // a quiet camp behind the menus
-const demo = Sim.newRun({ diff: 'normal', heroes: M.teamOpts(meta), seed: 7 });
-demo.plots[0].b = { type: 'hut', lv: 2, hp: 1, max: 1, spent: 0 }; demo.plots[3].b = { type: 'tower', lv: 1, hp: 1, max: 1, spent: 0 }; demo.plots[8].b = { type: 'torch', lv: 1, hp: 1, max: 1, spent: 0 }; demo.plots[13].b = { type: 'torch', lv: 1, hp: 1, max: 1, spent: 0 }; demo.plots[1].b = { type: 'totem', lv: 2, hp: 1, max: 1, spent: 0 };
-demo.phase = 'night'; demo.pt = 5; demo.plen = 999; demo.fuel = 80;
+const demo = Sim.newRun({ stage: Math.min(meta.stage, 30), diff: 'normal', heroes: M.teamOpts(meta), seed: 7 });
+for (const [i, type, lv] of [[0, 'hut', 2], [3, 'tower', 2], [8, 'torch', 2], [13, 'torch', 1], [1, 'totem', 2], [5, 'lodge', 1], [10, 'tower', 3]]) demo.plots[i].b = { type, lv, hp: 1, max: 1, spent: 0 };
+demo.phase = 'night'; demo.pt = 5; demo.plen = 1e9; demo.fuel = 85;
 R.setState(demo, 'home');
 
 const hasRunSave = () => { try { return !!localStorage.getItem(M.RUN_KEY); } catch (e) { return false; } };
@@ -24,16 +25,12 @@ function applySettings() { setSound(meta.settings.sound); setMusic(meta.settings
 // ---------------------------------------------------------------- app actions used by the UI
 const app = {
   meta, sfx, saveMeta, applySettings, hasRunSave,
-  startRun() { const opts = { diff: meta.diff, heroes: M.teamOpts(meta), ups: meta.ups }; S = Sim.newRun(opts); beginRun(); },
-  continueRun() { try { S = Sim.deserialize(localStorage.getItem(M.RUN_KEY)); } catch (e) { S = null; } if (!S) { localStorage.removeItem(M.RUN_KEY); UI.show('home'); return; } beginRun(true); },
+  startStage(n, diff) { meta.diff = diff; saveMeta(); S = Sim.newRun({ stage: n, diff, heroes: M.teamOpts(meta), ups: meta.ups }); UI.toast('Lighting the fire…', 3000); R.prepare(S).then(() => beginRun()); },
+  continueRun() { try { S = Sim.deserialize(localStorage.getItem(M.RUN_KEY)); } catch (e) { S = null; } if (!S) { try { localStorage.removeItem(M.RUN_KEY); } catch (e) { /* */ } UI.show('home'); return; } R.prepare(S).then(() => beginRun(true)); },
   pause(v) { paused = v; },
   giveUp() { if (!S) return; S.lost = true; S.over = true; finishRun(); },
   cycleSpeed() { speed = speed >= 3 ? 1 : speed + 1; },
-  toHome() { mode = 'home'; S = null; R.setState(demo, 'home'); mood(false); UI.show('home'); },
-  doSummon(n) { const o = M.summon(meta, n); if (o) saveMeta(); return o; },
-  levelHero(id) { const ok = M.levelUp(meta, id); if (ok) saveMeta(); return ok; },
-  starHero(id) { const ok = M.starUp(meta, id); if (ok) saveMeta(); return ok; },
-  buyUp(id) { const ok = M.buyUp(meta, id); if (ok) saveMeta(); return ok; },
+  toHome() { if (app._pendingReload) { location.reload(); return; } mode = 'home'; S = null; R.setState(demo, 'home'); mood(false); UI.show('home'); },
   onSheetClose() { R.select(-1); },
   act(what, a, b) {
     if (!S || S.over) return;
@@ -52,27 +49,26 @@ applySettings();
 function beginRun(resumed) {
   mode = 'run'; paused = false; acc = 0; speed = 1;
   R.setState(S, 'run'); UI.show('hud'); UI.hudStart(S);
-  if (!resumed) { meta.runs++; saveMeta(); }
   mood(S.phase === 'night');
-  UI.banner(resumed ? `Day ${S.night}` : 'Day 1', resumed ? 'Your camp waits' : 'Gather wood before dark');
-  if (!meta.seenHow) { meta.seenHow = true; saveMeta(); paused = true; UI.showHow(); app.onModalClose = () => { paused = false; app.onModalClose = null; }; }
+  const I = stageInfo(S.stage);
+  UI.banner(resumed ? `Day ${S.night}` : `Stage ${I.name}`, resumed ? 'Your camp waits' : `${I.chapter.name} · survive ${S.nights} nights`);
+  if (!meta.seenHow) { meta.seenHow = true; saveMeta(); paused = true; UI.showHow(); app.onHowClose = () => { paused = false; }; }
   bot = window.__auto ? makeBot({ skill: 0.8 }) : null;
 }
 function finishRun() {
-  const nights = S.won ? NIGHTS : S.night - 1, rw = runReward(nights, S.won, S.kills, S.diff);
-  meta.embers += rw.embers; meta.shards += rw.shards; if (S.won) meta.wins++;
-  const score = S.won ? NIGHTS + 1 : S.night, newBest = nights > 0 && score > (meta.best[S.diff] || 0); if (newBest) meta.best[S.diff] = score;
+  const nights = S.won ? S.nights : S.night - 1, stars = Sim.starsOf(S);
+  const res = M.finishStage(meta, S.stage, S.diff, S.won, nights, S.nights, stars, S.kills);
   saveMeta(); try { localStorage.removeItem(M.RUN_KEY); } catch (e) { /* */ }
   S.won ? sfx.win() : sfx.lose();
-  UI.endScreen(S, rw, { nights, newBest });
-  window.__lastResult = { won: S.won, nights, rw };
+  UI.endScreen(S, { ...res, stars, nights, power: M.teamPower(meta), rec: recPower(S.stage) });
+  window.__lastResult = { won: S.won, nights, stars, rw: res.rw };
 }
 
 // ---------------------------------------------------------------- sim events -> sounds, banners, saves
 function handle(evs) {
   for (const e of evs) {
     switch (e.t) {
-      case 'night': sfx.night(); mood(true); UI.banner(`Night ${e.n}`, e.n === 4 ? 'Something big stirs…' : e.n === NIGHTS ? 'The Brood Mother wakes' : 'They are coming', 2400); UI.closeSheet(); showArrows(e.paths); break;
+      case 'night': sfx.night(); mood(true); UI.banner(`Night ${e.n}`, e.boss ? `${e.boss.map(b => ENEMIES[b].name).join(' and ')} awakens!` : e.n === e.of ? 'The last night' : 'They are coming', 2400); UI.closeSheet(); showArrows(e.paths); break;
       case 'dawn': sfx.dawn(); mood(false); UI.banner(`Day ${e.n}`, 'The light holds. Rebuild and gather.'); saveRun(); break;
       case 'recruit': setTimeout(() => UI.toast(`${e.n} new villager${e.n > 1 ? 's' : ''} joined the camp`), 1500); break;
       case 'boss': sfx.boss(); UI.toast(`${ENEMIES[e.type].name} approaches!`, 2600); break;
@@ -84,8 +80,7 @@ function handle(evs) {
       case 'ruin': sfx.ruin(); UI.toast('A building was destroyed'); if (UI.sheetOpen()) UI.sheetRefresh(S); break;
       case 'vdie': UI.toast('A villager was lost'); break;
       case 'hurt': sfx.hurt(); break;
-      case 'down': break;
-      case 'hattack': { const h = S.heroes[e.i]; if (h && (h.id === 'wren' || h.id === 'lyra')) sfx.arrow(); break; }
+      case 'hattack': { const h = S.heroes[e.i]; if (h && (h.id === 'wren' || h.id === 'corvin')) sfx.arrow(); break; }
       case 'win': case 'lose': setTimeout(finishRun, 1600); break;
     }
   }
@@ -96,14 +91,14 @@ function showArrows(paths) {
   for (const a of paths) {
     const p = R.toScreen(Math.cos(a) * 12, 0, Math.sin(a) * 12), c = R.toScreen(0, 0, 0);
     let dx = p.x - c.x, dy = p.y - c.y; const m = Math.hypot(dx, dy) || 1; dx /= m; dy /= m;
-    const pad = 46, k = Math.min((W / 2 - pad) / Math.abs(dx || 1e-6), (H / 2 - pad) / Math.abs(dy || 1e-6));
+    const pad = 50, k = Math.min((W / 2 - pad) / Math.abs(dx || 1e-6), (H / 2 - pad) / Math.abs(dy || 1e-6));
     out.push({ x: W / 2 + dx * k, y: H / 2 + dy * k, rot: Math.atan2(dy, dx) + Math.PI / 2 });
   }
   UI.arrows(out);
 }
 
-// ---------------------------------------------------------------- input: drag = floating joystick, tap = build spot
-let touch = null; const JOY_R = 48;
+// ---------------------------------------------------------------- input: drag = floating joystick, tap = build spot, two fingers = zoom
+let touch = null, pinch = null; const JOY_R = 48;
 function down(id, x, y) { if (mode !== 'run' || paused) return; touch = { id, x0: x, y0: y, x, y, t: performance.now(), drag: false }; unlock(); }
 function move(id, x, y) {
   if (!touch || touch.id !== id) return; touch.x = x; touch.y = y;
@@ -111,9 +106,8 @@ function move(id, x, y) {
   if (!touch.drag && m > 10) { touch.drag = true; UI.hideHint(); if (UI.sheetOpen()) UI.closeSheet(); }
   if (touch.drag) {
     if (m > JOY_R * 1.3) { touch.x0 = x - dx / m * JOY_R * 1.3; touch.y0 = y - dy / m * JOY_R * 1.3; dx = x - touch.x0; dy = y - touch.y0; }
-    const k = Math.min(1, Math.hypot(dx, dy) / JOY_R);
-    // screen up = world -z (camera looks down -z)
-    const mm = Math.hypot(dx, dy) || 1; if (S) { S.sh.vx = dx / mm * Math.max(0.35, k); S.sh.vz = dy / mm * Math.max(0.35, k); }
+    const k = Math.min(1, Math.hypot(dx, dy) / JOY_R), mm = Math.hypot(dx, dy) || 1;
+    if (S) { S.sh.vx = dx / mm * Math.max(0.35, k); S.sh.vz = dy / mm * Math.max(0.35, k); }
     UI.joy(true, touch.x0, touch.y0, Math.max(-JOY_R, Math.min(JOY_R, dx)), Math.max(-JOY_R, Math.min(JOY_R, dy)));
   }
 }
@@ -124,27 +118,33 @@ function up(id) {
 }
 function tap(x, y) {
   const p = R.pick(x, y); if (!p) return;
-  let best = -1, bd = 1.6 * 1.6;
+  let best = -1, bd = 1.7 * 1.7;
   PLOTS.forEach((q, i) => { const d = (q.x - p.x) ** 2 + (q.z - p.z) ** 2; if (d < bd) { bd = d; best = i; } });
   if (best >= 0) { sfx.tap(); R.select(best); UI.openSheet(S, best); } else if (UI.sheetOpen()) UI.closeSheet();
 }
+const tdist = (ts) => Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY);
 canvas.addEventListener('touchstart', (e) => {
   e.preventDefault();
-  // a touch whose end we never got (iOS edge gestures can swallow it) must not lock the joystick forever
   if (touch && touch.id !== 'm' && ![...e.touches].some(t => t.identifier === touch.id)) { touch = null; if (S) { S.sh.vx = 0; S.sh.vz = 0; } UI.joy(false); }
-  for (const t of e.changedTouches) if (!touch) down(t.identifier, t.clientX, t.clientY);
+  const onCanvas = [...e.touches].filter(t => t.target === canvas);
+  if (mode === 'run' && onCanvas.length >= 2) { pinch = { d0: tdist(onCanvas), z0: R.getZoom(), ids: [onCanvas[0].identifier, onCanvas[1].identifier] }; if (touch) { touch = null; if (S) { S.sh.vx = 0; S.sh.vz = 0; } UI.joy(false); } return; }
+  for (const t of e.changedTouches) if (!touch && !pinch) down(t.identifier, t.clientX, t.clientY);
 }, { passive: false });
-document.addEventListener('touchend', (e) => { if (touch && touch.id !== 'm' && ![...e.touches].some(t => t.identifier === touch.id)) up(touch.id); }, { passive: true });
-document.addEventListener('touchcancel', (e) => { if (touch && touch.id !== 'm' && ![...e.touches].some(t => t.identifier === touch.id)) up(touch.id); }, { passive: true });
-canvas.addEventListener('touchmove', (e) => { e.preventDefault(); for (const t of e.changedTouches) move(t.identifier, t.clientX, t.clientY); }, { passive: false });
-canvas.addEventListener('touchend', (e) => { for (const t of e.changedTouches) up(t.identifier); });
-canvas.addEventListener('touchcancel', (e) => { for (const t of e.changedTouches) up(t.identifier); });
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  if (pinch) { const ts = pinch.ids.map(id => [...e.touches].find(t => t.identifier === id)).filter(Boolean); if (ts.length === 2) R.setZoom(pinch.z0 * pinch.d0 / Math.max(20, tdist(ts))); return; }
+  for (const t of e.changedTouches) move(t.identifier, t.clientX, t.clientY);
+}, { passive: false });
+const endT = (e) => { if (pinch && [...e.changedTouches].some(t => pinch.ids.includes(t.identifier))) { pinch = null; return; } for (const t of e.changedTouches) up(t.identifier); };
+canvas.addEventListener('touchend', endT); canvas.addEventListener('touchcancel', endT);
+document.addEventListener('touchend', (e) => { if (touch && touch.id !== 'm' && ![...e.touches].some(t => t.identifier === touch.id)) up(touch.id); if (pinch && e.touches.length < 2) pinch = null; }, { passive: true });
+document.addEventListener('touchcancel', (e) => { if (touch && touch.id !== 'm' && ![...e.touches].some(t => t.identifier === touch.id)) up(touch.id); pinch = null; }, { passive: true });
 canvas.addEventListener('mousedown', (e) => down('m', e.clientX, e.clientY));
 addEventListener('mousemove', (e) => move('m', e.clientX, e.clientY));
 addEventListener('mouseup', () => up('m'));
+canvas.addEventListener('wheel', (e) => { if (mode === 'run') R.setZoom(R.getZoom() * (1 + Math.sign(e.deltaY) * 0.08)); }, { passive: true });
 document.addEventListener('touchstart', () => unlock(), { passive: true });
 document.addEventListener('click', () => unlock());
-// keyboard (desktop)
 const keys = {};
 addEventListener('keydown', (e) => { keys[e.key.toLowerCase()] = true; if (e.key === ' ') app.act('nova'); if (e.key.toLowerCase() === 'f') app.act('feed'); });
 addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
@@ -171,10 +171,15 @@ function frame(now) {
   R.render(paused ? 0 : dt * (mode === 'run' ? Math.min(speed, 2) : 1));
 }
 requestAnimationFrame(frame);
-// hero portraits for the menus
-(async () => { const map = {}; for (const id of ['bran', 'wren', 'moss', 'sable', 'kael', 'lyra', 'ember']) map[id] = await R.portrait(id); UI.setPortraits(map); })();
-setTimeout(() => { const l = document.getElementById('hf-load'); l.style.opacity = 0; setTimeout(() => l.remove(), 500); UI.show('home'); }, 350);
-// keep the run when the app goes to the background
+// loading: core models + the characters the home camp shows
+(async () => {
+  let p = 0; const tick = setInterval(() => { p = Math.min(0.9, p + 0.04); UI.setLoad(p); }, 120);
+  await loadCore(); UI.setLoad(0.7); await R.prepare(demo).catch(() => {}); clearInterval(tick); UI.setLoad(1);
+  const l = document.getElementById('hf-load'); setTimeout(() => { l.style.opacity = 0; setTimeout(() => l.remove(), 500); }, 200);
+  UI.show('home');
+  if (M.canLogin(meta)) setTimeout(() => UI.openLogin(), 600);
+})();
+UI.show('home');
 document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'run' && S && !S.over) { saveRun(); if (!paused) UI.openPause(); } if (!document.hidden) checkUpdate(); });
 
 // ---------------------------------------------------------------- updates: home-screen apps on iPhone can stay on an old copy
@@ -188,8 +193,6 @@ async function checkUpdate() {
     else { saveRun(); UI.toast('Update ready: it installs when you return home', 4000); app._pendingReload = true; }
   } catch (e) { /* offline */ }
 }
-const _toHome = app.toHome; app.toHome = () => { if (app._pendingReload) { location.reload(); return; } _toHome(); };
 if ('serviceWorker' in navigator && BUILD && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 setInterval(checkUpdate, 5 * 60 * 1000); checkUpdate();
-// test hooks
-window.__hf = { get S() { return S; }, meta, app, R, Sim, VERSION, setSpeed(v) { speed = v; }, get mode() { return mode; } };
+window.__hf = { get S() { return S; }, meta, app, R, Sim, M, UI, VERSION, setSpeed(v) { speed = v; }, get mode() { return mode; } };

@@ -1,0 +1,31 @@
+<!DOCTYPE html><html><head>
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script></head><body style="margin:0;background:#222">
+<script type="module">
+// Renders hero portraits and item icons to transparent PNGs (driven by tools/make_ui.mjs)
+import * as THREE from 'three'; import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'; import * as SU from 'three/addons/utils/SkeletonUtils.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+const L = new GLTFLoader(); L.setMeshoptDecoder(MeshoptDecoder); const cache = {};
+const load = (u) => cache[u] || (cache[u] = new Promise((r) => L.load(u, r, undefined, () => { console.log('ERR', u); r(null); })));
+const R = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); R.outputColorSpace = THREE.SRGBColorSpace; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.1;
+document.body.appendChild(R.domElement);
+window.render = async (job) => {
+  R.setSize(job.w, job.h); R.setClearColor(0x000000, 0);
+  const sc = new THREE.Scene(); sc.add(new THREE.HemisphereLight('#fff6e8', '#4a5070', 1.9));
+  const key = new THREE.DirectionalLight('#ffffff', 2.4); key.position.set(2.5, 4, 5); sc.add(key);
+  const rim = new THREE.DirectionalLight(job.rim || '#7fc8ff', 2.2); rim.position.set(-4, 3, -3); sc.add(rim);
+  const g = await load(job.file); if (!g) return null;
+  const o = SU.clone(g.scene); sc.add(o);
+  if (job.tint) o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.material.color.multiply(new THREE.Color(job.tint)); } });
+  if (job.weapons) { const wl = await load('/m/weapons.glb'); for (const [bone, name] of job.weapons) { const b = o.getObjectByName(bone), w = wl && wl.scene.getObjectByName(name); if (b && w) { const c = w.clone(true); c.position.set(0, 0, 0); b.add(c); } } }
+  if (job.anim) { const lib = await load(job.anim); const clip = lib.animations.map(c => { c.tracks.forEach(t => t.name = t.name.replace(/_\d+(?=\.)/, '')); return c; }).find(c => c.name === (job.clip || 'Idle_A')); if (clip) { const mx = new THREE.AnimationMixer(o); mx.clipAction(clip).play(); mx.update(job.t || 0.6); } }
+  o.rotation.y = job.yaw || 0; o.rotation.x = job.pitch || 0; o.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(o), s = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3());
+  const cam = new THREE.PerspectiveCamera(job.fov || 26, job.w / job.h, 0.01, 1000);
+  if (job.portrait) { // head and shoulders
+    const top = b.max.y, focusY = top - s.y * (job.focus || 0.28); const d = s.y * (job.dist || 1.15);
+    cam.position.set(c.x, focusY + s.y * 0.04, c.z + d); cam.lookAt(c.x, focusY, c.z);
+  } else { const d = Math.max(s.x, s.y, s.z) * (job.dist || 2.4); cam.position.set(c.x + d * 0.35, c.y + d * (job.up ?? 0.45), c.z + d); cam.lookAt(c); }
+  R.render(sc, cam); return R.domElement.toDataURL('image/png');
+};
+document.title = 'ready';
+</script></body></html>
