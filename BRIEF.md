@@ -4,7 +4,7 @@ Dark-forest survival + camp building + hero collection, low-poly 3D in Three.js,
 
 ## Builds
 - **Home-screen app:** https://madebyjoao.github.io/hollowfire-play/ (public repo `madebyjoao/hollowfire-play`, Pages from main/root). Push with `sh tools/pages_push.sh` after committing the source. Offline via `dist/sw.js` (precaches page, `app.js?v=<hash>`, icons, all .glb; page network-first). The app checks `index.html?check=` on launch, on return and every 5 min: reloads at once on menus, in a run it waits until you go home (run saved).
-- **Artifact "Hollowfire"** on claude.ai: publish `dist/index.html`, `dist/app.js`, `dist/manifest.json`, `dist/icon-180.png`, `dist/assets/models.js` (base64 models; artifacts can't serve .glb).
+- **Artifact "Hollowfire"** (slug `b9b8d78e-7aeb-484c-923b-93386d8866ef`): republish with `publish_files` `dist/index.html`, `dist/app.js`, `dist/manifest.json`, `dist/icon-180.png`, `dist/assets/models.js` (base64 models; artifacts can't serve .glb).
 - **Source:** private repo `madebyjoao/hollowfire`. Creating repos and enabling Pages are done by the user.
 - Bump `VERSION` in `src/data.js` with every release (shown on the home screen).
 
