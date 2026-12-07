@@ -1,5 +1,5 @@
 // Hollowfire — all game data (pure, shared by the game and the balance sim).
-export const VERSION = '0.7.0';
+export const VERSION = '0.8.0';
 
 export const MAP_R = 21;            // forest edge where monsters appear
 export const FIRE_R0 = 4.2;         // light radius with an empty fire
@@ -144,6 +144,8 @@ export const HEROES = {
              skill: { id: 'step', name: 'Shadow Step', desc: 'Vanishes and strikes the weakest monster in reach for 5x damage.', cd: 7, k: 5 } },
   garrick: { name: 'Garrick', title: 'Shieldbearer', rar: 'R', role: 'tank', hp: 700, dmg: 18, rate: 1.0, range: 1.5, speed: 3.2, cleave: 1.0,
              skill: { id: 'wall', name: 'Shield Wall', desc: 'Taunts monsters nearby and takes 40% less damage for 3 s.', cd: 11, r: 3.5, dur: 3, cut: 0.4 } },
+  grub:    { name: 'Grub', title: 'the Orc Raider', rar: 'R', role: 'melee', hp: 470, dmg: 20, rate: 1.15, range: 1.5, speed: 3.6, cleave: 1.0,
+             skill: { id: 'rage', name: 'Blood Rage', desc: 'Roars and attacks 80% faster for 5 s.', cd: 10, k: 0.8, dur: 5 } },
   mira:    { name: 'Mira', title: 'the Cleric', rar: 'SR', role: 'healer', hp: 270, dmg: 13, rate: 1.0, range: 6, speed: 3.6, heal: 28,
              skill: { id: 'bless', name: 'Blessing', desc: 'Heals everyone nearby and feeds the fire 6 fuel.', cd: 12, heal: 60, fuel: 6, r: 4 } },
   sable:   { name: 'Sable', title: 'the Hexer', rar: 'SR', role: 'mage', hp: 220, dmg: 17, rate: 0.9, range: 6.5, speed: 3.5, splash: 1.3,
@@ -154,6 +156,12 @@ export const HEROES = {
              skill: { id: 'bramble', name: 'Bramble Field', desc: 'Thorns spring up: monsters in them are slowed and poisoned.', cd: 11, r: 2.8, dur: 5, dps: 22 } },
   elder:   { name: 'Elder Vael', title: 'the Lorekeeper', rar: 'SR', role: 'mage', hp: 240, dmg: 16, rate: 1.0, range: 6.5, speed: 3.4, splash: 0.9,
              skill: { id: 'lore', name: 'Old Lore', desc: 'All heroes and the shaman attack 40% faster for 5 s.', cd: 14, k: 0.4, dur: 5 } },
+  tusk:    { name: 'Tusk', title: 'the Orc Brute', rar: 'SR', role: 'tank', hp: 780, dmg: 24, rate: 0.8, range: 1.8, speed: 3.1, cleave: 1.4,
+             skill: { id: 'quake', name: 'Ground Slam', desc: 'Slams the ground: monsters nearby take 2.5x damage and are stunned for 1.5 s (bosses less).', cd: 11, k: 2.5, r: 3, dur: 1.5 } },
+  hayate:  { name: 'Hayate', title: 'the Shadow Ninja', rar: 'SR', role: 'melee', hp: 300, dmg: 14, rate: 2.3, range: 1.4, speed: 4.6, crit: 0.3,
+             skill: { id: 'shuriken', name: 'Shuriken Storm', desc: 'Throws 6 shuriken at different monsters for 2.2x damage each.', cd: 8, n: 6, k: 2.2, r: 7 } },
+  talon:   { name: 'Talon', title: 'the Sky Blade', rar: 'SR', role: 'melee', hp: 430, dmg: 21, rate: 1.3, range: 1.5, speed: 4.2, cleave: 1.0,
+             skill: { id: 'dive', name: 'Sky Dive', desc: 'Dashes through a line of monsters, cutting each one for 3x damage.', cd: 9, k: 3, len: 6, w: 1.0 } },
   kael:    { name: 'Kael', title: 'the Black Knight', rar: 'SSR', role: 'tank', hp: 980, dmg: 32, rate: 0.9, range: 1.7, speed: 3.2, cleave: 1.3,
              skill: { id: 'oath', name: 'Grave Oath', desc: 'Taunts monsters nearby and takes half damage for 4 s.', cd: 12, r: 4.5, dur: 4, cut: 0.5 } },
   ember:   { name: 'Ember', title: 'the Pyre Mage', rar: 'SSR', role: 'mage', hp: 240, dmg: 22, rate: 1.0, range: 7, speed: 3.6, splash: 1.0, burn: 6,
@@ -166,6 +174,10 @@ export const HEROES = {
              skill: { id: 'raise', name: 'Raise Dead', desc: 'Raises 3 skeletons that fight for you for 14 s.', cd: 14, n: 3, dur: 14, hp: 140, dmg: 14 } },
   vex:     { name: 'Vex', title: 'the Hellborn', rar: 'SSR', role: 'mage', hp: 250, dmg: 20, rate: 1.1, range: 7, speed: 3.7, bounce: 2,
              skill: { id: 'hellfire', name: 'Hellfire Rain', desc: 'Eight fire strikes fall on monsters in the light for 3x damage each.', cd: 11, n: 8, k: 3 } },
+  varn:    { name: 'Count Varn', title: 'the Vampire Lord', rar: 'SSR', role: 'melee', hp: 640, dmg: 29, rate: 1.4, range: 1.5, speed: 4.0, cleave: 0.9, steal: 0.25,
+             skill: { id: 'drain', name: 'Blood Feast', desc: 'Drains every monster nearby for 2.5x damage and shares half of it as healing with heroes and the shaman.', cd: 11, k: 2.5, r: 4 } },
+  ulric:   { name: 'Ulric', title: 'the Cursed Hunter', rar: 'SSR', role: 'melee', hp: 700, dmg: 28, rate: 1.3, range: 1.5, speed: 4.1, cleave: 1.1,
+             skill: { id: 'moon', name: 'Moon Curse', desc: 'Turns into a beast for 8 s: grows, heals 25%, deals 60% more damage, attacks 30% faster and steals life.', cd: 16, dur: 8, k: 0.6, rate: 0.3, heal: 0.25, steal: 0.15 } },
 };
 export const HERO_IDS = Object.keys(HEROES);
 export const HERO_RESPAWN = 10;

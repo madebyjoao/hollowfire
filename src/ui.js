@@ -84,7 +84,7 @@ export function init(a) {
     <div class="toast" id="hf-toast" style="opacity:0"></div><div id="hf-arrows"></div>
     <div class="P hf-sheet" id="hf-sheet"></div>
   </div>
-  ${modal('vb', '')}${modal('wnode', '')}${modal('wrep', '')}${modal('bless', 'Choose a blessing')}${modal('stage', '')}${modal('reward', 'Rewards')}${modal('end', '')}${modal('login', 'Daily Login')}${modal('set', 'Settings')}${modal('pause', 'Paused')}${modal('how', 'How to play')}${modal('pick', 'Equip')}${modal('item', '')}`;
+  ${modal('deal', '')}${modal('vb', '')}${modal('wnode', '')}${modal('wrep', '')}${modal('bless', 'Choose a blessing')}${modal('stage', '')}${modal('reward', 'Rewards')}${modal('end', '')}${modal('login', 'Daily Login')}${modal('set', 'Settings')}${modal('pause', 'Paused')}${modal('how', 'How to play')}${modal('pick', 'Equip')}${modal('item', '')}`;
   $('#hf-map .hd .ribbon').outerHTML = '<div class="tabs" id="hf-mtabs"></div>'; $('#hf-quests .hd .ribbon').outerHTML = '<div class="tabs" id="hf-qtabs"></div>';
   $('#hf-hud .res').insertAdjacentHTML('beforeend', '<span class="pill nop" id="hf-loot" style="display:none"></span>');
   root.insertAdjacentHTML('beforeend', '<div id="hf-dn"></div>');
@@ -105,7 +105,7 @@ export function init(a) {
   $('#hf-wtog').onclick = () => { app.sfx.tap(); $('#hf-world').classList.toggle('closed'); };
   press($('#hf-nova'), () => app.act('nova')); press($('#hf-s2'), () => app.act('s2')); press($('#hf-feed'), () => app.act('feed')); press($('#hf-skip'), () => app.act('skip'));
   press($('#hf-spd'), () => { app.sfx.tap(); app.cycleSpeed(); }); press($('#hf-pause'), () => { app.sfx.tap(); openPause(); });
-  setInterval(() => { if (cur === 'home') homeTick(); if (cur === 'shop') shopTick(); }, 1000);
+  setInterval(() => { if (cur === 'home') homeTick(); if (cur === 'shop') shopTick(); const dm = $('#hf-mdeal.on [data-hot]'); if (dm) { const left = +dm.dataset.hot - Date.now(); dm.textContent = `Ends in ${mmss(left)}`; if (left <= 0) closeModal('deal'); } }, 1000);
 }
 const page = (id, title, body) => `<div class="hf-scr pg" id="hf-${id}"><div class="hd"><button class="back" data-home>${SVG.back}</button><span class="ribbon">${title}</span><div class="curs" data-curs></div></div><div class="bd">${body}</div></div>`;
 const modal = (id, title) => `<div class="M" id="hf-m${id}"><div class="P"><span class="ribbon" ${title ? '' : 'style="display:none"'}>${title}</span><button class="xb">${SVG.x}</button><div class="mb"></div></div></div>`;
@@ -134,12 +134,15 @@ function home() {
   $('#hf-worldb').classList.toggle('x', !M.wOpen(m));
   for (const [k, v] of Object.entries({ login: B.login, quests: B.quests, pass: B.pass, shop: B.shop, heroes: B.heroes, summon: B.summon, armory: B.gear, tribe: B.village })) {
     const b = $(`.ib[data-go="${k}"]`); if (!b) continue; let bd = b.querySelector('.badge'); if (v && !bd) b.appendChild(h('<span class="badge">!</span>')); if (!v && bd) bd.remove(); }
-  homeTick();
+  homeTick(); setTimeout(() => { if (cur === 'home') maybeDeal(); }, 700);
   { const me = $('#hf-home .me'), on = M.talentFree(m) > 0 || M.shamanCanLevel(m); let bd = me.querySelector('.badge'); if (on && !bd) me.appendChild(h('<span class="badge">!</span>')); if (!on && bd) bd.remove(); }
 }
 const VRI = (k) => k === 'stones' ? IMG('stones') : k === 'scrolls' ? IMG('scrolls') : IMG(k);
 function homeTick() {
   const m = app.meta, P = M.vPending(m), cap = M.vCap(m);
+  { const now = Date.now(), F = M.flash(m, now), D = M.popDeal(m, now) || F, b = $('.ib[data-go="shop"]'); let c = b.querySelector('.hf-flc');
+    if (D && !c) { c = h('<span class="hf-flc"></span>'); b.appendChild(c); } if (!D && c) c.remove(); if (D) c.textContent = `${D === F ? 'FLASH' : 'DEAL'} ${mmss(D.ends - now)}`;
+    if (D && !$('.M.on') && ((D === F && !m.flash.seen) || (D !== F && !m.pop.seen))) maybeDeal(); }
   const show2 = ['wood', 'stone', 'food', 'gold'].filter(k => P[k] >= 1);
   $('#hf-afk').style.display = 'none';
   $('#hf-vres').innerHTML = VRES.map(k => `<span class="pill nop ${m.village.res[k] >= cap ? 'full' : ''}"><img src="${IMG(k)}">${fmt(m.village.res[k])}<small>/${fmt(cap)}</small></span>`).join('');
@@ -357,9 +360,12 @@ function shop() {
       <button class="B ${k === 'wood' && fin === 0 ? 'g' : 'p'} sm" data-chest="${k}" style="width:100%" id="hf-ch-${k}">${k === 'wood' && fin === 0 ? 'Open free' : `${I('gems')}${C.gems}`}</button>${k === 'wood' && fin > 0 ? `<div class="timer" id="hf-ftime"></div>` : ''}</div>`).join('');
     $$('[data-chest]').forEach(b => b.onclick = () => { const out = M.buyChest(m, b.dataset.chest, Date.now()); if (!out) { app.sfx.deny(); toast('Not enough gems'); return; } app.sfx.ssr(); app.saveMeta(); rewards(out, M.CHESTS[b.dataset.chest].name); shop(); curs(); });
   } else if (shopTab === 'offers') {
-    el.innerHTML = M.offers(m, now).map(o => { const sold = m.offers.bought.includes(o.key);
-      return `<div class="P offer ${sold ? 'deal sold' : ''}"><span class="val">${o.value}</span><h4 class="T">${o.name}</h4><div class="items">${giveHtml(o.give)}</div><div class="timer" data-ends="${o.ends}">${o.once ? 'One time only' : ''}</div><button class="B ${sold ? 'x' : 'o'}" data-offer="${o.key}">${sold ? 'Bought' : `${I('gems')}${fmt(o.gems)}`}</button></div>`; }).join('');
-    $$('[data-offer]').forEach(b => b.onclick = () => { const out = M.buyOffer(m, b.dataset.offer, Date.now()); if (!out) { app.sfx.deny(); toast('Not enough gems'); return; } app.sfx.ssr(); app.saveMeta(); rewards(out, 'Bundle unlocked!'); shop(); curs(); });
+    const F = M.flash(m, now), P = M.popDeal(m, now);
+    const hot = (D, kind) => `<div class="P offer hf-hot ${kind}"><span class="val">-${D.off}%</span><h4 class="T">${kind === 'flash' ? 'FLASH DEAL' : D.name}</h4><div class="sub" style="text-align:center">${kind === 'flash' ? D.name : 'Special offer'}</div><div class="items">${giveHtml(D.give, D)}</div><div class="timer hf-hott" data-hot="${D.ends}"></div><div class="hf-was">${I('gems')}${fmt(D.was)}</div><button class="B g" data-hot="${kind}">${I('gems')}${fmt(D.gems)}</button></div>`;
+    el.innerHTML = (F ? hot(F, 'flash') : '') + (P ? hot(P, 'pop') : '') + M.offers(m, now).map(o => { const sold = false;
+      return `<div class="P offer ${sold ? 'deal sold' : ''}"><span class="val">${o.value}</span><h4 class="T">${o.name}</h4><div class="items">${giveHtml(o.give, o)}</div><div class="timer" data-ends="${o.ends}">${o.once ? 'One time only' : ''}</div><button class="B ${sold ? 'x' : 'o'}" data-offer="${o.key}">${sold ? 'Bought' : `${I('gems')}${fmt(o.gems)}`}</button></div>`; }).join('');
+    $$('[data-offer]').forEach(b => b.onclick = () => { const out = M.buyOffer(m, b.dataset.offer, Date.now()); if (!out) { app.sfx.deny(); toast('Not enough gems'); return; } app.sfx.ssr(); app.saveMeta(); rewards(out, 'Bundle unlocked! A new offer is in its place.'); shop(); curs(); });
+    $$('button[data-hot]').forEach(b => b.onclick = () => buyHot(b.dataset.hot, () => shop()));
   } else {
     const packs = [[100, 6000], [450, 30000], [1200, 90000]];
     el.innerHTML = packs.map(([g, n], i) => `<div class="P2 deal" style="width:160px"><img class="big" src="${IMG('gold')}" style="width:${70 + i * 14}px;height:${70 + i * 14}px"><div class="dn T" style="font-size:20px">${fmt(n)}</div><button class="B p sm" data-gold="${i}" style="width:100%">${I('gems')}${fmt(g)}</button></div>`).join('');
@@ -367,12 +373,27 @@ function shop() {
   }
   shopTick();
 }
+const mmss = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+function buyHot(kind, after) { const m = app.meta, out = kind === 'flash' ? M.buyFlash(m, Date.now()) : M.buyPop(m, Date.now()); if (!out) { app.sfx.deny(); toast('Not enough gems'); return; } app.sfx.ssr(); app.saveMeta(); closeModal('deal'); rewards(out, kind === 'flash' ? 'Flash deal!' : 'Deal unlocked!'); curs(); if (after) after(); }
+// a pop-up deal (once, the first time you are home after it starts), else a new flash deal (once)
+function maybeDeal() {
+  const m = app.meta, now = Date.now(); if ($('.M.on')) return;
+  const P = M.popDeal(m, now), F = M.flash(m, now), D = P && !m.pop.seen ? P : F && !m.flash.seen ? F : null; if (!D) return;
+  const kind = D === P ? 'pop' : 'flash'; (kind === 'pop' ? m.pop : m.flash).seen = true; app.saveMeta();
+  openModal('deal', `<div class="hf-dealm"><div class="sub" style="text-align:center">${kind === 'pop' ? D.why : 'Only for a few minutes:'}</div><div class="T" style="font-size:24px;text-align:center;color:#ffd257">${D.name}</div>
+    <div class="items hf-dealit">${giveHtml(D.give, D)}</div><div class="hf-dealp"><span class="hf-off">-${D.off}%</span><span class="hf-was">${I('gems')}${fmt(D.was)}</span><span class="timer" data-hot="${D.ends}">Ends in ${mmss(D.ends - now)}</span></div>
+    <div style="display:flex;gap:10px;justify-content:center"><button class="B g" id="hf-dealb">${I('gems')}${fmt(D.gems)}</button><button class="B x" id="hf-deall">Later</button></div></div>`, kind === 'pop' ? 'Special offer' : 'FLASH DEAL');
+  $('#hf-dealb').onclick = () => buyHot(kind); $('#hf-deall').onclick = () => { app.sfx.tap(); closeModal('deal'); };
+  app.sfx.ssr();
+}
 const hms = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 3600)}h ${String(Math.floor(s / 60) % 60).padStart(2, '0')}m ${String(s % 60).padStart(2, '0')}s`; };
 function shopTick() {
   const now = Date.now(), d = new Date(now); const mid = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
   const dt = $('#hf-dtime'); if (dt) dt.innerHTML = `New deals in<br>${hms(mid - now)}`;
   const ft = $('#hf-ftime'); if (ft) { const left = M.freeChestIn(app.meta, now); ft.textContent = left > 0 ? `Free in ${hms(left)}` : 'Free now!'; if (left === 0 && shopTab === 'chests') shop(); }
   $$('[data-ends]').forEach(e => { if (!e.textContent.startsWith('One')) e.textContent = `Ends in ${hms(+e.dataset.ends - now)}`; });
+  let gone = false; $$('[data-hot]:not(button)').forEach(e => { const left = +e.dataset.hot - now; if (left <= 0) gone = true; e.textContent = `Ends in ${mmss(left)}`; });
+  if (shopTab === 'offers' && ($$('[data-ends]').some(e => +e.dataset.ends > 0 && +e.dataset.ends <= now) || gone)) shop();
 }
 
 // ---------- quests, login, pass ----------

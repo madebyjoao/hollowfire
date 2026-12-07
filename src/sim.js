@@ -315,6 +315,7 @@ function stepHeroes(S, dt, L, FR) {
     const D = HEROES[h.id];
     if (h.dead > 0) { h.dead -= dt; if (h.dead <= 0) { h.dead = 0; h.hp = h.max; h.x = Math.cos(i * 2) * 1.5; h.z = Math.sin(i * 2) * 1.5; S.ev.push({ t: 'respawn', k: 'h', i }); } return; }
     if (h.taunt > 0) h.taunt -= dt;
+    if (h.rage > 0) h.rage -= dt; if (h.fury > 0) h.fury -= dt;
     if (h.chill > 0) h.chill -= dt;
     if (lightAt(L, h.x, h.z) > 0) h.hp = Math.min(h.max, h.hp + h.max * 0.012 * dt);
     if (D.aura) for (const o of [...S.heroes, sh]) if (o.dead <= 0 && o !== h && dist(h.x, h.z, o.x, o.z) < 3) o.hp = Math.min(o.max, o.hp + D.aura * h.dm * 0.3 * dt);
@@ -336,16 +337,16 @@ function stepHeroes(S, dt, L, FR) {
         if (best) { best.hp = Math.min(best.max, best.hp + D.heal * h.dm); h.ht = 3; S.ev.push({ t: 'heal', x: best.x, z: best.z }); h.act = 0.4; }
       }
     }
-    h.at -= dt * h.rk * (S.haste > 0 ? 1.4 : 1);
+    h.at -= dt * h.rk * (S.haste > 0 ? 1.4 : 1) * (h.rage > 0 ? 1 + D.skill.k : 1) * (h.fury > 0 ? 1 + D.skill.rate : 1);
     if (e && h.at <= 0) {
       const de = dist(h.x, h.z, e.x, e.z);
       if (de <= D.range + e.r + 0.1) {
         h.at = 1 / D.rate; h.face = Math.atan2(e.z - h.z, e.x - h.x);
-        let dmg = D.dmg * h.dm; if (D.crit && rnd(S) < D.crit) dmg *= 2;
+        let dmg = D.dmg * h.dm * (h.fury > 0 ? 1 + D.skill.k : 1); if (D.crit && rnd(S) < D.crit) dmg *= 2;
         if (isMeleeRole(D.role)) {
           let dealt = 0;
           for (const o of S.en) if (o === e || (!THIEF(o) && dist(e.x, e.z, o.x, o.z) < (D.cleave || 0) + o.r)) { const d = o === e ? dmg : dmg * 0.6; hurt(S, o, d, h.id); dealt += d; if (D.poison) { o.poison = 3; o.poisonDps = D.poison * h.dm; } }
-          if (D.steal) h.hp = Math.min(h.max, h.hp + dealt * D.steal);
+          const stl = (D.steal || 0) + (h.fury > 0 ? D.skill.steal : 0); if (stl) h.hp = Math.min(h.max, h.hp + dealt * stl);
           S.ev.push({ t: 'swing', i, x: e.x, z: e.z });
         } else if (D.role === 'mage') shoot(S, h, e, dmg, h.id === 'ember' || h.id === 'vex' ? 'fire' : h.id === 'elder' ? 'arcane' : 'hex', { splash: D.splash, burn: D.burn || 0, bounce: D.bounce || 0 });
         else if (D.role === 'healer') shoot(S, h, e, dmg, 'holy');
@@ -383,6 +384,16 @@ function heroSkill(S, h, i, e, L) {
     case 'leap': { const t = near(h.x, h.z, 8); if (!t.length) return false; const o = t.sort((a, b) => d2(h.x, h.z, b.x, b.z) - d2(h.x, h.z, a.x, a.z))[0]; h.x = o.x; h.z = o.z;
       for (const q of near(o.x, o.z, K.r)) hurt(S, q, D.dmg * m * K.k, h.id); S.ev.push({ t: 'leap', i, x: o.x, z: o.z, r: K.r }); return true; }
     case 'raise': { if (!e) return false; for (let k = 0; k < K.n; k++) { const a = h.face + (k - 1) * 0.9; S.allies.push({ id: S.nextId++, x: h.x + Math.cos(a) * 1.2, z: h.z + Math.sin(a) * 1.2, hp: K.hp * m, max: K.hp * m, dmg: K.dmg * m, t: K.dur, at: 0, face: a, owner: i }); } S.ev.push({ t: 'raise', i, x: h.x, z: h.z }); return true; }
+    case 'rage': { if (!e || dist(h.x, h.z, e.x, e.z) > 3) return false; h.rage = K.dur; S.ev.push({ t: 'rage', i, x: h.x, z: h.z }); return true; }
+    case 'quake': { const t = near(h.x, h.z, K.r); if (t.length < 2 && !isBoss(t[0])) return false; for (const o of t) { hurt(S, o, D.dmg * m * K.k, h.id); o.stun = Math.max(o.stun || 0, K.dur * (isBoss(o) ? 0.35 : 1)); } S.ev.push({ t: 'quake', i, x: h.x, z: h.z, r: K.r }); return true; }
+    case 'shuriken': { const t = near(h.x, h.z, K.r).sort((a, b) => d2(h.x, h.z, a.x, a.z) - d2(h.x, h.z, b.x, b.z)); if (!t.length) return false; for (let k = 0; k < K.n; k++) shoot(S, h, t[k % t.length], D.dmg * m * K.k, 'shuriken', { spd: 20 }); S.ev.push({ t: 'shuriken', i }); return true; }
+    case 'dive': { const t = near(h.x, h.z, K.len); if (!t.length) return false; const o = t.sort((a, b) => d2(h.x, h.z, b.x, b.z) - d2(h.x, h.z, a.x, a.z))[0];
+      const dx = o.x - h.x, dz = o.z - h.z, L0 = Math.hypot(dx, dz) || 1, ux = dx / L0, uz = dz / L0, len = Math.min(K.len, L0 + 1), x0 = h.x, z0 = h.z;
+      for (const q of S.en) { if (q.hp <= 0 || THIEF(q)) continue; const px = q.x - x0, pz = q.z - z0, along = px * ux + pz * uz; if (along < -0.3 || along > len + 0.3) continue; if (Math.abs(px * uz - pz * ux) < K.w + q.r) hurt(S, q, D.dmg * m * K.k, h.id); }
+      h.x = x0 + ux * len; h.z = z0 + uz * len; const r = Math.hypot(h.x, h.z); if (r > MAP_R - 1) { h.x *= (MAP_R - 1) / r; h.z *= (MAP_R - 1) / r; } h.face = Math.atan2(uz, ux); S.ev.push({ t: 'dive', i, x0, z0, x: h.x, z: h.z }); return true; }
+    case 'drain': { const t = near(h.x, h.z, K.r); if (t.length < 2 && !isBoss(t[0])) return false; let tot = 0; for (const o of t) { const d = Math.min(o.hp, D.dmg * m * K.k); hurt(S, o, D.dmg * m * K.k, h.id); tot += d; }
+      const team = [...S.heroes, S.sh].filter(o => o.dead <= 0); for (const o of team) o.hp = Math.min(o.max, o.hp + tot * 0.5 / team.length); S.ev.push({ t: 'drain', i, x: h.x, z: h.z, r: K.r }); return true; }
+    case 'moon': { if (!e || dist(h.x, h.z, e.x, e.z) > 4) return false; h.fury = K.dur; h.hp = Math.min(h.max, h.hp + h.max * K.heal); S.ev.push({ t: 'moon', i, x: h.x, z: h.z }); return true; }
     case 'hellfire': { const t = S.en.filter(o => o.hp > 0 && !THIEF(o) && lightAt(L, o.x, o.z) > 0); if (t.length < 2) return false; for (let k = 0; k < K.n; k++) { const o = t[Math.floor(rnd(S) * t.length)]; S.zones.push({ k: 'strike', x: o.x + (rnd(S) - 0.5), z: o.z + (rnd(S) - 0.5), r: 1.2, t: 0.25 + k * 0.12, dmg: D.dmg * m * K.k }); } S.ev.push({ t: 'hellfire', i }); return true; }
   }
   return false;
@@ -484,6 +495,7 @@ function stepEnemies(S, dt, L) {
     if (E.thief) { stepThief(S, e, E, dt, lk); continue; }
     if (e.burn > 0) { e.burn -= dt; hurt(S, e, (e.burnDps || 5) * dt, 'burn'); if (e.hp <= 0) continue; }
     if (e.poison > 0) { e.poison -= dt; hurt(S, e, (e.poisonDps || 4) * dt, 'poison'); if (e.hp <= 0) continue; }
+    if (e.stun > 0) { e.stun -= dt; e.moving = false; e.draining = false; continue; }
     if (E.spawn) { e.sp += dt; if (e.sp >= E.spawn) { e.sp = 0; for (let k = 0; k < 4; k++) { const a = rnd(S) * TAU; spawn(S, 'spider', e.x + Math.cos(a) * 1.6, e.z + Math.sin(a) * 1.6); } S.ev.push({ t: 'brood', x: e.x, z: e.z }); } }
     if (E.raise) { e.sp += dt; if (e.sp >= E.raise) { e.sp = 0; for (let k = 0; k < 2; k++) { const a = rnd(S) * TAU; spawn(S, 'husk', e.x + Math.cos(a) * 1.5, e.z + Math.sin(a) * 1.5); } S.ev.push({ t: 'raiseE', id: e.id, x: e.x, z: e.z }); } }
     e.rt -= dt; if (e.rt <= 0 || !refPos(S, e.tgt)) { e.rt = 0.5; e.tgt = pickTarget(S, e, E); }

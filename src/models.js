@@ -11,7 +11,7 @@ const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
 const cache = {}; let glbOk = true;
 export const CORE = ['anim_medium', 'anim_large', 'anim_ual', 'weapons', 'env', 'nature', 'mon_ghost'];
 export const UAL = new Set(['imp', 'puglin']); // Quaternius Bestiary, animated with the Universal Animation Library
-export const LARGE = new Set(['blackknight', 'frostgolem', 'monstrosity', 'skeleton_golem']);
+export const LARGE = new Set(['blackknight', 'frostgolem', 'monstrosity', 'skeleton_golem', 'orcbrute']);
 const parse = (name) => new Promise((res) => {
   const b64 = window.__HF_MODELS && window.__HF_MODELS[name]; if (!b64) { res(false); return; }
   const bin = atob(b64), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);

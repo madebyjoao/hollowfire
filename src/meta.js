@@ -335,6 +335,8 @@ function grant(m, give, extra, rnd) {
   if (give.gear) { const g = addGear(m, SLOTS[Math.floor(rnd() * SLOTS.length)], give.gear); out.push({ k: 'gear', g }); }
   if (give.shards && extra.hero) { giveShards(m, extra.hero, give.n); out.push({ k: 'shards', id: extra.hero, n: give.n }); }
   if (give.chests) for (const [t, n] of Object.entries(give.chests)) for (let i = 0; i < n; i++) out.push(...openChest(m, t, rnd));
+  if (give.souls) { m.souls = (m.souls || 0) + give.souls; out.push({ k: 'souls', n: give.souls }); }
+  for (const r of ['wood', 'stone', 'food']) if (give[r] && m.village) { m.village.res[r] = (m.village.res[r] || 0) + give[r]; out.push({ k: r, n: give[r] }); }
   return out;
 }
 export function buyDeal(m, id, now = Date.now(), rnd = Math.random) {
@@ -343,22 +345,83 @@ export function buyDeal(m, id, now = Date.now(), rnd = Math.random) {
   if (D.gems) m.gems -= D.gems; if (D.gold) m.gold -= D.gold; m.shop.bought.push(id); if (!D.free) m.stats.buys++;
   return grant(m, D.give, D, rnd);
 }
-// limited offers: a new set every 3 days, each once per set
+// ---------- limited offers: 3 rotating slots (+ the one-time Starter Pack). Each slot has its own timer; buying one or letting it
+// run out puts a new offer in that slot with a fresh timer.
 export const OFFERS = [
   { id: 'starter', name: 'Starter Pack', give: { scrolls: 5, gold: 20000, chests: { gold: 1 } }, gems: 980, value: 'x5 VALUE', once: true },
-  { id: 'hero', name: 'Hero Bundle', give: { scrolls: 10, chests: { silver: 2 } }, gems: 2200, value: 'x3 VALUE' },
-  { id: 'forge', name: 'Forge Bundle', give: { stones: 300, gold: 40000, gear: 'L' }, gems: 1500, value: 'x4 VALUE' },
-  { id: 'chests', name: 'Treasure Hoard', give: { chests: { gold: 3, silver: 3 } }, gems: 1800, value: 'x2 VALUE' },
+  { id: 'hero', name: 'Hero Bundle', give: { scrolls: 10, chests: { silver: 2 } }, gems: 2200, value: 'x3 VALUE', h: 48 },
+  { id: 'forge', name: 'Forge Bundle', give: { stones: 300, gold: 40000, gear: 'L' }, gems: 1500, value: 'x4 VALUE', h: 48 },
+  { id: 'chests', name: 'Treasure Hoard', give: { chests: { gold: 3, silver: 3 } }, gems: 1800, value: 'x2 VALUE', h: 36 },
+  { id: 'satchel', name: "Summoner's Satchel", give: { scrolls: 5, gold: 10000 }, gems: 1100, value: 'x2 VALUE', h: 24 },
+  { id: 'builder', name: "Builder's Crate", give: { wood: 3000, stone: 3000, food: 2000, gold: 15000 }, gems: 700, value: 'x3 VALUE', h: 24 },
+  { id: 'spirit', name: 'Spirit Offering', give: { souls: 150, gold: 30000 }, gems: 1000, value: 'x3 VALUE', h: 36 },
+  { id: 'ssrpack', name: 'SSR Hero Pack', give: { shards: 'SSR', n: 30, scrolls: 3 }, gems: 1600, value: 'x3 VALUE', h: 48 },
+  { id: 'srpack', name: 'SR Hero Pack', give: { shards: 'SR', n: 40, gold: 20000 }, gems: 900, value: 'x3 VALUE', h: 36 },
+  { id: 'armory', name: 'Legend Armory', give: { gear: 'L', stones: 500, gold: 25000 }, gems: 1900, value: 'x3 VALUE', h: 48 },
+  { id: 'vault', name: 'Royal Vault', give: { gold: 120000, stones: 200 }, gems: 1300, value: 'x3 VALUE', h: 24 },
+  { id: 'night', name: 'Night Watch', give: { souls: 80, scrolls: 3, chests: { silver: 2 } }, gems: 1200, value: 'x2 VALUE', h: 24 },
 ];
-export function offers(m, now = Date.now()) {
-  const set = Math.floor(now / (3 * 86400e3)), r = rng(set * 7 + 3), pool = OFFERS.filter(o => o.id !== 'starter');
-  const pick = [OFFERS[0], pool[Math.floor(r() * pool.length)]]; const p2 = pool.filter(o => o !== pick[1]); pick.push(p2[Math.floor(r() * p2.length)]);
-  const ends = (set + 1) * 3 * 86400e3;
-  return pick.filter(o => !(o.once && m.offers.bought.includes(o.id))).map(o => ({ ...o, key: o.once ? o.id : o.id + set, ends }));
+const OF = Object.fromEntries(OFFERS.map(o => [o.id, o]));
+const pickHero = (rar, rnd) => { const ids = HERO_IDS.filter(id => HEROES[id].rar === rar); return ids[Math.floor(rnd() * ids.length)]; };
+function newSlot(m, now, rnd, avoid) {
+  const pool = OFFERS.filter(o => !o.once && !avoid.includes(o.id)), o = pool[Math.floor(rnd() * pool.length)];
+  const ends = now + o.h * 3600e3; return { id: o.id, key: o.id + '-' + ends, ends, hero: o.give.shards ? pickHero(o.give.shards, rnd) : undefined };
+}
+export function offers(m, now = Date.now(), rnd = Math.random) {
+  const O = m.offers; O.bought = O.bought || []; O.slots = O.slots || [];
+  for (let i = 0; i < 3; i++) { const sl = O.slots[i]; if (!sl || sl.ends <= now || !OF[sl.id]) O.slots[i] = newSlot(m, now, rnd, O.slots.filter((x, j) => x && j !== i && x.ends > now).map(x => x.id)); }
+  const list = O.bought.includes('starter') ? [] : [{ ...OF.starter, key: 'starter', ends: 0 }];
+  return list.concat(O.slots.map((sl, i) => ({ ...OF[sl.id], key: sl.key, ends: sl.ends, hero: sl.hero, slot: i })));
 }
 export function buyOffer(m, key, now = Date.now(), rnd = Math.random) {
-  const O = offers(m, now).find(o => o.key === key); if (!O || m.offers.bought.includes(key) || m.gems < O.gems) return null;
-  m.gems -= O.gems; m.offers.bought.push(key); m.stats.buys++; return grant(m, O.give, O, rnd);
+  const O = offers(m, now, rnd).find(o => o.key === key); if (!O || m.gems < O.gems) return null;
+  m.gems -= O.gems; m.stats.buys++;
+  if (O.once) m.offers.bought.push(O.id); else m.offers.slots[O.slot] = newSlot(m, now, rnd, m.offers.slots.map(x => x.id));
+  return grant(m, O.give, O, rnd);
+}
+
+// ---------- flash deals: a crazy discount for 45 min; a new one comes 3-5 h after the last one ends (one is waiting when you come back)
+export const FLASH = [
+  { id: 'f_scrolls', name: '10 Summon Scrolls', give: { scrolls: 10 }, gems: 900, was: 3000 },
+  { id: 'f_gold', name: '3 Golden Chests', give: { chests: { gold: 3 } }, gems: 450, was: 1440 },
+  { id: 'f_ssr', name: 'SSR Shard Haul', give: { shards: 'SSR', n: 40 }, gems: 650, was: 2400 },
+  { id: 'f_forge', name: 'Legendary Forge', give: { gear: 'L', stones: 400 }, gems: 480, was: 1800 },
+  { id: 'f_souls', name: 'Soul Surge', give: { souls: 250 }, gems: 500, was: 1700 },
+  { id: 'f_build', name: 'Builder Rush', give: { wood: 5000, stone: 5000, food: 5000 }, gems: 300, was: 1100 },
+  { id: 'f_mix', name: 'Lucky Bundle', give: { scrolls: 4, souls: 60, gold: 50000 }, gems: 520, was: 2000 },
+];
+export const FLASH_MIN = 45, FLASH_GAP = [3, 5];
+export function flash(m, now = Date.now(), rnd = Math.random) {
+  const F = m.flash = m.flash || { next: now + 10 * 60e3 };
+  if (F.id && (F.ends <= now || F.bought)) { F.next = Math.max(F.ends, F.boughtAt || 0) + (FLASH_GAP[0] + rnd() * (FLASH_GAP[1] - FLASH_GAP[0])) * 3600e3; F.id = null; F.bought = false; }
+  if (!F.id && now >= F.next) { const D = FLASH.filter(x => x.id !== F.last)[Math.floor(rnd() * (FLASH.length - 1))]; F.id = D.id; F.last = D.id; F.ends = now + FLASH_MIN * 60e3; F.hero = D.give.shards ? pickHero(D.give.shards, rnd) : undefined; F.seen = false; }
+  if (!F.id) return null; const D = FLASH.find(x => x.id === F.id); return { ...D, ends: F.ends, hero: F.hero, off: Math.round((1 - D.gems / D.was) * 100) };
+}
+export function buyFlash(m, now = Date.now(), rnd = Math.random) {
+  const D = flash(m, now, rnd); if (!D || m.gems < D.gems) return null;
+  m.gems -= D.gems; m.stats.buys++; m.flash.bought = true; m.flash.boughtAt = now; return grant(m, D.give, D, rnd);
+}
+
+// ---------- pop-up deals after a big moment (lost battle, new chapter, Keep level-up): one at a time, 30 min, each kind at most every 8 h
+export const POPS = {
+  lose:    { name: 'Comeback Pack', why: 'Tough night. Come back stronger:', give: { souls: 60, stones: 150, scrolls: 2 }, gems: 300, was: 1000 },
+  chapter: { name: 'New Chapter Pack', why: 'A new land opens. Gear up for it:', give: { scrolls: 5, shards: 'SSR', n: 20, gold: 50000 }, gems: 800, was: 2800 },
+  keep:    { name: 'Keep Celebration', why: 'Your Keep grew. Build on it:', give: { wood: 4000, stone: 4000, food: 3000, scrolls: 2 }, gems: 400, was: 1400 },
+};
+export const POP_MIN = 30, POP_CD = 8;
+export function popTrigger(m, kind, now = Date.now(), rnd = Math.random) {
+  const P = m.pop = m.pop || { cd: {} }; if (!POPS[kind]) return null;
+  if (P.id && P.ends > now && !P.bought) return null; if ((P.cd[kind] || 0) > now) return null;
+  const D = POPS[kind]; P.id = kind; P.ends = now + POP_MIN * 60e3; P.bought = false; P.seen = false; P.hero = D.give.shards ? pickHero(D.give.shards, rnd) : undefined; P.cd[kind] = now + POP_CD * 3600e3;
+  return popDeal(m, now);
+}
+export function popDeal(m, now = Date.now()) {
+  const P = m.pop; if (!P || !P.id || P.bought || P.ends <= now) return null; const D = POPS[P.id];
+  return { ...D, kind: P.id, ends: P.ends, hero: P.hero, off: Math.round((1 - D.gems / D.was) * 100) };
+}
+export function buyPop(m, now = Date.now(), rnd = Math.random) {
+  const D = popDeal(m, now); if (!D || m.gems < D.gems) return null;
+  m.gems -= D.gems; m.stats.buys++; m.pop.bought = true; return grant(m, D.give, D, rnd);
 }
 
 // ---------- badges ----------
@@ -373,7 +436,7 @@ export function badges(m, now = Date.now()) {
     world: wOpen(m) && (m.world.reports.some(r => !r.seen) || (m.world.marches.length < wSlots(m) && worldNodes(m).some(n => wCan(m, n.id, now).ok && wCan(m, n.id, now).chance >= 0.7))),
     login: canLogin(m, now),
     pass: Array.from({ length: passLevel(m) }, (_, i) => i + 1).some(t => canClaimTier(m, 'free', t) || canClaimTier(m, 'prem', t)),
-    shop: freeChestIn(m, now) === 0 || !deals(m, now).length || !m.shop.bought.includes('gift'),
+    shop: freeChestIn(m, now) === 0 || !deals(m, now).length || !m.shop.bought.includes('gift') || !!flash(m, now) || !!popDeal(m, now),
     tribe: Object.keys(UPGRADES).some(id => canUp(m, id)),
     gear: mergeGroups(m).length > 0,
   };

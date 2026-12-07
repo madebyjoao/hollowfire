@@ -339,6 +339,12 @@ export const HERO_LOOK = {
   seraph:  { c: 'paladin_with_helmet', right: 'hammer', left: 'pshield', atk: 'heavy', skill: 'block' },
   fenrir:  { c: 'werewolf_wolf', atk: 'punch', skill: 'heavy', h: 1.75 },
   mordra:  { c: 'necromancer', right: 'skstaff', atk: 'cast', skill: 'summon', orb: '#7dff9a' },
+  grub:    { c: 'orcraider', right: 'orcaxe', atk: 'slash', skill: 'heavy' },
+  tusk:    { c: 'orcbrute', right: 'orcclub', atk: 'heavy', skill: 'heavy', h: 2.05 },
+  hayate:  { c: 'ninja', right: 'dagger', left: 'dagger', atk: 'dual', skill: 'throw' },
+  talon:   { c: 'avianswordsman', right: 'sword', atk: 'slash', skill: 'spin' },
+  varn:    { c: 'vampire', right: 'swordF', atk: 'slash', skill: 'spell', orb: '#ff3a5a' },
+  ulric:   { c: 'werewolf_man', atk: 'punch', skill: 'heavy', h: 1.7, form: 'werewolf_wolf', formH: 2.15, formTint: '#a89ec0' },
   vex:     { c: 'tiefling', right: 'wand', atk: 'cast', skill: 'spell', orb: '#ff4a3a' },
 };
 const ENEMY_LOOK = {
@@ -357,7 +363,7 @@ const ENEMY_LOOK = {
 const VILL_CHARS = ['farmer_a', 'farmer_b', 'caveman'];
 export function charsFor(S) {
   const set = new Set(['druid', ...VILL_CHARS, 'skeleton_minion']);
-  for (const h of S.heroes) set.add(HERO_LOOK[h.id].c);
+  for (const h of S.heroes) { set.add(HERO_LOOK[h.id].c); if (HERO_LOOK[h.id].form) set.add(HERO_LOOK[h.id].form); }
   for (const t of Object.keys(ENEMY_LOOK)) set.add(ENEMY_LOOK[t].c);
   return [...set];
 }
@@ -375,7 +381,7 @@ function enemyRig(type) {
 function fallback(col, h = 1) { const g = new THREE.Group(); const b = new THREE.Mesh(G.cyl, lam(col)); b.scale.set(0.5 * h, 0.8 * h, 0.5 * h); b.position.y = 0.4 * h; g.add(b); return { root: g, state() {}, once() {}, update() {}, flash() {}, reset() {}, carry() {}, has: () => false }; }
 function rebuildActors() {
   if (!R.core || !R.S) return;
-  if (shaman) world.remove(shaman.root); heroRigs.forEach(h => h && world.remove(h.root)); heroRigs = [];
+  if (shaman) world.remove(shaman.root); heroRigs.forEach(h => { if (!h) return; world.remove(h.root); if (h.alt) world.remove(h.alt.root); }); heroRigs = [];
   for (const [, r] of enemyRigs) world.remove(r.root); enemyRigs.clear();
   for (const [, r] of villRigs) world.remove(r.root); villRigs.clear();
   for (const [, r] of allyRigs) world.remove(r.root); allyRigs.clear();
@@ -383,7 +389,7 @@ function rebuildActors() {
   for (const c of R.corpses) world.remove(c.r.root); R.corpses = [];
   shaman = (charReady('druid') && shamanRig(1.75, R.S.look)) || fallback('#3f5a3a', 1.6); world.add(shaman.root);
   const halo = new THREE.Mesh(G.ring, basic(new THREE.Color((MASKS[(R.S.look || {}).mask] || MASKS.spirit).orb).multiplyScalar(1.6), 0.8, true)); halo.scale.setScalar(0.6); halo.position.y = 0.03; shaman.root.add(halo);
-  R.S.heroes.forEach((h, i) => { const r = (charReady(HERO_LOOK[h.id].c) && heroRig(h.id)) || fallback('#8a6a4a', 1.5); world.add(r.root); heroRigs[i] = r; });
+  R.S.heroes.forEach((h, i) => { const r = (charReady(HERO_LOOK[h.id].c) && heroRig(h.id)) || fallback('#8a6a4a', 1.5); world.add(r.root); heroRigs[i] = r; const L = HERO_LOOK[h.id]; if (L.form && charReady(L.form)) { r.alt = makeChar(L.form, { height: L.formH, tint: L.formTint, eyes: '#ffd23a' }); r.alt.root.visible = false; world.add(r.alt.root); } });
   R.actorsFor = R.S; R.actorsChars = charsFor(R.S).filter(charReady).length;
 }
 function takeRig(type) {
@@ -479,7 +485,7 @@ function beam(x, z, col, delay = 0, h = 9, w = 0.5) {
   o.m.material.color.set(col).multiplyScalar(1.5); o.m.position.set(x, h / 2, z); o.m.scale.set(w, h, w); o.t = 0.45 + delay; o.m.visible = false; o.x = x; o.z = z; o.col = col;
 }
 function stepBeams(dt) { for (const o of beamPool) { if (o.t <= 0) continue; o.t -= dt; if (o.t > 0.45) continue; if (!o.m.visible) { o.m.visible = true; ring(o.x, o.z, 1.1, o.col, 0.4); spark(o.x, 0.3, o.z, o.col, 2, 6); } o.m.material.opacity = Math.max(0, o.t / 0.45) * 0.8; o.m.scale.x = o.m.scale.z = 0.5 * (o.t / 0.45 + 0.2); if (o.t <= 0) o.m.visible = false; } }
-const SHOT_COL = { skull: '#7fe3ff', fire: '#ff8a3a', hex: '#c08cff', holy: '#fff2a8', arcane: '#9ad8ff', soul: '#7dff9a', deadeye: '#ffe08a', efire: '#ff5a2a', esoul: '#7dff6a' };
+const SHOT_COL = { shuriken: '#d8e4f0', skull: '#7fe3ff', fire: '#ff8a3a', hex: '#c08cff', holy: '#fff2a8', arcane: '#9ad8ff', soul: '#7dff9a', deadeye: '#ffe08a', efire: '#ff5a2a', esoul: '#7dff6a' };
 
 // ---------------------------------------------------------------- events from the sim
 export function events(S, evs) {
@@ -500,7 +506,12 @@ export function events(S, evs) {
       case 'blink': spark(e.x, 0.8, e.z, '#9a7aff', 1.2, 10); skillAnim(S, e.i); break;
       case 'raise': fx('raise', e.x, 1.3, e.z, 2.4); ring(e.x, e.z, 2.2, '#7dff9a', 0.6); skillAnim(S, e.i); break;
       case 'raiseE': fx('raise', e.x, 1.3, e.z, 2.4); ring(e.x, e.z, 2, '#7dff6a', 0.6); { const r = enemyRigs.get(e.id); if (r) r.once('summon', 0.8); } break;
-      case 'hellfire': case 'charge': skillAnim(S, e.i); break;
+      case 'hellfire': case 'charge': case 'shuriken': skillAnim(S, e.i); break;
+      case 'rage': ring(e.x, e.z, 1.6, '#ff5a3a', 0.5); spark(e.x, 1, e.z, '#ff5a3a', 1.2, 12); skillAnim(S, e.i); break;
+      case 'quake': fx('dust', e.x, 0.5, e.z, e.r * 1.4); ring(e.x, e.z, e.r, '#ffcf7a', 0.5); ring(e.x, e.z, e.r * 0.6, '#ffffff', 0.35); spark(e.x, 0.2, e.z, '#c8a070', 2, 18); R.shake = 0.3; skillAnim(S, e.i); break;
+      case 'dive': { const n = 10; for (let k = 0; k <= n; k++) { const x = e.x0 + (e.x - e.x0) * k / n, z = e.z0 + (e.z - e.z0) * k / n; spark(x, 0.9, z, '#bfe8ff', 0.6, 2); } fx('spark_b', e.x, 0.9, e.z, 1.6); skillAnim(S, e.i); break; }
+      case 'drain': ring(e.x, e.z, e.r, '#ff3a5a', 0.6); fx('raise', e.x, 1.2, e.z, 2.2); spark(e.x, 1, e.z, '#ff3a5a', 2, 20); skillAnim(S, e.i); break;
+      case 'moon': fx('boom_s', e.x, 1, e.z, 2); ring(e.x, e.z, 2.2, '#c8d4ff', 0.6); beam(e.x, e.z, '#c8d4ff', 0, 6, 0.9); skillAnim(S, e.i); break;
       case 'meteor': R.meteors.push({ x: e.x, z: e.z, t: 0.7, r: e.r }); zoneDisc(e.x, e.z, e.r, '#ff6a2a', 0.7); skillAnim(S, e.i); break;
       case 'boom': fx(e.small ? 'boom_s' : 'boom', e.x, e.small ? 0.8 : 1.4, e.z, e.small ? 1.5 : Math.max(2.6, e.r * 1.5)); ring(e.x, e.z, e.r, '#ffb03a', e.small ? 0.3 : 0.5); spark(e.x, 0.4, e.z, '#ff8a3a', e.small ? 1.5 : 2.5, e.small ? 8 : 30); if (!e.small) R.shake = 0.35; if (e.small) beam(e.x, e.z, '#ff6a2a', 0, 6, 0.4); break;
       case 'slam': fx(e.chill ? 'spark_b' : 'dust', e.x, 0.7, e.z, e.r * 1.3); ring(e.x, e.z, e.r, e.chill ? '#9fe8ff' : '#ff6a4a', 0.45); spark(e.x, 0.2, e.z, e.chill ? '#dff4ff' : '#b0a090', 1.5, 14); R.shake = 0.3; break;
@@ -514,7 +525,7 @@ export function events(S, evs) {
       case 's2': if (e.id === 'wall') { fx('boom_s', e.x, 0.8, e.z, 2.2); spark(e.x, 0.3, e.z, '#ff8a3a', 2, 18); } else if (e.id === 'wolves') { ring(e.x, e.z, 2, '#9ad8ff', 0.5); fx('spark_b', e.x, 0.9, e.z, 2); } else { ring(e.x, e.z, 3.2, '#7dff9a', 0.6); fx('heal', e.x, 1.2, e.z, 2.4); } if (shaman) shaman.once('spell', 0.6, 1.4); break;
       case 'relight': fx('boom', 0, 1.4, 0, 3.2); ring(0, 0, 4, '#ffd27a', 0.8); spark(0, 0.6, 0, '#ffd27a', 2.5, 40); R.shake = 0.3; break;
       case 'cast': if (shaman) shaman.once('cast', 0.35, 1.6); break;
-      case 'hattack': { const r = heroRigs[e.i], h = S.heroes[e.i]; if (r && h) r.once(HERO_LOOK[h.id].atk, 0.45, 1.4); break; }
+      case 'hattack': { const r = heroRigs[e.i], h = S.heroes[e.i]; if (r && h) (r.alt && h.fury > 0 ? r.alt : r).once(HERO_LOOK[h.id].atk, 0.45, 1.4); break; }
       case 'aattack': { const r = allyRigs.get(e.id); if (r) r.once(r.has('chop1') ? 'chop1' : 'punch', 0.5, 1.4); break; }
       case 'eattack': { const r = enemyRigs.get(e.id); if (r) { const en = S.en.find(o => o.id === e.id); const a = en && ENEMY_LOOK[en.type] && ENEMY_LOOK[en.type].atk; r.once(a && r.has(a) ? a : r.has('attack') ? 'attack' : 'slash', 0.5, 1.3); } break; }
       case 'down': if (e.k === 's' && shaman) shaman.once('die', 99); else if (e.k === 'h' && heroRigs[e.i]) heroRigs[e.i].once('die', 99); break;
@@ -610,7 +621,8 @@ export function render(dtReal, extra) {
   R.zt = (R.zt || 0) + dt; if (R.zt > 0.18) { R.zt = 0; for (const z of S.zones) { if (z.k === 'flame') { fx('imp_o', z.x + (Math.random() - 0.5) * z.r, 0.5, z.z + (Math.random() - 0.5) * z.r, 1.2); spark(z.x, 0.3, z.z, '#ff8a3a', 1.4, 2); if (!zSeen.has(z)) { zSeen.add(z); zoneDisc(z.x, z.z, z.r, '#ff6a2a', z.t); } } else if (z.k === 'totem') { spark(z.x + (Math.random() - 0.5) * z.r, 0.3, z.z + (Math.random() - 0.5) * z.r, '#7dff9a', 1, 2); if (!zSeen.has(z)) { zSeen.add(z); zoneDisc(z.x, z.z, z.r, '#5ad04a', z.t); beam(z.x, z.z, '#7dff9a', 0, 2.2, 0.35); } } } }
   const sh = S.sh;
   if (shaman) { shaman.root.position.set(sh.x, 0, sh.z); shaman.root.rotation.y = -sh.face; if (sh.dead <= 0) shaman.state(sh.moving ? 'run' : 'idle'); shaman.update(dt); shaman.root.visible = !(sh.dead > 0 && sh.dead < 4.5); }
-  S.heroes.forEach((h, i) => { const r = heroRigs[i]; if (!r) return; r.root.position.set(h.x, 0, h.z); r.root.rotation.y = -h.face; if (h.dead <= 0) r.state(h.st === 'run' ? 'run' : 'idle'); r.update(dt); r.root.visible = !(h.dead > 0 && h.dead < 8.5); });
+  S.heroes.forEach((h, i) => { const r = heroRigs[i]; if (!r) return; r.root.position.set(h.x, 0, h.z); r.root.rotation.y = -h.face; if (h.dead <= 0) r.state(h.st === 'run' ? 'run' : 'idle'); if (!r.alt) { if (r.bs === undefined) r.bs = r.root.scale.x; r.fk = (r.fk || 1) + ((h.fury > 0 ? 1.3 : 1) - (r.fk || 1)) * Math.min(1, dt * 6); r.root.scale.setScalar(r.bs * r.fk); } if ((h.fury > 0 || h.rage > 0) && Math.random() < dt * 10) spark(h.x, 1.2, h.z, h.fury > 0 ? '#c8d4ff' : '#ff5a3a', 0.4, 1); r.update(dt); r.root.visible = !(h.dead > 0 && h.dead < 8.5);
+    if (r.alt) { const wolf = h.fury > 0 && h.dead <= 0, A = r.alt; if (wolf !== !!r.wolfOn) { r.wolfOn = wolf; fx('boom_s', h.x, 1, h.z, 1.8); spark(h.x, 1, h.z, '#c8d4ff', 1.4, 14); } A.root.visible = wolf; if (wolf) { r.root.visible = false; A.root.position.set(h.x, 0, h.z); A.root.rotation.y = -h.face; A.state(h.st === 'run' ? 'run' : 'idle'); A.update(dt); } } });
   const seen = new Set();
   if (R.core) for (const e of S.en) {
     if (e.hp <= 0) continue;

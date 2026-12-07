@@ -17,7 +17,7 @@ R.init(canvas, meta.settings.gfx);
 const demo = Sim.newRun({ stage: Math.min(meta.stage, 30), diff: 'normal', heroes: M.teamOpts(meta), seed: 7 });
 // the home camp shows your village: each building on its plot, scaffolding while it is being raised
 function syncVillage() {
-  M.vTick(meta).forEach(id => { UI.toast(`${VB[id].name} reached level ${meta.village.b[id]}!`, 2600); sfx.ssr(); saveMeta(); });
+  M.vTick(meta).forEach(id => { UI.toast(`${VB[id].name} reached level ${meta.village.b[id]}!`, 2600); sfx.ssr(); if (id === 'keep' && meta.village.b.keep >= 2) M.popTrigger(meta, 'keep'); saveMeta(); });
   demo.plots.forEach(p => { p.b = null; });
   for (const id of VB_ORDER) { const lv = meta.village.b[id]; if (lv) demo.plots[VB_PLOT[id]].b = { type: id, lv, hp: 1, max: 1, spent: 0, up: !!M.vJob(meta, id) }; }
 }
@@ -94,7 +94,8 @@ function finishRun() {
     res.record ? sfx.win() : sfx.lose(); UI.endMode(S, { ...res, nights });
     window.__lastResult = { mode: S.mode, nights, rw: res.rw, record: res.record }; return;
   }
-  const res = M.finishStage(meta, S.stage, S.diff, S.won, nights, S.nights, stars, S.kills, Math.random, run);
+  const before = meta.stage, res = M.finishStage(meta, S.stage, S.diff, S.won, nights, S.nights, stars, S.kills, Math.random, run);
+  if (!S.won) M.popTrigger(meta, 'lose'); else if (Math.ceil(meta.stage / 10) > Math.ceil(before / 10)) M.popTrigger(meta, 'chapter');
   saveMeta(); try { localStorage.removeItem(M.RUN_KEY); } catch (e) { /* */ }
   S.won ? sfx.win() : sfx.lose();
   UI.endScreen(S, { ...res, stars, nights, power: M.teamPower(meta), rec: recPower(S.stage) });

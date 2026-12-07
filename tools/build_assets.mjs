@@ -22,7 +22,8 @@ const OUT = 'assets/models'; fs.mkdirSync(OUT, { recursive: true });
 const find = (root, name) => { const hits = []; const walk = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) { if (!/fbx|obj|unity/i.test(f.name)) walk(p); } else if (f.name === name) hits.push(p); } }; walk(root); return hits.sort((a, b) => a.length - b.length)[0]; };
 
 const CHARS = ['Barbarian', 'Ranger', 'Rogue', 'Knight', 'Druid', 'Mage', 'Rogue_Hooded', 'Witch', 'Cleric', 'Marksman', 'PlantWarrior', 'BlackKnight', 'Paladin_with_Helmet', 'Werewolf_Wolf', 'Necromancer', 'Tiefling',
-  'Farmer_A', 'Farmer_B', 'Caveman', 'Skeleton_Minion', 'Skeleton_Warrior', 'Skeleton_Rogue', 'Skeleton_Mage', 'Skeleton_Golem', 'Monstrosity', 'FrostGolem', 'Lorekeeper'];
+  'Farmer_A', 'Farmer_B', 'Caveman', 'Skeleton_Minion', 'Skeleton_Warrior', 'Skeleton_Rogue', 'Skeleton_Mage', 'Skeleton_Golem', 'Monstrosity', 'FrostGolem', 'Lorekeeper',
+  'Vampire', 'Werewolf_Man', 'AvianSwordsman', 'Ninja', 'OrcBrute', 'OrcRaider'];
 const ANIMS = {
   medium: { files: ['General', 'MovementBasic', 'CombatMelee', 'CombatRanged', 'Tools', 'Simulation', 'Special'], clips: ['Idle_A', 'Idle_B', 'Hit_A', 'Death_A', 'Death_B', 'Spawn_Ground', 'Throw', 'Walking_A', 'Walking_B', 'Running_A', 'Running_B',
     'Melee_1H_Attack_Chop', 'Melee_1H_Attack_Slice_Diagonal', 'Melee_2H_Attack_Chop', 'Melee_2H_Attack_Spin', 'Melee_Dualwield_Attack_Slice', 'Melee_Unarmed_Attack_Punch_A', 'Melee_Block_Attack',
@@ -33,7 +34,7 @@ const ANIMS = {
 const WEAPONS = { axe: 'axe_1handed.gltf', axe2: 'axe_2handed.gltf', sword: 'sword_1handed.gltf', sword2: 'sword_2handed.gltf', bow: 'bow_withString.gltf', crossbow: 'crossbow_1handed.gltf', staff: 'staff.gltf', druidstaff: 'druid_staff.gltf',
   wand: 'wand.gltf', shield: 'shield_round.gltf', shieldsq: 'shield_square_color.gltf', shieldsp: 'shield_spikes_color.gltf', dagger: 'dagger.gltf', book: 'spellbook_open.gltf', quiver: 'quiver.gltf',
   skblade: 'Skeleton_Blade.gltf', skaxe: 'Skeleton_Axe.gltf', skstaff: 'Skeleton_Staff.gltf', skshield: 'Skeleton_Shield_Small_A.gltf', golemaxe: 'Skeleton_Golem_Axe.gltf',
-  hammer: 'hammer_B.gltf', pshield: 'shield_B.gltf', scythe: 'scythe.gltf', halberd: 'halberd.gltf', staffB: 'staff_B.gltf', staffD: 'staff_D.gltf', swordF: 'sword_F.gltf' };
+  hammer: 'hammer_B.gltf', pshield: 'shield_B.gltf', scythe: 'scythe.gltf', halberd: 'halberd.gltf', staffB: 'staff_B.gltf', staffD: 'staff_D.gltf', swordF: 'sword_F.gltf', orcaxe: 'Orc_Axe.gltf.glb', orcclub: 'Orc_Club.gltf.glb' };
 const ENV = {
   // KayKit Medieval Hexagon (camp buildings and nature)
   tent: 'tent', home_A: 'building_home_A_blue', home_B: 'building_home_B_blue', tower_base: 'building_tower_base_blue', tower_A: 'building_tower_A_blue', tower_B: 'building_tower_B_blue',
@@ -82,7 +83,13 @@ if (!only || only === 'chars') for (const n of CHARS) {
   const f = find(KC, n + '.glb'); if (!f) { console.log('missing', n); continue; }
   const doc = await io.read(f); for (const a of doc.getRoot().listAnimations()) a.dispose();
   // a few characters keep their texture as a separate png: attach it when the glb has none
-  if (!doc.getRoot().listTextures().length) console.log('no texture in', n);
+  if (!doc.getRoot().listTextures().length) {
+    // e.g. OrcRaider: texture shipped beside the model as textures/*_A.png
+    const dir = path.dirname(path.dirname(f)), td = ['textures', 'texture'].map(x => path.join(dir, x)).find(x => fs.existsSync(x));
+    const png = td && fs.readdirSync(td).filter(x => /_A\.png$|texture\.png$/i.test(x))[0];
+    if (png) { const tex = doc.createTexture(png).setImage(fs.readFileSync(path.join(td, png))).setMimeType('image/png'); for (const mt of doc.getRoot().listMaterials()) mt.setBaseColorTexture(tex).setBaseColorFactor([1, 1, 1, 1]); console.log('attached', png, 'to', n); }
+    else console.log('no texture in', n);
+  }
   const s = await finish(doc, `c_${n.toLowerCase()}.glb`); total += s; console.log('char', n, (s / 1024 | 0) + ' KB');
 }
 if (!only || only === 'anims') for (const [rig, A] of Object.entries(ANIMS)) {
