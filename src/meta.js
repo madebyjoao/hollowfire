@@ -4,7 +4,8 @@ import { HEROES, HERO_IDS, SUMMON, MAX_LV, MAX_STARS, STAR_COST, DUPE_SHARDS, lv
   STAGES, stageInfo, stageReward, recPower, endlessReward, rushReward, MODE_UNLOCK, runResources, DIFFS,
   VB, VB_ORDER, VRES, vCost, vTime, vCapLv, storeCap, vRate, V_HOURS, SPEEDUP_GEMS, BUILDER2_GEMS, KEEP_STAGE,
   SHAMAN_MAX_LV, shamanLvCost, talentPoints, TALENTS, SKILL2, MASKS, STAFFS, RESPEC_GEMS,
-  LORDS, PLOT_KIND, WORLD_UNLOCK_KEEP, worldReach, marchSlots, marchTime, LAIR_RESPAWN, genWorld, nodeStage, nodePower, winChance, nodeReward, plotRate, fortGold, EMBLEM_BONUS } from './data.js';
+  LORDS, PLOT_KIND, WORLD_UNLOCK_KEEP, worldReach, marchSlots, marchTime, LAIR_RESPAWN, genWorld, nodeStage, nodePower, winChance, nodeReward, plotRate, fortGold, EMBLEM_BONUS,
+  TROOPS, TROOP_IDS, troopCap, troopK, WALL_PCT, towerDef, HERO_DEF, RAID_FIRST, RAID_GAP, raidWarn, raidLords, raidPower, RAID_LOSS, raidReward } from './data.js';
 
 export const META_KEY = 'hollowfire.meta.v1', RUN_KEY = 'hollowfire.run.v1';
 const today = (now = Date.now()) => { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -17,12 +18,14 @@ export function fresh(now = Date.now()) {
     ups: {}, team: ['bran', 'wren'], diff: 'normal', stage: 1, stars: {}, runs: 0, wins: 0,
     settings: { sound: true, music: true, gfx: 'high' }, seenHow: false, newHeroes: [],
     stats: { wins: 0, kills: 0, summons: 0, levels: 0, chests: 0, afk: 0, buys: 0, gearUps: 0, stars: 0, nights: 0, bosses: 0, elites: 0, goblins: 0 },
-    records: { endless: 0, rush: 0 }, starChests: 0, ach: {}, village: freshVillage(now), world: freshWorld(now), souls: 0, shaman: freshShaman(),
+    records: { endless: 0, rush: 0 }, starChests: 0, ach: {}, village: freshVillage(now), world: freshWorld(now), souls: 0, shaman: freshShaman(), army: freshArmy(),
     daily: null, login: { day: 0, last: '' }, pass: { xp: 0, prem: false, free: [], paid: [] },
     shop: { day: '', bought: [], freeChest: 0 }, offers: { bought: [] }, afk: { since: now }, firstGear: false };
 }
 export const freshShaman = () => ({ lv: 1, tal: {}, s2: null, masks: ['spirit'], mask: 'spirit', staffs: ['oak'], staff: 'oak' });
-export function freshWorld(now = Date.now()) { return { seed: (now % 100000) + 7, own: {}, col: {}, lairAt: {}, marches: [], reports: [], lords: {}, taken: 0 }; }
+export function freshWorld(now = Date.now()) { return { seed: (now % 100000) + 7, own: {}, col: {}, lairAt: {}, marches: [], reports: [], lords: {}, taken: 0, raid: freshRaid() }; }
+export const freshRaid = () => ({ next: 0, cur: null, strikes: {}, won: 0, lost: 0 });
+export const freshArmy = () => ({ home: { spear: 0, archer: 0, knight: 0 }, q: [] });
 export function freshVillage(now = Date.now()) {
   const b = { keep: 1, lumber: 1, quarry: 1, farm: 1, store: 1, market: 1, forge: 1, altar: 1, tavern: 1 }, col = {};
   for (const id of Object.keys(VB)) col[id] = now;
@@ -49,7 +52,8 @@ export function load(store = globalThis.localStorage, now = Date.now()) {
   else { const v = m.village, fv = freshVillage(now); v.b = Object.assign({}, v.b); v.res = Object.assign({}, fv.res, v.res); v.col = Object.assign({}, fv.col, v.col); v.jobs = v.jobs || []; v.frac = v.frac || {}; v.builders = v.builders || 1; }
   m.settings = Object.assign({}, f.settings, m.settings || {}); m.stats = Object.assign({}, f.stats, m.stats || {});
   for (const k of ['login', 'pass', 'shop', 'offers', 'afk', 'records', 'ach']) m[k] = Object.assign({}, f[k], m[k] || {});
-  m.world = Object.assign(freshWorld(now), m.world || {});
+  m.world = Object.assign(freshWorld(now), m.world || {}); m.world.raid = Object.assign(freshRaid(), m.world.raid || {});
+  m.army = Object.assign(freshArmy(), m.army || {}); m.army.home = Object.assign(freshArmy().home, m.army.home);
   m.shaman = Object.assign(freshShaman(), m.shaman || {}); if (m.souls === undefined) m.souls = 0;
   for (const id of Object.keys(m.heroes)) { if (!HEROES[id]) { delete m.heroes[id]; continue; } const h = m.heroes[id]; h.lv = Math.max(1, Math.min(MAX_LV, h.lv | 0 || 1)); h.stars = Math.max(1, Math.min(MAX_STARS, h.stars | 0 || 1)); h.shards = h.shards | 0; }
   m.team = (m.team || []).filter(id => m.heroes[id]);
@@ -432,8 +436,8 @@ export function badges(m, now = Date.now()) {
     summon: m.scrolls > 0 || m.gems >= SUMMON.gems,
     quests: q.some(x => x.ready) || (!m.daily.bonus && q.every(x => x.done)) || achList(m).some(a => a.ready),
     battle: canStarChest(m),
-    village: vAnyUp(m, now) || Object.values(vPending(m, now).by).some(n => n >= 1),
-    world: wOpen(m) && (m.world.reports.some(r => !r.seen) || (m.world.marches.length < wSlots(m) && worldNodes(m).some(n => wCan(m, n.id, now).ok && wCan(m, n.id, now).chance >= 0.7))),
+    village: vAnyUp(m, now) || (vLv(m, 'barracks') > 0 && !m.army.q.length && armyRoom(m) >= 5 && !trainCan(m, 'spear', 5)) || Object.values(vPending(m, now).by).some(n => n >= 1),
+    world: wOpen(m) && (!!m.world.raid.cur || m.world.reports.some(r => !r.seen) || (m.world.marches.length < wSlots(m) && worldNodes(m).some(n => wCan(m, n.id, now).ok && wCan(m, n.id, now).chance >= 0.7))),
     login: canLogin(m, now),
     pass: Array.from({ length: passLevel(m) }, (_, i) => i + 1).some(t => canClaimTier(m, 'free', t) || canClaimTier(m, 'prem', t)),
     shop: freeChestIn(m, now) === 0 || !deals(m, now).length || !m.shop.bought.includes('gift') || !!flash(m, now) || !!popDeal(m, now),
@@ -524,8 +528,8 @@ export const wSlots = (m) => marchSlots(vLv(m, 'keep'));
 export const wNode = (m, id) => worldNodes(m).find(n => n.id === id);
 export const lordLeft = (m, lord) => worldNodes(m).filter(n => n.t === 'fort' && n.lord === lord && m.world.own[n.id] !== 'you').length;
 // can the player attack (march) or siege this node now? { ok, why, power, enemy, chance, time }
-export function wCan(m, id, now = Date.now()) {
-  const n = wNode(m, id), w = m.world, power = teamPower(m), enemy = nodePower(n), r = { ok: false, why: '', power, enemy, chance: winChance(power, enemy), time: marchTime(n.x, n.y), siege: n.t === 'capital' };
+export function wCan(m, id, now = Date.now(), troops = false) {
+  const n = wNode(m, id), w = m.world, power = teamPower(m) + (troops ? armyAtk(m) : 0), enemy = nodePower(n), r = { ok: false, why: '', power, enemy, chance: winChance(power, enemy), time: marchTime(n.x, n.y), siege: n.t === 'capital' };
   if (!wOpen(m)) { r.why = `Raise the Keep to level ${WORLD_UNLOCK_KEEP}`; return r; }
   if (w.own[id] === 'you' || (n.t === 'capital' && w.lords[n.lord])) { r.why = 'Already yours'; return r; }
   if (Math.hypot(n.x, n.y) > wReach(m)) { r.why = 'Too far: raise your Keep to reach it'; return r; }
@@ -535,9 +539,11 @@ export function wCan(m, id, now = Date.now()) {
   if (w.marches.length >= wSlots(m)) { r.why = 'All armies are marching'; return r; }
   r.ok = true; return r;
 }
-export function wMarch(m, id, now = Date.now()) {
-  const c = wCan(m, id, now); if (!c.ok || c.siege) return false;
-  m.world.marches.push({ node: id, until: now + c.time * 1000, total: c.time, power: c.power }); return true;
+export function wMarch(m, id, now = Date.now(), troops = false) {
+  troops = troops && troopsHome(m) > 0; const c = wCan(m, id, now, troops); if (!c.ok || c.siege) return false;
+  const x = { node: id, until: now + c.time * 1000, total: c.time, power: c.power };
+  if (troops) { x.troops = { ...m.army.home }; for (const k of TROOP_IDS) m.army.home[k] = 0; }
+  m.world.marches.push(x); return true;
 }
 export const wSpeedCost = (m, id, now = Date.now()) => { const x = m.world.marches.find(q => q.node === id); return x ? SPEEDUP_GEMS(Math.max(0, (x.until - now) / 1000)) : 0; };
 export function wSpeed(m, id, now = Date.now(), rnd = Math.random) { const x = m.world.marches.find(q => q.node === id); if (!x) return null; const g = wSpeedCost(m, id, now); if (m.gems < g) return null; m.gems -= g; x.until = now; return wTick(m, now, rnd); }
@@ -561,6 +567,7 @@ export function wTick(m, now = Date.now(), rnd = Math.random) {
   const w = m.world, out = [];
   w.marches = w.marches.filter(x => { if (x.until > now) return true; const n = wNode(m, x.node); if (!n) return false;
     const chance = winChance(x.power, nodePower(n)), won = rnd() < chance, rep = { node: n.id, won, chance, at: now, rw: won ? takeNode(m, n, now, rnd) : [], seen: false };
+    if (x.troops) { const loss = won ? 0.4 * (1 - chance) : 0.6; rep.lost = {}; for (const k of TROOP_IDS) { const n0 = x.troops[k] || 0, dead = Math.round(n0 * loss); m.army.home[k] += n0 - dead; if (dead) rep.lost[k] = dead; } }
     w.reports.unshift(rep); out.push(rep); return false; });
   w.reports = w.reports.slice(0, 20); return out;
 }
@@ -570,6 +577,90 @@ export function finishSiege(m, id, won, kills, run = {}, now = Date.now(), rnd =
   const rw = won ? takeNode(m, n, now, rnd) : [];
   m.world.reports.unshift({ node: id, won, chance: 0, at: now, rw, seen: true, siege: true }); m.world.reports = m.world.reports.slice(0, 20);
   return { rw: rw.concat(loot), won, lord: LORDS.find(L => L.id === n.lord) };
+}
+// ---------- army: troops trained in the Barracks with food, one at a time from a queue ----------
+export const troopsHome = (m) => TROOP_IDS.reduce((a, k) => a + m.army.home[k], 0);
+export const troopsAway = (m) => m.world.marches.reduce((a, x) => a + (x.troops ? TROOP_IDS.reduce((b, k) => b + (x.troops[k] || 0), 0) : 0), 0);
+export const troopsQueued = (m) => m.army.q.reduce((a, b) => a + b.n, 0);
+export const armyCap = (m) => troopCap(vLv(m, 'barracks'));
+export const armyRoom = (m) => armyCap(m) - troopsHome(m) - troopsAway(m) - troopsQueued(m);
+export const armyAtk = (m) => Math.round(TROOP_IDS.reduce((a, k) => a + m.army.home[k] * TROOPS[k].atk, 0) * troopK(vLv(m, 'barracks')));
+export const armyDef = (m) => Math.round(TROOP_IDS.reduce((a, k) => a + m.army.home[k] * TROOPS[k].def, 0) * troopK(vLv(m, 'barracks')));
+export const defPower = (m) => Math.round((armyDef(m) + towerDef(vLv(m, 'tower'))) * (1 + WALL_PCT * vLv(m, 'wall') / 100) + HERO_DEF * teamPower(m));
+export const trainCost = (k, n) => { const o = {}; for (const [r, c] of Object.entries(TROOPS[k].c)) o[r] = c * n; return o; };
+export function trainCan(m, k, n) {
+  const T = TROOPS[k], b = vLv(m, 'barracks');
+  if (!b) return 'Build the Barracks first'; if (b < T.lv) return `Needs Barracks level ${T.lv}`; if (n < 1 || n > armyRoom(m)) return armyRoom(m) <= 0 ? 'The Barracks is full' : `Room for ${armyRoom(m)} more`;
+  for (const [r, c] of Object.entries(trainCost(k, n))) { const have = r === 'gold' ? m.gold : m.village.res[r]; if (have < c) return `Not enough ${r}`; }
+  return '';
+}
+export function train(m, k, n, now = Date.now()) {
+  if (trainCan(m, k, n)) return false;
+  for (const [r, c] of Object.entries(trainCost(k, n))) { if (r === 'gold') m.gold -= c; else m.village.res[r] -= c; }
+  const last = m.army.q[m.army.q.length - 1]; if (last && last.k === k) last.n += n; else m.army.q.push({ k, n, start: m.army.q.length ? null : now });
+  return true;
+}
+// move trained troops home; returns how many finished
+export function armyTick(m, now = Date.now()) {
+  let got = 0; const q = m.army.q;
+  while (q.length) { const b = q[0], per = TROOPS[b.k].t * 1000; if (b.start == null) b.start = now;
+    const done = Math.min(b.n, Math.floor((now - b.start) / per)); if (done > 0) { m.army.home[b.k] += done; b.n -= done; b.start += done * per; got += done; }
+    if (b.n > 0) break; q.shift(); if (q.length) q[0].start = b.start; }
+  if (got) m.stats.troops = (m.stats.troops || 0) + got;
+  return got;
+}
+export const trainLeft = (m, now = Date.now()) => m.army.q.reduce((a, b, i) => a + b.n * TROOPS[b.k].t * 1000 - (i === 0 && b.start != null ? now - b.start : 0), 0);
+export const trainSpeedCost = (m, now = Date.now()) => m.army.q.length ? SPEEDUP_GEMS(Math.max(0, trainLeft(m, now) / 1000)) : 0;
+export function trainSpeed(m, now = Date.now()) {
+  const g = trainSpeedCost(m, now); if (!m.army.q.length || m.gems < g) return false; m.gems -= g;
+  for (const b of m.army.q) m.army.home[b.k] += b.n; m.stats.troops = (m.stats.troops || 0) + troopsQueued(m); m.army.q = []; return true;
+}
+
+// ---------- raids: lords still standing attack your village (or a plot / fort you took from them) on a timer ----------
+export const raidOn = (m) => wOpen(m) && m.world.taken > 0;
+export const raidCur = (m) => m.world.raid.cur;
+export const raidLord = (m) => m.world.raid.cur && LORDS.find(L => L.id === m.world.raid.cur.lord);
+export const raidChance = (m) => { const c = m.world.raid.cur; return c ? winChance(defPower(m), c.power) : 0; };
+// starts and resolves raids; returns { t: 'incoming' | 'report', ... } or null
+export function raidTick(m, now = Date.now(), rnd = Math.random) {
+  if (!raidOn(m)) return null; const w = m.world, R = w.raid;
+  if (R.cur && w.lords[R.cur.lord]) { R.cur = null; R.next = now + RAID_GAP[0] * 3600e3; }
+  if (!R.cur) {
+    if (!R.next) { R.next = now + RAID_FIRST; return null; }
+    if (now < R.next) return null;
+    const Ls = raidLords(m.stage, w.lords); if (!Ls.length) { R.next = now + 3600e3; return null; }
+    const L = Ls[Math.floor(rnd() * Ls.length)], mine = worldNodes(m).filter(n => w.own[n.id] === 'you' && (n.t === 'plot' || (n.t === 'fort' && n.lord === L.id)));
+    const target = mine.length && rnd() < 0.35 ? mine[Math.floor(rnd() * mine.length)].id : 'village';
+    R.cur = { lord: L.id, target, power: raidPower(L, R.strikes[L.id] || 0, target !== 'village'), arrive: now + raidWarn(vLv(m, 'tower')), at: now, seen: false };
+    return { t: 'incoming', cur: R.cur };
+  }
+  if (now < R.cur.arrive) return null;
+  const cur = R.cur, L = LORDS.find(x => x.id === cur.lord), chance = winChance(defPower(m), cur.power), won = rnd() < chance;
+  return { t: 'report', rep: raidResolve(m, cur, L, won, chance, now, false) };
+}
+function raidResolve(m, cur, L, won, chance, now, battle) {
+  const w = m.world, R = w.raid, rep = { raid: true, lord: L.id, target: cur.target, won, chance, at: now, rw: [], lost: {}, seen: false, battle };
+  if (won) { const G = raidReward(L, battle); m.gold += G.gold; m.souls += G.souls; m.village.res.food += G.food; rep.rw = [{ k: 'gold', n: G.gold }, { k: 'souls', n: G.souls }, { k: 'food', n: G.food }];
+    if (!battle) for (const k of TROOP_IDS) { const d = Math.round(m.army.home[k] * 0.3 * (1 - chance)); m.army.home[k] -= d; if (d) rep.lost[k] = d; }
+    R.won++; m.stats.raidsWon = (m.stats.raidsWon || 0) + 1; }
+  else {
+    for (const k of TROOP_IDS) { const d = Math.round(m.army.home[k] * RAID_LOSS.troops); m.army.home[k] -= d; if (d) rep.lost[k] = d; }
+    if (cur.target === 'village') { rep.stolen = {}; for (const k of VRES) { const d = Math.floor(m.village.res[k] * RAID_LOSS.res); m.village.res[k] -= d; if (d) rep.stolen[k] = d; }
+      const g = Math.min(RAID_LOSS.goldCap(L.lv), Math.floor(m.gold * RAID_LOSS.gold)); m.gold -= g; if (g) rep.stolen.gold = g; }
+    else { delete w.own[cur.target]; rep.retaken = cur.target; }
+    R.lost++; }
+  R.strikes[L.id] = (R.strikes[L.id] || 0) + 1; R.cur = null; R.next = now + (RAID_GAP[0] + Math.random() * (RAID_GAP[1] - RAID_GAP[0])) * 3600e3;
+  w.reports.unshift(rep); w.reports = w.reports.slice(0, 20); return rep;
+}
+// the raid battle (play the night defense yourself before the raid arrives): a win stops the raid with double rewards;
+// a loss changes nothing, your defenders still meet the raid when it arrives
+export function finishRaidBattle(m, won, kills, run = {}, now = Date.now()) {
+  m.runs++; m.stats.kills += kills; m.stats.bosses += run.bossKills || 0; m.stats.elites += run.elites || 0; m.stats.goblins += run.goblins || 0;
+  const loot = []; if (run.loot && run.loot.gems) { m.gems += run.loot.gems; loot.push({ k: 'gems', n: run.loot.gems }); } if (run.loot && run.loot.gold) { m.gold += run.loot.gold; loot.push({ k: 'gold', n: run.loot.gold }); }
+  const cur = m.world.raid.cur; if (!cur) return { won, rw: loot, lord: null };
+  const L = LORDS.find(x => x.id === cur.lord);
+  if (!won) { m.world.raid.tried = cur.at; return { won, rw: loot, lord: L, arrive: cur.arrive }; }
+  const rep = raidResolve(m, cur, L, true, 1, now, true); rep.seen = true; return { won, rw: rep.rw.concat(loot), lord: L };
 }
 export const lordsBeaten = (m) => Object.values(m.world.lords).filter(Boolean).length;
 

@@ -20,7 +20,7 @@ for (const [id, [c, weapons]] of Object.entries(HERO)) {
   jobs.push({ out: `p_${id}.png`, file: `/m/c_${c}.glb`, anim, weapons, w: 192, h: 192, portrait: true, yaw: 0.35, focus: 0.3, dist: 1.2, ...(FRAME[id] || {}).p });
   jobs.push({ out: `b_${id}.png`, file: `/m/c_${c}.glb`, anim, weapons, w: 300, h: 380, yaw: 0.45, dist: 2.0, up: 0.18, clip: 'Idle_B', t: 0.8, ...(FRAME[id] || {}).b });
 }
-const ITEM = { gold: ['Money_Coins_Stack_Large.gltf'], gems: ['Gems_Pile_Small.gltf'], gem: ['Gem_Large.gltf'], scrolls: ['Scroll.glb', '#ffe8b0'], stones: ['Iron_Nuggets.gltf'], shards: ['Crystal2.glb', '#d8a8ff'],
+const ITEM = { tr_spear: ['spear_A.gltf'], tr_archer: ['bow_A_withString.gltf'], tr_knight: ['shield_C.gltf'], gold: ['Money_Coins_Stack_Large.gltf'], gems: ['Gems_Pile_Small.gltf'], gem: ['Gem_Large.gltf'], scrolls: ['Scroll.glb', '#ffe8b0'], stones: ['Iron_Nuggets.gltf'], shards: ['Crystal2.glb', '#d8a8ff'],
   xp: ['Star.glb'], power: ['Crown.glb'], chest_wood: ['Chest_Closed.glb', '#c89060'], chest_silver: ['Chest_Closed.glb', '#d8e4f0'], chest_gold: ['Chest_Closed.glb', '#ffd870'], chest_open: ['Chest_Open.glb'],
   stone: ['Stone_Bricks_Stack_Medium.gltf'], food: ['Food_Crate_Large_Apples.gltf'],
   skull: ['Skull.glb'], heart: ['Heart.glb'], key: ['Key1.glb'], book: ['Book1_Closed.glb'], wood: ['Wood_Log_Stack.gltf'],
@@ -35,13 +35,14 @@ const STAFF_F = { oak: 'druid_staff.gltf', mage: 'staff.gltf', bone: 'Skeleton_S
 for (const [k, f] of Object.entries(STAFF_F)) jobs.push({ out: `i_st_${k}.png`, file: `/m/${f}`, w: 128, h: 128, yaw: 0.9, pitch: 0.2, dist: 2.3, up: 0, rim: '#ffd7a0' });
 // village buildings (KayKit Medieval Hexagon blue set, Halloween shrines): v_<id>.png
 const VBI = { keep: 'building_castle_blue.gltf', lumber: 'building_lumbermill_blue.gltf', quarry: 'building_mine_blue.gltf', farm: 'building_windmill_blue.gltf', store: 'building_home_A_blue.gltf', market: 'building_market_blue.gltf',
-  forge: 'building_blacksmith_blue.gltf', altar: 'shrine.gltf', tavern: 'building_tavern_blue.gltf', hearth: 'shrine_candles.gltf', workshop: 'building_watermill_blue.gltf', longhouse: 'building_home_B_blue.gltf', shrine: 'building_church_blue.gltf', warhall: 'building_barracks_blue.gltf' };
+  forge: 'building_blacksmith_blue.gltf', altar: 'shrine.gltf', tavern: 'building_tavern_blue.gltf', hearth: 'shrine_candles.gltf', workshop: 'building_watermill_blue.gltf', longhouse: 'building_home_B_blue.gltf', shrine: 'building_church_blue.gltf', warhall: 'building_barracks_blue.gltf', barracks: 'building_archeryrange_blue.gltf', tower: 'building_tower_A_blue.gltf', wall: 'wall_straight_gate.gltf' };
 for (const [k, f] of Object.entries(VBI)) jobs.push({ out: `v_${k}.png`, file: `/m/${f}`, w: 128, h: 128, yaw: 0.6, pitch: 0, dist: 2.2, up: 0.5, rim: '#ffd7a0' });
 // world map icons: lord castles / forts recoloured per lord (hexagons_medieval_<colour>.png made by hue-shifting the blue swatches), plots, lairs
 const WI = { forest: 'trees_A_large.gltf', quarry: 'mountain_C.gltf', farmland: 'building_grain.gltf', gems: 'Gems_Chest.gltf', lair: 'crypt.gltf' };
 for (const c of ['red', 'green', 'gold', 'violet']) { WI['castle_' + c] = `w_castle_${c}.gltf`; WI['fort_' + c] = `w_tower_B_${c}.gltf`; }
 for (const [k, f] of Object.entries(WI)) jobs.push({ out: `w_${k}.png`, file: `/m/${f}`, w: 128, h: 128, yaw: 0.6, pitch: 0, dist: 2.2, up: 0.5, rim: '#ffd7a0' });
-for (const [k, [f, tint]] of Object.entries(ITEM)) jobs.push({ out: `i_${k}.png`, file: `/m/${f}`, tint, w: 128, h: 128, yaw: /^w_/.test(k) ? 0.8 : 0.5, pitch: /^w_/.test(k) ? 0 : 0, dist: /^w_/.test(k) ? 1.9 : 2.2, up: 0.5, rim: '#ffd7a0' });
+for (const [k, [f, tint]] of Object.entries(ITEM)) jobs.push({ out: `i_${k}.png`, file: `/m/${f}`, tint, w: 128, h: 128, yaw: /^(w_|tr_)/.test(k) ? 0.8 : 0.5, pitch: 0, dist: /^(w_|tr_)/.test(k) ? 1.9 : 2.2, up: 0.5, rim: '#ffd7a0' });
+for (const j of jobs) if (j.out === 'i_tr_archer.png') Object.assign(j, { yaw: 1.57, dist: 1.5 });
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const p = await b.newPage(); p.on('console', m => { if (/ERR/.test(m.text())) console.log(m.text()); });
 await p.goto('http://localhost:8126/index.html'); await p.waitForFunction(() => document.title === 'ready');

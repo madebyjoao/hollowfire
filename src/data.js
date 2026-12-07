@@ -1,5 +1,5 @@
 // Hollowfire — all game data (pure, shared by the game and the balance sim).
-export const VERSION = '0.8.0';
+export const VERSION = '0.9.0';
 
 export const MAP_R = 21;            // forest edge where monsters appear
 export const FIRE_R0 = 4.2;         // light radius with an empty fire
@@ -265,11 +265,16 @@ export const VB = {
   workshop: { name: 'Workshop', desc: 'In battles villagers chop 8% faster and buildings get 12% more health per level.', max: 5, c: { wood: 200, stone: 150, food: 0, gold: 450 }, g: 1.6, t0: 60, tg: 1.9, unlock: 2, cap: 'keep', ups: ['axes', 'wards'] },
   longhouse:{ name: 'Longhouse', desc: 'Battles start with 1 more villager per level.', max: 3, c: { wood: 300, stone: 200, food: 200, gold: 1200 }, g: 2.2, t0: 300, tg: 2.4, unlock: 3, cap: 'keep', ups: ['kin'] },
   shrine:   { name: 'Shrine of Spirits', desc: 'The shaman deals 10% more damage per level.', max: 10, c: { wood: 200, stone: 250, food: 0, gold: 500 }, g: 1.45, t0: 90, tg: 1.7, unlock: 3, cap: 'keep', ups: ['mastery'] },
+  wall:     { name: 'Walls', desc: 'A wall around the village. Each level adds 10% to your defense against raids.', max: 10, c: { wood: 120, stone: 220, food: 0 }, g: 1.6, t0: 90, tg: 1.75, unlock: 2, cap: 'keep' },
+  barracks: { name: 'Barracks', desc: 'Trains troops with food. Troops join your marches and defend the village from raids. Each level holds 15 more troops and makes them 8% stronger. Tap Open to train.', max: 10, c: { wood: 200, stone: 140, food: 120, gold: 300 }, g: 1.55, t0: 120, tg: 1.75, unlock: 3, cap: 'keep', open: 'army' },
+  tower:    { name: 'Watchtower', desc: 'Archers on the tower defend the village (+150 defense per level) and spot raids 15 min sooner per level.', max: 10, c: { wood: 220, stone: 260, food: 0, gold: 400 }, g: 1.6, t0: 150, tg: 1.75, unlock: 4, cap: 'keep' },
   warhall:  { name: 'War Hall', desc: 'Lets you bring a third hero into battle.', max: 1, c: { wood: 1500, stone: 1500, food: 1000, gold: 6000 }, g: 1, t0: 1800, tg: 1, unlock: 4, cap: 'keep', ups: ['slot3'] },
 };
-export const VB_ORDER = ['keep', 'lumber', 'quarry', 'farm', 'store', 'market', 'forge', 'altar', 'tavern', 'hearth', 'workshop', 'longhouse', 'shrine', 'warhall'];
+export const VB_ORDER = ['keep', 'lumber', 'quarry', 'farm', 'store', 'market', 'forge', 'altar', 'tavern', 'hearth', 'workshop', 'longhouse', 'shrine', 'wall', 'barracks', 'tower', 'warhall'];
 // which camp plot each building stands on in the 3D village (0-5 inner ring, 6-15 outer ring; camera looks from +z)
-export const VB_PLOT = { keep: 13, shrine: 14, tavern: 12, forge: 15, market: 6, store: 7, quarry: 10, lumber: 11, farm: 0, altar: 1, hearth: 2, workshop: 3, warhall: 4, longhouse: 5 };   // 8 and 9 (in front, under the Battle button) stay empty
+export const VB_PLOT = { keep: 13, shrine: 14, tavern: 12, forge: 15, market: 6, store: 7, quarry: 10, lumber: 11, farm: 0, altar: 1, hearth: 2, workshop: 3, warhall: 4, longhouse: 5, barracks: 8, tower: 9 };
+// the Walls ring the village (radius WALL_R) with the gate in front, facing the camera
+export const WALL_R = 9.8, WALL_GATE = { x: 0, z: WALL_R };   // 8 and 9 (in front, under the Battle button) stay empty
 export const KEEP_STAGE = [0, 0, 3, 6, 11, 14, 18, 21, 24, 27, 30];      // campaign stage reached needed to raise the Keep to level L
 export const vCost = (id, lv) => { const B = VB[id], k = Math.pow(B.g, lv), o = {}; for (const r of [...VRES, 'gold']) if (B.c[r]) o[r] = Math.round(B.c[r] * k / 10) * 10; return o; };
 export const vTime = (id, lv) => Math.round(Math.min(12 * 3600, VB[id].t0 * Math.pow(VB[id].tg, lv)));
@@ -379,3 +384,23 @@ export const STAFFS = {
   sun:     { name: 'Sun Staff', gems: 1000, w: 'staffD', bonus: '+5% bolt damage, +3% attack speed', bolt: 5, rate: 3 },
 };
 export const RESPEC_GEMS = 100;
+
+// ---------- part 3: troops, walls, raids ----------
+export const TROOPS = {
+  spear:  { name: 'Spearman', atk: 6, def: 12, c: { food: 40, wood: 15 }, t: 30, lv: 1, desc: 'Cheap and sturdy. Best on the walls.' },
+  archer: { name: 'Archer', atk: 10, def: 8, c: { food: 50, wood: 30 }, t: 45, lv: 3, desc: 'Good on marches, fine on the walls.' },
+  knight: { name: 'Knight', atk: 24, def: 20, c: { food: 120, stone: 40, gold: 150 }, t: 120, lv: 6, desc: 'Costly, strong at everything.' },
+};
+export const TROOP_IDS = Object.keys(TROOPS);
+export const troopCap = (blv) => 15 * blv;
+export const troopK = (blv) => 1 + 0.08 * Math.max(0, blv - 1);
+export const WALL_PCT = 10;                                   // % defense per wall level
+export const towerDef = (lv) => 150 * lv;
+export const HERO_DEF = 0.5;                                  // heroes at home add half their power to the defense
+export const RAID_FIRST = 2 * 3600e3;                         // first raid 2 h after your first world win
+export const RAID_GAP = [10, 16];                             // hours between raids
+export const raidWarn = (towerLv) => (90 + 15 * towerLv) * 60e3;
+export const raidLords = (stage, beaten) => LORDS.filter(L => !beaten[L.id] && 3 * L.lv - 2 <= stage);
+export const raidPower = (L, strikes, plot) => Math.round(600 * Math.pow(1.115, 3 * L.lv - 3) * Math.min(1.2, 0.55 + 0.1 * strikes) * (plot ? 0.8 : 1) / 10) * 10;
+export const RAID_LOSS = { res: 0.25, gold: 0.1, goldCap: (lv) => 600 * lv, troops: 0.5 };
+export const raidReward = (L, battle) => { const k = battle ? 2 : 1; return { gold: 300 * L.lv * k, souls: (4 + L.lv) * k, food: 80 * L.lv * k }; };

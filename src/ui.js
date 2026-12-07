@@ -3,6 +3,7 @@ import { VERSION, HEROES, HERO_IDS, BUILDINGS, BUILD_ORDER, DIFFS, SHAMAN, FEED,
   GEAR_SLOTS, GEAR_RNAME, GEAR_RCOL, GEAR_MAXLV, gearLvCost, gearStats, CHAPTERS, STAGES, stageInfo, recPower, BLESSINGS, RUSH, MODE_UNLOCK, endlessReward, rushReward, WIN_GEMS,
   VB, VB_ORDER, VRES, vRate, storeCap, vCapLv, KEEP_STAGE, BUILDER2_GEMS, V_HOURS,
   LORDS, PLOT_KIND, nodePower, nodeReward, WORLD_UNLOCK_KEEP, EMBLEM_BONUS,
+  TROOPS, TROOP_IDS, troopCap, troopK, WALL_PCT, towerDef, HERO_DEF, raidReward, RAID_LOSS,
   SHAMAN_MAX_LV, shamanLvCost, shamanMul, talentPoints, TALENTS, BRANCHES, SKILL2, MASKS, STAFFS, RESPEC_GEMS } from './data.js';
 import { villagerCap, canAfford, costOf } from './sim.js';
 import * as M from './meta.js';
@@ -68,6 +69,7 @@ export function init(a) {
   <div class="hf-scr pg3" id="hf-village"><div id="hf-vlab"></div><div class="hd"><button class="back" data-home>${SVG.back}</button><span class="ribbon">Village</span><div class="vres" id="hf-vres2"></div><div class="curs" data-curs></div></div>
     <button class="bchip" id="hf-bchip2"></button><div class="vbtns"><button class="B o sm" id="hf-vcall">Collect all</button><button class="B sm" id="hf-vlist">Buildings</button></div><div class="whint">Drag to look around · tap a building</div></div>
   ${page('shaman', 'Shaman', `<div class="P hf-shl" id="hf-shl"></div><div style="flex:1;display:flex;flex-direction:column;gap:8px;min-width:0"><div class="tabs" id="hf-shtabs"></div><div class="P2 scroll" id="hf-shb" style="flex:1;padding:8px"></div></div>`)}
+  ${page('army', 'Barracks', `<div class="P hf-arl" id="hf-arl"></div><div class="P2 scroll" id="hf-arr" style="flex:1;padding:10px;display:flex;flex-direction:column;gap:8px"></div>`)}
   ${page('tribe', 'Village', `<div class="scroll" style="flex:1;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;align-content:start" id="hf-tribev"></div>`)}
   <div class="hf-scr" id="hf-hud">
     <div class="tl"><div class="phase" id="hf-ph"><span class="pi" id="hf-phi"></span><span id="hf-pht"></span><span class="pb"><i id="hf-pb"></i></span></div>
@@ -105,7 +107,7 @@ export function init(a) {
   $('#hf-wtog').onclick = () => { app.sfx.tap(); $('#hf-world').classList.toggle('closed'); };
   press($('#hf-nova'), () => app.act('nova')); press($('#hf-s2'), () => app.act('s2')); press($('#hf-feed'), () => app.act('feed')); press($('#hf-skip'), () => app.act('skip'));
   press($('#hf-spd'), () => { app.sfx.tap(); app.cycleSpeed(); }); press($('#hf-pause'), () => { app.sfx.tap(); openPause(); });
-  setInterval(() => { if (cur === 'home') homeTick(); if (cur === 'shop') shopTick(); const dm = $('#hf-mdeal.on [data-hot]'); if (dm) { const left = +dm.dataset.hot - Date.now(); dm.textContent = `Ends in ${mmss(left)}`; if (left <= 0) closeModal('deal'); } }, 1000);
+  setInterval(() => { if (cur === 'home') homeTick(); if (cur === 'shop') shopTick(); if (cur === 'army') armyTick(); const dm = $('#hf-mdeal.on [data-hot]'); if (dm) { const left = +dm.dataset.hot - Date.now(); dm.textContent = `Ends in ${mmss(left)}`; if (left <= 0) closeModal('deal'); } }, 1000);
 }
 const page = (id, title, body) => `<div class="hf-scr pg" id="hf-${id}"><div class="hd"><button class="back" data-home>${SVG.back}</button><span class="ribbon">${title}</span><div class="curs" data-curs></div></div><div class="bd">${body}</div></div>`;
 const modal = (id, title) => `<div class="M" id="hf-m${id}"><div class="P"><span class="ribbon" ${title ? '' : 'style="display:none"'}>${title}</span><button class="xb">${SVG.x}</button><div class="mb"></div></div></div>`;
@@ -121,7 +123,7 @@ let cur = '';
 export function show(name) {
   cur = name; $$('.hf-scr').forEach(s => s.classList.toggle('on', s.id === 'hf-' + name));
   if (name !== 'hud') curs();
-  ({ home, map, heroes, armory, summon: summonPage, shop, quests, pass, tribe, world, village: villageView, shaman: shamanPage }[name] || (() => {}))();
+  ({ home, map, heroes, armory, summon: summonPage, shop, quests, pass, tribe, world, village: villageView, shaman: shamanPage, army: armyPage }[name] || (() => {}))();
   app.onScreen && app.onScreen(name);
 }
 export const screen = () => cur;
@@ -143,6 +145,7 @@ function homeTick() {
   { const now = Date.now(), F = M.flash(m, now), D = M.popDeal(m, now) || F, b = $('.ib[data-go="shop"]'); let c = b.querySelector('.hf-flc');
     if (D && !c) { c = h('<span class="hf-flc"></span>'); b.appendChild(c); } if (!D && c) c.remove(); if (D) c.textContent = `${D === F ? 'FLASH' : 'DEAL'} ${mmss(D.ends - now)}`;
     if (D && !$('.M.on') && ((D === F && !m.flash.seen) || (D !== F && !m.pop.seen))) maybeDeal(); }
+  { const rc = m.world.raid.cur, b = $('#hf-worldb'); let c = b.querySelector('.hf-flc'); if (rc && !c) { c = h('<span class="hf-flc"></span>'); b.appendChild(c); } if (!rc && c) c.remove(); if (rc) c.textContent = `RAID ${dur((rc.arrive - Date.now()) / 1000)}`; if (rc && !rc.seen) raidAlert(); }
   const show2 = ['wood', 'stone', 'food', 'gold'].filter(k => P[k] >= 1);
   $('#hf-afk').style.display = 'none';
   $('#hf-vres').innerHTML = VRES.map(k => `<span class="pill nop ${m.village.res[k] >= cap ? 'full' : ''}"><img src="${IMG(k)}">${fmt(m.village.res[k])}<small>/${fmt(cap)}</small></span>`).join('');
@@ -457,6 +460,9 @@ function vEffect(id, lv, m) {
     case 'hearth': return `Battles: +${10 * lv} max fuel, +${15 * lv} wood`;
     case 'workshop': return `Battles: +${8 * lv}% chopping, +${12 * lv}% building health`;
     case 'longhouse': return `Battles: +${lv} villager${lv > 1 ? 's' : ''}`;
+    case 'wall': return `Defense +${WALL_PCT * lv}%`;
+    case 'barracks': return `${troopCap(lv)} troops, ${Math.round((troopK(lv) - 1) * 100)}% stronger`;
+    case 'tower': return `+${fmt(towerDef(lv))} defense, raids seen ${15 * lv} min sooner`;
     case 'shrine': return `Battles: +${10 * lv}% shaman damage`;
     case 'warhall': return 'Bring a third hero into battle';
   }
@@ -613,6 +619,69 @@ function shamanPage() {
   }
 }
 
+// ---------------------------------------------------------------- army (Barracks): train troops, see your defense
+const TIMG = { spear: 'tr_spear', archer: 'tr_archer', knight: 'tr_knight' }, TPL = { spear: 'spearmen', archer: 'archers', knight: 'knights' };
+let arSig = '';
+const armySig = (m) => JSON.stringify([m.army.home, m.army.q.map(b => [b.k, b.n]), m.village.b.barracks, m.village.res, m.gold, m.gems >= M.trainSpeedCost(m), !!m.world.raid.cur]);
+function armyTick() { const m = app.meta; if (armySig(m) !== arSig) { armyPage(); return; } const q = $('#hf-arq'); if (q) { const left = M.trainLeft(m); q.querySelector('span').textContent = `${M.troopsQueued(m)} in training · ${dur(left / 1000)}`; const g = M.trainSpeedCost(m); const b = $('#hf-arsp'); if (b) b.innerHTML = g ? `Finish ${I('gems')}${g}` : 'Finish (free)'; } const rt = $('#hf-artm'); if (rt && m.world.raid.cur) rt.textContent = dur((m.world.raid.cur.arrive - Date.now()) / 1000); }
+function armyPage() {
+  const m = app.meta, v = m.village, bl = v.b.barracks || 0; arSig = armySig(m);
+  const tdef = M.armyDef(m), tw = towerDef(v.b.tower || 0), wl = WALL_PCT * (v.b.wall || 0), hero = Math.round(HERO_DEF * M.teamPower(m)), cur2 = m.world.raid.cur, L = M.raidLord(m);
+  $('#hf-arl').innerHTML = `<div class="sub">Defense power</div><div class="pow"><img src="${IMG('power')}">${fmt(M.defPower(m))}</div>
+    <div class="stat"><span>Troops</span><b>${fmt(tdef)}</b></div><div class="stat"><span>Watchtower</span><b>${fmt(tw)}</b></div><div class="stat"><span>Walls</span><b>+${wl}%</b></div><div class="stat"><span>Heroes (half)</span><b>${fmt(hero)}</b></div>
+    <div class="sub" style="margin-top:6px">March bonus</div><div class="stat"><span>Troop attack</span><b>+${fmt(M.armyAtk(m))}</b></div>
+    ${cur2 ? `<div class="hf-raidbox"><b>${L.name} is coming</b><div class="sub">to your ${cur2.target === 'village' ? 'village' : 'land'} in <span id="hf-artm">${dur((cur2.arrive - Date.now()) / 1000)}</span></div><div class="sub">Raid ${fmt(cur2.power)} · hold ${Math.round(M.raidChance(m) * 100)}%</div></div>` : ''}`;
+  const room = M.armyRoom(m), cap = M.armyCap(m), n = M.troopsHome(m), away = M.troopsAway(m);
+  $('#hf-arr').innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><span>Troops <b>${n}</b>${away ? ` <span class="sub">(+${away} marching)</span>` : ''} / ${cap}</span><span class="sub">Barracks level ${bl}</span></div>
+    ${m.army.q.length ? `<div style="display:flex;gap:8px;align-items:center"><div class="sbar" id="hf-arq" style="flex:1;height:16px"><i style="width:100%;background:linear-gradient(#ffd27a,#c88a1c)"></i><span>${M.troopsQueued(m)} in training · ${dur(M.trainLeft(m) / 1000)}</span></div><button class="B p sm" id="hf-arsp">${M.trainSpeedCost(m) ? `Finish ${I('gems')}${M.trainSpeedCost(m)}` : 'Finish (free)'}</button></div>` : ''}
+    ${TROOP_IDS.map(k => { const T = TROOPS[k], locked = bl < T.lv, K = troopK(bl);
+      return `<div class="hf-troop ${locked ? 'lock' : ''}"><img src="${IMG(TIMG[k])}"><div style="flex:1;min-width:0"><div class="T" style="font-size:16px">${T.name} <span class="sub">x${m.army.home[k]}</span></div><div class="sub" style="font-size:11px">${T.desc} Attack ${Math.round(T.atk * K)} · defense ${Math.round(T.def * K)} · ${T.t}s each</div><div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:2px">${costPills(m, M.trainCost(k, 1))}</div></div>
+        ${locked ? `<span class="sub">Barracks ${T.lv}</span>` : [1, 5, 10].map(q => `<button class="B ${M.trainCan(m, k, q) ? 'off' : 'g'} sm" data-tr="${k}" data-n="${q}">+${q}</button>`).join('')}</div>`; }).join('')}
+    ${room <= 0 && bl ? '<div class="sub">The Barracks is full: raise it to hold more troops.</div>' : ''}`;
+  $$('#hf-arr [data-tr]').forEach(b => b.onclick = () => { const k = b.dataset.tr, q = +b.dataset.n, why = M.trainCan(m, k, q); if (why) { app.sfx.deny(); toast(why); return; } M.train(m, k, q); app.sfx.build(); app.saveMeta(); curs(); armyPage(); });
+  const sp = $('#hf-arsp'); if (sp) sp.onclick = () => { if (!M.trainSpeed(m)) { app.sfx.deny(); toast('Not enough gems'); return; } app.sfx.ssr(); app.saveMeta(); curs(); armyPage(); };
+}
+// a raid is on its way: shown once when you are on a menu
+export function raidAlert() {
+  const m = app.meta, c = m.world.raid.cur, L = M.raidLord(m); if (!c || c.seen || $('.M.on') || cur === 'hud') return;
+  c.seen = true; app.saveMeta(); const ch = M.raidChance(m), tn = c.target !== 'village' && M.wNode(m, c.target);
+  openModal('wrep', `<div style="text-align:center;min-width:min(500px,80vw)"><div class="T" style="font-size:26px;color:${L.color}">${L.name} is coming!</div>
+    <div class="sub">Their army reaches ${tn ? `your ${wName(tn)}` : 'your village'} in <b>${dur((c.arrive - Date.now()) / 1000)}</b>.</div>
+    <div class="clash" style="margin:8px 0"><div class="cside"><img src="${VIMG('wall')}"><b>Your defense</b><div class="pow">${fmt(M.defPower(m))}</div></div><div class="vs T">VS</div><div class="cside"><img src="${IMG('w_castle_' + L.id)}"><b>Raid</b><div class="pow">${fmt(c.power)}</div></div></div>
+    <div class="sub">Chance to hold: <b style="color:${ch >= 0.7 ? '#8cf05a' : ch >= 0.4 ? '#ffd257' : '#ff8a7a'}">${Math.round(ch * 100)}%</b>. If it falls you lose ${tn ? 'that land' : `${RAID_LOSS.res * 100}% of your wood, stone and food and some gold`}, and half the troops at home.</div>
+    <div class="sub">Train troops and raise Walls and the Watchtower, or fight the raid yourself: win the battle and the raid is stopped, with double rewards.</div>
+    <div style="display:flex;gap:8px;justify-content:center;margin-top:8px"><button class="B r" id="hf-rdf">Defend (battle)</button><button class="B p sm" id="hf-rar">Barracks</button><button class="B x sm" id="hf-rok">Later</button></div></div>`, 'Raid!');
+  $('#hf-rdf').onclick = () => { app.sfx.tap(); $('#hf-mwrep').classList.remove('on'); app.startRaid(); };
+  $('#hf-rar').onclick = () => { app.sfx.tap(); $('#hf-mwrep').classList.remove('on'); show(M.vLv(m, 'barracks') ? 'army' : 'village'); };
+  $('#hf-rok').onclick = () => { app.sfx.tap(); $('#hf-mwrep').classList.remove('on'); };
+  app.sfx.deny();
+}
+const troopLine = (o) => Object.entries(o || {}).filter(([, n]) => n).map(([k, n]) => `${n} ${n > 1 ? TPL[k] : TROOPS[k].name.toLowerCase()}`).join(', ');
+function raidReport(r) {
+  const m = app.meta, L = lordOf(r.lord), tn = r.target !== 'village' && M.wNode(m, r.target);
+  openModal('wrep', `<div style="text-align:center;min-width:min(480px,80vw)"><div class="sub">Raid by ${L.name} on ${tn ? `your ${wName(tn)}` : 'your village'}</div>
+    <div class="T rres" style="font-size:30px;color:${r.won ? '#ffd257' : '#ff8a7a'};animation-delay:.2s">${r.won ? 'Raid held!' : 'The raid broke through'}</div>
+    <div class="sub" style="font-size:12px">${r.battle ? 'You beat them in battle.' : `Chance to hold was ${Math.round(r.chance * 100)}%.`}${troopLine(r.lost) ? ` Lost: ${troopLine(r.lost)}.` : ''}${r.retaken ? ` ${wName(M.wNode(m, r.retaken))} was taken back.` : ''}</div>
+    ${r.stolen ? `<div class="sub" style="color:#ff8a7a">Stolen:</div><div class="rw" style="margin:4px 0">${Object.entries(r.stolen).map(([k, n], i) => `<div class="rwi" style="animation-delay:${0.4 + i * 0.08}s"><img src="${IMG(k)}"><b>-${fmt(n)}</b></div>`).join('')}</div>` : ''}
+    <div class="rw" style="margin:6px 0">${r.rw.map((x, i) => `<div class="rwi" style="animation-delay:${0.4 + i * 0.08}s"><img src="${IMG(RW_IMG[x.k] || x.k)}"><b>${fmt(x.n)}</b></div>`).join('')}</div>
+    <button class="B g" id="hf-wrok">OK</button></div>`, 'Raid report');
+  $('#hf-wrok').onclick = () => { app.sfx.tap(); $('#hf-mwrep').classList.remove('on'); setTimeout(showReports, 200); if (cur === 'world') world(); };
+  setTimeout(() => r.won ? app.sfx.win() : app.sfx.lose(), 500);
+}
+// end of a raid battle
+export function endRaid(S, res) {
+  const L = res.lord, c = app.meta.world.raid.cur;
+  openModal('end', `${res.won ? '<div class="rays" style="inset:-30%"></div>' : ''}<div style="text-align:center;min-width:min(520px,80vw)">
+    <div class="T" style="font-size:30px;color:${res.won ? '#ffd257' : '#b9b2d6'}">${res.won ? 'Raid stopped!' : 'They got past you'}</div>
+    <div class="sub">${res.won ? `${L ? L.name : 'The lord'}'s army runs home. Double rewards.` : c ? `Your defenders will still meet the raid when it arrives in ${dur((c.arrive - Date.now()) / 1000)}. Train troops or try again.` : ''}</div>
+    <div class="rw" style="margin:10px 0">${res.rw.map((x, i) => `<div class="rwi" style="animation-delay:${i * 0.08}s"><img src="${IMG(RW_IMG[x.k] || x.k)}"><b>${fmt(x.n)}</b></div>`).join('')}</div>
+    <div style="display:flex;gap:10px;justify-content:center"><button class="B x sm" id="hf-eh">Home</button>${!res.won && c ? '<button class="B r" id="hf-ea">Try again</button>' : ''}</div></div>`, '');
+  $('#hf-mend .xb').style.display = 'none';
+  const close = () => $('#hf-mend').classList.remove('on');
+  $('#hf-eh').onclick = () => { app.sfx.tap(); close(); app.toHome(); };
+  const a = $('#hf-ea'); if (a) a.onclick = () => { app.sfx.tap(); close(); app.startRaid(); };
+}
+
 // ---------------------------------------------------------------- HUD
 let heroEls = [], sheetPlot = -1, last = {};
 export function hudStart(S) {
@@ -755,11 +824,11 @@ const wIcon = (n) => n.t === 'capital' ? `assets/ui/w_castle_${n.lord}.png` : n.
 const lordOf = (id) => LORDS.find(L => L.id === id);
 const wName = (n) => n.t === 'capital' ? `${lordOf(n.lord).name}'s Castle` : n.t === 'fort' ? `Fort of ${lordOf(n.lord).name}` : n.t === 'lair' ? 'Monster Lair' : PLOT_KIND[n.kind].name;
 let wSig = '';
-const worldSig = (m) => JSON.stringify([m.world.marches.map(x => x.node), m.world.own, m.world.lords, Object.entries(m.world.lairAt).filter(([, t]) => t > Date.now()).map(([k]) => k), m.world.reports.filter(r => !r.seen).length, m.village.b.keep, M.teamPower(m)]);
+const worldSig = (m) => JSON.stringify([!!m.world.raid.cur, m.army.home, m.world.marches.map(x => x.node), m.world.own, m.world.lords, Object.entries(m.world.lairAt).filter(([, t]) => t > Date.now()).map(([k]) => k), m.world.reports.filter(r => !r.seen).length, m.village.b.keep, M.teamPower(m)]);
 // every second: timers in place; rebuild the side panel only when the map state changed
 function worldTick() {
   const m = app.meta; if (worldSig(m) !== wSig) { world(); return; }
-  const now = Date.now();
+  const now = Date.now(); { const t = $('#hf-wrt'); if (t && m.world.raid.cur) t.textContent = dur((m.world.raid.cur.arrive - now) / 1000); }
   m.world.marches.forEach((x, i) => { const t = $(`#hf-wtm${i}`), sp = $(`#hf-wside [data-wsp="${x.node}"]`); if (t) t.textContent = dur((x.until - now) / 1000);
     if (sp) { const g = M.wSpeedCost(m, x.node, now); const html = g ? `${I('gems')}${g}` : 'Now'; if (sp.innerHTML !== html) sp.innerHTML = html; } });
 }
@@ -767,13 +836,15 @@ function world() {
   const m = app.meta, w = m.world, now = Date.now(); wSig = worldSig(m); wlabSig = {};
   app.worldSync && app.worldSync();
   const slots = M.wSlots(m), unseen = w.reports.filter(r => !r.seen).length;
-  $('#hf-wside').innerHTML = `<div class="sub">Team power</div><div class="pow"><img src="${IMG('power')}">${fmt(M.teamPower(m))}</div>
+  const rc = w.raid.cur, rL = M.raidLord(m);
+  $('#hf-wside').innerHTML = `${rc ? `<div class="hf-raidbox"><b style="color:${rL.color}">${rL.name}</b> raids your ${rc.target === 'village' ? 'village' : 'land'} in <b id="hf-wrt">${dur((rc.arrive - now) / 1000)}</b><div class="sub">Hold ${Math.round(M.raidChance(m) * 100)}%</div><button class="B r sm" id="hf-wrd">Defend</button></div>` : ''}<div class="sub">Team power</div><div class="pow"><img src="${IMG('power')}">${fmt(M.teamPower(m))}</div><div class="sub">Defense ${fmt(M.defPower(m))}</div>
     <div class="sub" style="margin-top:6px">Armies ${w.marches.length}/${slots}</div>${w.marches.map((x, i) => { const n = M.wNode(m, x.node), g = M.wSpeedCost(m, x.node, now); return `<div class="wmar"><img src="${wIcon(n)}"><span>${wName(n)} <small id="hf-wtm${i}">${dur((x.until - now) / 1000)}</small></span><button class="B p sm" data-wsp="${n.id}">${g ? `${I('gems')}${g}` : 'Now'}</button></div>`; }).join('') || '<div class="sub" style="font-size:11px">Tap a place on the map to send your heroes.</div>'}
     <div class="sub" style="margin-top:6px">Lords</div>${LORDS.map(L => { const left = M.lordLeft(m, L.id), dead = w.lords[L.id]; return `<button class="wlord" data-lord="${L.id}" style="--c:${L.color}"><b>${L.name}</b><small>${dead ? `Defeated · heroes +${EMBLEM_BONUS}%` : left ? `${left} fort${left > 1 ? 's' : ''} left` : 'Castle open to siege'}</small></button>`; }).join('')}
     <button class="B sm ${unseen ? 'o' : 'x'}" id="hf-wreps" style="margin-top:6px">Reports${unseen ? ` (${unseen})` : ''}</button>`;
   $$('#hf-wside [data-wsp]').forEach(b => b.onclick = () => { const reps = M.wSpeed(m, b.dataset.wsp); if (!reps) { app.sfx.deny(); toast('Not enough gems'); return; } app.saveMeta(); curs(); showReports(); world(); });
   $$('#hf-wside [data-lord]').forEach(b => b.onclick = () => { app.sfx.tap(); const cap = M.worldNodes(m).find(n => n.t === 'capital' && n.lord === b.dataset.lord); app.worldFocus && app.worldFocus(cap.id); });
   $('#hf-wreps').onclick = () => { app.sfx.tap(); reportList(); };
+  const wrd = $('#hf-wrd'); if (wrd) wrd.onclick = () => { app.sfx.tap(); if (w.raid.cur) { w.raid.cur.seen = false; raidAlert(); } };
 }
 // chips over the world nodes: level, win chance, timers; positions every frame, contents only when they change
 let wlab = {}, wlabSig = {};
@@ -791,8 +862,9 @@ export function wLabels(pos) {
     el.innerHTML = `<span class="lv">${n.lv}</span>${n.t === 'capital' ? `<b>${lordOf(n.lord).name.split(' ').pop()}</b>` : ''}${march ? `<small class="tm">${dur((march.until - now) / 1000)}</small>` : empty ? '<small>empty</small>' : ch >= 0 ? `<small style="color:${ch >= 0.7 ? '#8cf05a' : ch >= 0.4 ? '#ffd257' : '#ff8a7a'}">${Math.round(ch * 100)}%</small>` : ''}`;
   }
 }
+let sendTroops = true;
 export function openNode(id) {
-  const m = app.meta, w = m.world, n = M.wNode(m, id), now = Date.now(), c = M.wCan(m, id, now), own = w.own[id] === 'you' || (n.t === 'capital' && w.lords[n.lord]);
+  const m = app.meta, w = m.world, n = M.wNode(m, id), now = Date.now(), withT = sendTroops && M.troopsHome(m) > 0 && n.t !== 'capital', c = M.wCan(m, id, now, withT), own = w.own[id] === 'you' || (n.t === 'capital' && w.lords[n.lord]);
   const R = nodeReward(n), rwP = [...['gems', 'gold', 'wood', 'stone', 'food', 'scrolls'].filter(k => R[k]).map(k => `<span class="pill nop" style="height:26px"><img src="${IMG(k)}">${fmt(R[k])}</span>`), R.gear ? `<span class="pill nop" style="height:26px"><img src="${IMG('w_E')}">${R.gear} gear</span>` : ''].join('');
   const P = M.vPending(m, now).by['w:' + id] || 0, prodK = n.t === 'plot' ? PLOT_KIND[n.kind].prod : n.t === 'fort' ? 'gold' : null;
   const chCol = c.chance >= 0.7 ? '#8cf05a' : c.chance >= 0.4 ? '#ffd257' : '#ff8a7a';
@@ -804,23 +876,25 @@ export function openNode(id) {
       ${own ? `<div style="color:#8cf05a">Yours${prodK && n.t !== 'capital' ? ` · ${fmt(M.wRate(n))} ${prodK}/h` : ''}</div>${prodK && n.t !== 'capital' ? `<div style="display:flex;gap:8px;align-items:center"><span class="sub">Ready: ${fmt(P)} ${prodK}</span><button class="B ${P >= 1 ? 'o' : 'off'} sm" id="hf-wcol">Collect</button></div>` : ''}`
       : `<div style="display:flex;gap:16px;align-items:center"><div><div class="sub">Your power</div><div class="pow">${fmt(c.power)}</div></div><div><div class="sub">Enemy</div><div class="pow">${fmt(c.enemy)}</div></div>${c.siege ? '' : `<div><div class="sub">Win chance</div><div class="T" style="font-size:20px;color:${chCol}">${Math.round(c.chance * 100)}%</div></div>`}</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">${rwP}</div>
+      ${!c.siege && M.troopsHome(m) > 0 ? `<button class="hf-ttog ${withT ? 'on' : ''}" id="hf-wtt"><i></i>Send ${M.troopsHome(m)} troops (+${fmt(M.armyAtk(m))} power, some may fall)</button>` : ''}
       <div style="display:flex;gap:8px;align-items:center">${c.siege ? `<button class="B ${c.ok ? 'r' : 'off'}" id="hf-wgo">Siege</button>` : `<button class="B ${c.ok ? 'g' : 'off'}" id="hf-wgo">Attack · ${dur(c.time)}</button>`}${!c.ok ? `<span style="color:#ff8a7a;font-size:13px">${c.why}</span>` : ''}</div>`}
     </div></div>`, '');
   const go = $('#hf-wgo'); if (go) go.onclick = () => { if (!c.ok) { app.sfx.deny(); toast(c.why); return; }
     if (c.siege) { app.sfx.tap(); $('#hf-mwnode').classList.remove('on'); app.startSiege(id); return; }
-    if (M.wMarch(m, id)) { app.sfx.build(); app.saveMeta(); $('#hf-mwnode').classList.remove('on'); toast(`Your heroes march to the ${wName(n)}`); world(); } };
+    if (M.wMarch(m, id, Date.now(), withT)) { app.sfx.build(); app.saveMeta(); $('#hf-mwnode').classList.remove('on'); toast(`Your heroes march to the ${wName(n)}`); world(); } };
+  const tt = $('#hf-wtt'); if (tt) tt.onclick = () => { app.sfx.tap(); sendTroops = !sendTroops; openNode(id); };
   const cl = $('#hf-wcol'); if (cl) cl.onclick = () => { const got = M.vCollect(m, Date.now(), 'w:' + id), list = Object.entries(got).map(([k, n2]) => ({ k, n: n2 })); if (!list.length) { app.sfx.deny(); toast('Nothing yet, or the Storehouse is full'); return; } app.sfx.buy(); app.saveMeta(); rewards(list, 'Collected'); openNode(id); curs(); };
 }
 // battle report: the two sides' power bars clash, then the result
 export function showReports() {
   const m = app.meta, r = m.world.reports.find(x => !x.seen); if (!r || $('#hf-mwrep').classList.contains('on')) return;
-  r.seen = true; app.saveMeta(); const n = M.wNode(m, r.node);
+  r.seen = true; app.saveMeta(); if (r.raid) return raidReport(r); const n = M.wNode(m, r.node);
   const you = r.won ? Math.max(8, Math.round((1 - (1 - r.chance) * 0.8) * 100 - 40)) : 0, them = r.won ? 0 : Math.max(8, Math.round(r.chance * 60));
   openModal('wrep', `<div style="text-align:center;min-width:min(480px,80vw)">
     <div class="sub">${wName(n)} · level ${n.lv}</div>
     <div class="clash"><div class="cside"><img src="${VIMG('keep')}"><div class="cb you"><i style="--to:${you}%"></i></div><b>Your heroes</b></div><div class="vs T">VS</div><div class="cside"><img src="${wIcon(n)}"><div class="cb them"><i style="--to:${them}%"></i></div><b>${n.lord ? lordOf(n.lord).name : n.t === 'lair' ? 'Monsters' : 'Guards'}</b></div></div>
     <div class="T rres" style="font-size:30px;color:${r.won ? '#ffd257' : '#ff8a7a'}">${r.won ? 'Victory!' : 'Defeat'}</div>
-    <div class="sub" style="font-size:12px">${r.won ? (n.t === 'plot' || n.t === 'fort' ? 'It is yours now: collect its income from the village.' : 'Loot taken.') : `Win chance was ${Math.round(r.chance * 100)}%. Raise your power and try again.`}</div>
+    <div class="sub" style="font-size:12px">${r.won ? (n.t === 'plot' || n.t === 'fort' ? 'It is yours now: collect its income from the village.' : 'Loot taken.') : `Win chance was ${Math.round(r.chance * 100)}%. Raise your power and try again.`}${troopLine(r.lost) ? ` Troops lost: ${troopLine(r.lost)}.` : ''}</div>
     <div class="rw" style="margin:8px 0">${r.rw.map((x, i) => x.k === 'gear' ? `<div class="rwi gt g${x.g.rar}" style="animation-delay:${1.4 + i * 0.08}s;width:66px;height:70px"><img src="${gearImg(x.g)}"><b style="font-size:10px;color:${GEAR_RCOL[x.g.rar]}">${GEAR_RNAME[x.g.rar]}</b></div>` : `<div class="rwi" style="animation-delay:${1.4 + i * 0.08}s"><img src="${IMG(RW_IMG[x.k] || x.k)}"><b>${fmt(x.n)}</b></div>`).join('')}</div>
     <button class="B g" id="hf-wrok">OK</button></div>`, 'Battle report');
   $('#hf-wrok').onclick = () => { app.sfx.tap(); $('#hf-mwrep').classList.remove('on'); setTimeout(showReports, 200); if (cur === 'world') world(); };
@@ -828,7 +902,7 @@ export function showReports() {
 }
 function reportList() {
   const m = app.meta, L = m.world.reports;
-  openModal('wrep', `<div style="min-width:min(480px,80vw);max-height:60vh;overflow:auto;display:flex;flex-direction:column;gap:6px">${L.map(r => { const n = M.wNode(m, r.node); return `<div class="P2" style="display:flex;align-items:center;gap:8px;padding:6px"><img src="${wIcon(n)}" style="width:40px;height:40px"><div style="flex:1"><b>${wName(n)}</b> <span class="sub">lv ${n.lv}</span><div class="sub" style="font-size:11px">${new Date(r.at).toLocaleString()}</div></div><b style="color:${r.won ? '#8cf05a' : '#ff8a7a'}">${r.won ? 'Victory' : 'Defeat'}</b></div>`; }).join('') || '<div class="sub">No battles yet.</div>'}</div><div style="text-align:center;margin-top:8px"><button class="B g sm" id="hf-wrok">Close</button></div>`, 'Reports');
+  openModal('wrep', `<div style="min-width:min(480px,80vw);max-height:60vh;overflow:auto;display:flex;flex-direction:column;gap:6px">${L.map(r => { if (r.raid) { const Lr = lordOf(r.lord); return `<div class="P2" style="display:flex;align-items:center;gap:8px;padding:6px"><img src="${VIMG('wall')}" style="width:40px;height:40px"><div style="flex:1"><b>Raid by ${Lr.name}</b><div class="sub" style="font-size:11px">${new Date(r.at).toLocaleString()}</div></div><b style="color:${r.won ? '#8cf05a' : '#ff8a7a'}">${r.won ? 'Held' : 'Lost'}</b></div>`; } const n = M.wNode(m, r.node); return `<div class="P2" style="display:flex;align-items:center;gap:8px;padding:6px"><img src="${wIcon(n)}" style="width:40px;height:40px"><div style="flex:1"><b>${wName(n)}</b> <span class="sub">lv ${n.lv}</span><div class="sub" style="font-size:11px">${new Date(r.at).toLocaleString()}</div></div><b style="color:${r.won ? '#8cf05a' : '#ff8a7a'}">${r.won ? 'Victory' : 'Defeat'}</b></div>`; }).join('') || '<div class="sub">No battles yet.</div>'}</div><div style="text-align:center;margin-top:8px"><button class="B g sm" id="hf-wrok">Close</button></div>`, 'Reports');
   $('#hf-wrok').onclick = () => { app.sfx.tap(); $('#hf-mwrep').classList.remove('on'); };
 }
 // end of a siege

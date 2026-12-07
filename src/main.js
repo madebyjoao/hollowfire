@@ -1,5 +1,6 @@
 // Hollowfire — main loop, input, saves, updates.
-import { VERSION, PLOTS, ENEMIES, stageInfo, recPower, BLESSINGS, CHAPTERS, VB, VB_ORDER, VB_PLOT, LORDS, nodeStage } from './data.js';
+import { VERSION, PLOTS, ENEMIES, stageInfo, recPower, BLESSINGS, CHAPTERS, VB, VB_ORDER, VB_PLOT, WALL_GATE, LORDS, nodeStage } from './data.js';
+const vPos = (id) => VB_PLOT[id] !== undefined ? PLOTS[VB_PLOT[id]] : WALL_GATE;
 import { WS } from './worldmap.js';
 import * as Sim from './sim.js';
 import * as R from './render.js';
@@ -19,7 +20,8 @@ const demo = Sim.newRun({ stage: Math.min(meta.stage, 30), diff: 'normal', heroe
 function syncVillage() {
   M.vTick(meta).forEach(id => { UI.toast(`${VB[id].name} reached level ${meta.village.b[id]}!`, 2600); sfx.ssr(); if (id === 'keep' && meta.village.b.keep >= 2) M.popTrigger(meta, 'keep'); saveMeta(); });
   demo.plots.forEach(p => { p.b = null; });
-  for (const id of VB_ORDER) { const lv = meta.village.b[id]; if (lv) demo.plots[VB_PLOT[id]].b = { type: id, lv, hp: 1, max: 1, spent: 0, up: !!M.vJob(meta, id) }; }
+  for (const id of VB_ORDER) { const lv = meta.village.b[id]; if (lv && VB_PLOT[id] !== undefined) demo.plots[VB_PLOT[id]].b = { type: id, lv, hp: 1, max: 1, spent: 0, up: !!M.vJob(meta, id) }; }
+  R.setWalls(meta.village.b.wall || 0, !!M.vJob(meta, 'wall'));
 }
 syncVillage();
 demo.phase = 'day'; demo.pt = 10; demo.plen = 1e9; demo.fuel = 85;
@@ -46,6 +48,7 @@ const app = {
   worldFocus(id) { const o = R.worldObj(id); if (o) { R.cams.world.x = o.x; R.cams.world.z = o.z + 2; } },
   runBless() { return S ? Object.entries(S.bless || {}).filter(([, n]) => n > 0) : []; },
   runMode() { return S ? S.mode : 'stage'; },
+  startRaid() { const c = meta.world.raid.cur; if (!c) return; const L = LORDS.find(x => x.id === c.lord); S = Sim.newRun({ mode: 'siege', siege: { id: 'raid', raid: true, lv: L.lv, stage: Math.max(1, 3 * L.lv - 2), lord: L.id, name: L.name, tint: L.tint }, heroes: M.teamOpts(meta), ups: meta.ups, shaman: M.shamanOpts(meta) }); mode = 'run'; R.prepare(S).then(() => beginRun(false)); },
   startSiege(id) { const n = M.wNode(meta, id), L = LORDS.find(x => x.id === n.lord); S = Sim.newRun({ mode: 'siege', siege: { id, lv: n.lv, stage: nodeStage(n), lord: L.id, name: L.name, tint: L.tint }, heroes: M.teamOpts(meta), ups: meta.ups, shaman: M.shamanOpts(meta), theme: CHAPTERS[Math.min(2, Math.floor((n.lv - 1) / 4))].theme }); UI.toast('Marching to the castle…', 3000); R.prepare(S).then(() => beginRun()); },
   choose(id) { if (S && Sim.choose(S, id)) { sfx.buy(); paused = false; saveRun(); } },
   continueRun() { try { S = Sim.deserialize(localStorage.getItem(M.RUN_KEY)); } catch (e) { S = null; } if (!S) { try { localStorage.removeItem(M.RUN_KEY); } catch (e) { /* */ } UI.show('home'); return; } R.prepare(S).then(() => beginRun(true)); },
@@ -83,6 +86,11 @@ function showChoice() { if (!S || !S.choice) return; if (bot) { Sim.choose(S, S.
 function finishRun() {
   UI.closeSheet();
   const nights = S.won ? S.nights : S.night - 1, stars = Sim.starsOf(S), run = { loot: S.loot, goldK: S.goldK, elites: S.elites, goblins: S.goblins, bossKills: S.bossKills };
+  if (S.mode === 'siege' && S.siege.raid) {
+    const res = M.finishRaidBattle(meta, S.won, S.kills, run);
+    saveMeta(); try { localStorage.removeItem(M.RUN_KEY); } catch (e) { /* */ }
+    S.won ? sfx.win() : sfx.lose(); UI.endRaid(S, res); window.__lastResult = { mode: 'raid', won: S.won, rw: res.rw }; return;
+  }
   if (S.mode === 'siege') {
     const res = M.finishSiege(meta, S.siege.id, S.won, S.kills, run);
     saveMeta(); try { localStorage.removeItem(M.RUN_KEY); } catch (e) { /* */ }
@@ -210,7 +218,7 @@ addEventListener('mouseup', () => { if (!fd || fd.id !== 'm') return; if (!fd.mo
 addEventListener('wheel', (e) => { if (freeOn()) R.zoomBy(1 + Math.sign(e.deltaY) * 0.08); }, { passive: true });
 function freeTap(x, y) {
   const p = R.worldPick(x, y); if (!p) return;
-  if (mode === 'village') { let best = null, bd = 2.4 * 2.4; for (const id of VB_ORDER) { if (!meta.village.b[id]) continue; const q = PLOTS[VB_PLOT[id]], dd = (q.x - p.x) ** 2 + (q.z - p.z) ** 2; if (dd < bd) { bd = dd; best = id; } } if (best) { sfx.tap(); UI.openVB(best); } }
+  if (mode === 'village') { let best = null, bd = 2.4 * 2.4; for (const id of VB_ORDER) { if (!meta.village.b[id]) continue; const q = vPos(id), dd = (q.x - p.x) ** 2 + (q.z - p.z) ** 2; if (dd < bd) { bd = dd; best = id; } } if (best) { sfx.tap(); UI.openVB(best); } }
   else { let best = null, bd = 2.6 * 2.6; for (const [id, o] of Object.entries(R.worldObjs())) { const dd = (o.x - p.x) ** 2 + (o.z - p.z) ** 2; if (dd < bd) { bd = dd; best = id; } } if (best === 'home') { sfx.tap(); UI.show('village'); } else if (best) { sfx.tap(); UI.openNode(best); } }
 }
 canvas.addEventListener('mousedown', (e) => down('m', e.clientX, e.clientY));
@@ -244,7 +252,7 @@ function frame(now) {
   } else {
     demo.ev.length = 0;
     if (freeOn() && !fd && (Math.abs(glide.vx) > 0.3 || Math.abs(glide.vy) > 0.3)) { const cx = innerWidth / 2, cy = innerHeight / 2; R.pan(cx, cy, cx + glide.vx, cy + glide.vy); glide.vx *= 0.9; glide.vy *= 0.9; }
-    if (mode === 'village') UI.vLabels((id) => { const q = PLOTS[VB_PLOT[id]]; return R.toScreen(q.x, 0, q.z); });
+    if (mode === 'village') UI.vLabels((id) => { const q = vPos(id); return R.toScreen(q.x, 0, q.z); });
   }
   if (mode === 'world') { R.render(dt, { reach: M.wReach(meta) }); UI.wLabels((id) => { const o = R.worldObj(id); return o ? R.toScreen(o.x, o.n.t === 'capital' ? 3.6 : o.n.t === 'fort' ? 2.8 : 1.9, o.z) : null; }); }
   else R.render(paused ? 0 : dt * (mode === 'run' ? Math.min(speed, 2) : 1));
@@ -276,6 +284,8 @@ if ('serviceWorker' in navigator && BUILD && (location.protocol === 'https:' || 
 setInterval(checkUpdate, 5 * 60 * 1000); checkUpdate();
 setInterval(() => {
   const reps = M.wTick(meta); if (reps.length) { saveMeta(); if (mode !== 'run') { UI.showReports(); } else UI.toast(`Battle report: ${reps.filter(r => r.won).length} won, ${reps.filter(r => !r.won).length} lost`); }
+  if (M.armyTick(meta)) saveMeta();
+  if (!(S && S.siege && S.siege.raid)) { const rt = M.raidTick(meta); if (rt) { saveMeta(); if (rt.t === 'report') { if (mode !== 'run') UI.showReports(); else UI.toast(`Raid on your ${rt.rep.target === 'village' ? 'village' : 'land'}: ${rt.rep.won ? 'held!' : 'lost'}`, 3000); } else if (mode !== 'run') UI.raidAlert(); else UI.toast('A raid is coming! Check the world map after this battle', 3500); } }
   if (mode === 'run') return;
   if (meta.village.jobs.some(j => j.until <= Date.now())) syncVillage();
   if (['world', 'home', 'village'].includes(UI.screen())) UI.refreshHome();

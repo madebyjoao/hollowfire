@@ -7,7 +7,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { PLOTS, ENEMIES, MAP_R, BUILDINGS, MASKS, STAFFS } from './data.js';
+import { PLOTS, ENEMIES, MAP_R, BUILDINGS, MASKS, STAFFS, WALL_R } from './data.js';
 import { lights, fireR } from './sim.js';
 import { FX, FX_W, FX_H } from './fxdata.js';
 import { buildWorld as buildWorldMap, loadWorldSkins, setOwner, WS } from './worldmap.js';
@@ -282,7 +282,24 @@ const BMODEL = {
 };
 // village buildings (home screen): [piece, height at level 1]; they grow a little with each level
 const VMODEL = { keep: ['castle', 3.4], lumber: ['lumbermill', 2.1], quarry: ['mine', 1.9], farm: ['windmill', 3.0], store: ['home_A', 2.0], market: ['market', 1.7], forge: ['blacksmith', 2.1],
-  altar: ['shrine', 1.6], tavern: ['tavern', 2.3], hearth: ['shrine_candles', 1.5], workshop: ['watermill', 2.1], longhouse: ['home_B', 2.4], shrine: ['church', 2.9], warhall: ['barracks', 2.3] };
+  altar: ['shrine', 1.6], tavern: ['tavern', 2.3], hearth: ['shrine_candles', 1.5], workshop: ['watermill', 2.1], longhouse: ['home_B', 2.4], shrine: ['church', 2.9], warhall: ['barracks', 2.3], barracks: ['archery', 1.9], tower: ['tower_A', 3.6] };
+// the village Walls: a ring of wall pieces with the gate in front; a bit taller each level, scaffold-brown while upgrading
+let wallG = null, wallKey = '';
+export function setWalls(lv, up) { R.walls = lv; R.wallsUp = up; }
+function syncWalls() {
+  const show = (R.mode === 'home' || R.mode === 'village') && R.walls > 0 && R.core, key = show ? R.walls + (R.wallsUp ? 'u' : '') : '';
+  if (key === wallKey) return; wallKey = key;
+  if (wallG) { world.remove(wallG); wallG = null; } if (!show) return;
+  wallG = new THREE.Group(); const N = 28, chord = 2 * WALL_R * Math.sin(Math.PI / N) * 1.04, h = 0.9 + 0.07 * R.walls;
+  for (let k = 0; k < N; k++) {
+    const p = piece(k === 0 ? 'wall_gate' : 'wall'); if (!p) continue; const bb = new THREE.Box3().setFromObject(p), w = bb.max.x - bb.min.x, d = bb.max.z - bb.min.z, alongZ = d > w;
+    const g = new THREE.Group(); p.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2); if (alongZ) { p.rotation.y = Math.PI / 2; p.position.set((bb.min.z + bb.max.z) / 2, -bb.min.y, -(bb.min.x + bb.max.x) / 2); }
+    g.add(p); g.scale.set(chord / Math.max(w, d), h / Math.max(0.01, bb.max.y - bb.min.y), chord / Math.max(w, d) * 0.8);
+    const a = Math.PI / 2 + (k / N) * Math.PI * 2; g.position.set(Math.cos(a) * WALL_R, 0, Math.sin(a) * WALL_R); g.rotation.y = -a + Math.PI / 2; wallG.add(g);
+    if (R.wallsUp && k % 7 === 3) { const sc = new THREE.Mesh(G.box || new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: '#8a6a3a' })); sc.scale.set(0.15, h * 1.6, 0.15); sc.position.set(Math.cos(a) * (WALL_R + 0.6), h * 0.8, Math.sin(a) * (WALL_R + 0.6)); wallG.add(sc); }
+  }
+  wallG.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); world.add(wallG);
+}
 function syncBuildings(S, t, dt) {
   S.plots.forEach((p, i) => {
     const b = p.b, cur = bld[i], key = b ? b.type + b.lv + (b.up ? 'u' : '') : '';
@@ -612,7 +629,7 @@ export function render(dtReal, extra) {
   resize();
   if (R.core && worldFor !== S) buildWorld(S);
   if (R.core && (R.actorsFor !== S || R.actorsChars !== charsFor(S).filter(charReady).length)) rebuildActors();
-  updateRings(S, t, dayK > 0.5); updateFire(S, t); updateTrees(S, dt); syncBuildings(S, t, dt);
+  updateRings(S, t, dayK > 0.5); updateFire(S, t); updateTrees(S, dt); syncBuildings(S, t, dt); syncWalls();
   if (R.core) syncChar(villRigs, S.vill.filter(v => v.st !== 'home'), (v) => { const c = VILL_CHARS[v.look % 3]; return charReady(c) ? makeChar(c, { height: 1.35, right: 'axe', carry: true }) : null; },
     (r, v) => { r.root.position.set(v.x, 0, v.z); r.root.rotation.y = -v.face; r.carry(v.carry > 0); r.state(v.st === 'chop' ? 'chop' : v.moving ? (v.st === 'flee' ? 'run' : 'walk') : 'idle'); r.update(dt); });
   if (R.core) syncChar(allyRigs, S.allies, (a) => a.kind === 'wolf' ? (charReady('werewolf_wolf') ? makeChar('werewolf_wolf', { height: 1.25, tint: '#c8ecff', eyes: '#ffffff', lit: true, emissive: '#3a7aff', emissiveI: 0.55 }) : null) : charReady('skeleton_minion') ? makeChar('skeleton_minion', { height: 1.2, tint: '#9ad0ff', eyes: '#5ad8ff' }) : null,

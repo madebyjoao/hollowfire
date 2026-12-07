@@ -15,7 +15,7 @@ function rnd(S) { let t = (S.rng = (S.rng + 0x6D2B79F5) | 0); t = Math.imul(t ^ 
 export function newRun(opts) {
   const mode = opts.mode || 'stage', ups = opts.ups || {}, sg = opts.siege, stage = mode === 'endless' ? 1 : mode === 'rush' ? RUSH[0].stage : mode === 'siege' ? sg.stage : (opts.stage || 1), I = stageInfo(stage);
   const S = {
-    v: 2, rng: (opts.seed ?? (Math.random() * 1e9)) | 0, t: 0, mode, diff: mode === 'stage' ? (opts.diff || 'normal') : 'normal', stage, nights: mode === 'endless' ? 999 : mode === 'rush' ? RUSH.length : mode === 'siege' ? Math.min(6, 3 + Math.floor(sg.lv / 3)) : I.nights,
+    v: 2, rng: (opts.seed ?? (Math.random() * 1e9)) | 0, t: 0, mode, diff: mode === 'stage' ? (opts.diff || 'normal') : 'normal', stage, nights: mode === 'endless' ? 999 : mode === 'rush' ? RUSH.length : mode === 'siege' ? (sg.raid ? 3 : Math.min(6, 3 + Math.floor(sg.lv / 3))) : I.nights,
     siege: sg || null,
     theme: opts.theme || I.theme, extraK: 1,
     night: 1, phase: 'day', pt: 0, plen: dayLen(1),
