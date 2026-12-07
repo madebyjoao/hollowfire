@@ -25,6 +25,11 @@ const ITEM = { gold: ['Money_Coins_Stack_Large.gltf'], gems: ['Gems_Pile_Small.g
   a_C: ['Armor_Leather.glb'], a_R: ['Armor_Metal.glb'], a_E: ['Armor_Metal2.glb'], a_L: ['Armor_Golden.glb'], a_M: ['Armor_Black.glb'],
   h_C: ['shield_A.gltf'], h_R: ['shield_B.gltf'], h_E: ['shield_C.gltf'], h_L: ['shield_D.gltf'], h_M: ['shield_D.gltf', '#ff9ab0'],
   c_C: ['Ring1.glb'], c_R: ['Ring3.glb'], c_E: ['Necklace1.glb'], c_L: ['Necklace2.glb'], c_M: ['Necklace3.glb'] };
+// shaman looks (v0.7): body renders per mask tint, icons per staff
+const MASK_TINT = { spirit: null, ember: '#ffb27a', frost: '#a8dcff', night: '#a890d8', gold: '#ffe08a' };
+for (const [k, tint] of Object.entries(MASK_TINT)) jobs.push({ out: `b_shaman_${k}.png`, file: '/m/c_druid.glb', anim: '/m/anim_medium.glb', weapons: [['handslotr', 'druidstaff']], w: 300, h: 380, yaw: 0.45, dist: 2.0, up: 0.18, clip: 'Idle_B', t: 0.8, tint });
+const STAFF_F = { oak: 'druid_staff.gltf', mage: 'staff.gltf', bone: 'Skeleton_Staff.gltf', crystal: 'staff_B.gltf', sun: 'staff_D.gltf' };
+for (const [k, f] of Object.entries(STAFF_F)) jobs.push({ out: `i_st_${k}.png`, file: `/m/${f}`, w: 128, h: 128, yaw: 0.9, pitch: 0.2, dist: 2.3, up: 0, rim: '#ffd7a0' });
 // village buildings (KayKit Medieval Hexagon blue set, Halloween shrines): v_<id>.png
 const VBI = { keep: 'building_castle_blue.gltf', lumber: 'building_lumbermill_blue.gltf', quarry: 'building_mine_blue.gltf', farm: 'building_windmill_blue.gltf', store: 'building_home_A_blue.gltf', market: 'building_market_blue.gltf',
   forge: 'building_blacksmith_blue.gltf', altar: 'shrine.gltf', tavern: 'building_tavern_blue.gltf', hearth: 'shrine_candles.gltf', workshop: 'building_watermill_blue.gltf', longhouse: 'building_home_B_blue.gltf', shrine: 'building_church_blue.gltf', warhall: 'building_barracks_blue.gltf' };

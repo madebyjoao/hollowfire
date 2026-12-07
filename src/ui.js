@@ -2,7 +2,8 @@
 import { VERSION, HEROES, HERO_IDS, BUILDINGS, BUILD_ORDER, DIFFS, SHAMAN, FEED, SUMMON, UPGRADES, upCost, MAX_LV, MAX_STARS, STAR_COST, heroMul, lvCost, ENEMIES,
   GEAR_SLOTS, GEAR_RNAME, GEAR_RCOL, GEAR_MAXLV, gearLvCost, gearStats, CHAPTERS, STAGES, stageInfo, recPower, BLESSINGS, RUSH, MODE_UNLOCK, endlessReward, rushReward, WIN_GEMS,
   VB, VB_ORDER, VRES, vRate, storeCap, vCapLv, KEEP_STAGE, BUILDER2_GEMS, V_HOURS,
-  LORDS, PLOT_KIND, nodePower, nodeReward, WORLD_UNLOCK_KEEP, EMBLEM_BONUS } from './data.js';
+  LORDS, PLOT_KIND, nodePower, nodeReward, WORLD_UNLOCK_KEEP, EMBLEM_BONUS,
+  SHAMAN_MAX_LV, shamanLvCost, shamanMul, talentPoints, TALENTS, BRANCHES, SKILL2, MASKS, STAFFS, RESPEC_GEMS } from './data.js';
 import { villagerCap, canAfford, costOf } from './sim.js';
 import * as M from './meta.js';
 
@@ -28,7 +29,7 @@ const SOUL = svgImg(SVG.soul), VILL = svgImg(SVG.vill);
 const BICON = { hut: 'i_chest_wood', torch: 'i_heart', tower: 'i_w_R', totem: 'i_shards', lodge: 'i_wood', well: 'i_gem' };
 const SLOTL = { weapon: 'w', armor: 'a', helm: 'h', charm: 'c' };
 const gearImg = (g) => IMG(`${SLOTL[g.slot]}_${g.rar}`);
-const RW_IMG = { gold: 'gold', gems: 'gems', scrolls: 'scrolls', stones: 'stones', xp: 'xp', wood: 'wood', stone: 'stone', food: 'food' };
+const RW_IMG = { souls: 'souls', gold: 'gold', gems: 'gems', scrolls: 'scrolls', stones: 'stones', xp: 'xp', wood: 'wood', stone: 'stone', food: 'food' };
 const VIMG = (id) => `assets/ui/v_${id}.png`;
 
 let app = null;
@@ -66,6 +67,7 @@ export function init(a) {
     <div class="P wside scroll" id="hf-wside"></div><button class="sq wtog" id="hf-wtog">${SVG.back}</button><div class="whint">Drag to explore · pinch to zoom</div></div>
   <div class="hf-scr pg3" id="hf-village"><div id="hf-vlab"></div><div class="hd"><button class="back" data-home>${SVG.back}</button><span class="ribbon">Village</span><div class="vres" id="hf-vres2"></div><div class="curs" data-curs></div></div>
     <button class="bchip" id="hf-bchip2"></button><div class="vbtns"><button class="B o sm" id="hf-vcall">Collect all</button><button class="B sm" id="hf-vlist">Buildings</button></div><div class="whint">Drag to look around · tap a building</div></div>
+  ${page('shaman', 'Shaman', `<div class="P hf-shl" id="hf-shl"></div><div style="flex:1;display:flex;flex-direction:column;gap:8px;min-width:0"><div class="tabs" id="hf-shtabs"></div><div class="P2 scroll" id="hf-shb" style="flex:1;padding:8px"></div></div>`)}
   ${page('tribe', 'Village', `<div class="scroll" style="flex:1;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;align-content:start" id="hf-tribev"></div>`)}
   <div class="hf-scr" id="hf-hud">
     <div class="tl"><div class="phase" id="hf-ph"><span class="pi" id="hf-phi"></span><span id="hf-pht"></span><span class="pb"><i id="hf-pb"></i></span></div>
@@ -75,7 +77,7 @@ export function init(a) {
     <div class="tr"><button class="sq" id="hf-spd">1x</button><button class="sq" id="hf-pause">${SVG.pause}</button></div>
     <div class="heroes" id="hf-hudh"></div>
     <button class="B g skip" id="hf-skip">Start night</button>
-    <div class="br"><button class="feed" id="hf-feed"><img src="${IMG('wood')}"><span>FEED</span><span>${FEED}</span></button><button class="nova" id="hf-nova"><div class="cd" id="hf-ncd"></div><span>SPIRIT<br>RING</span></button></div>
+    <div class="br"><button class="feed" id="hf-feed"><img src="${IMG('wood')}"><span>FEED</span><span>${FEED}</span></button><button class="nova hf-s2" id="hf-s2" style="display:none"><div class="cd" id="hf-s2cd"></div><span id="hf-s2n"></span></button><button class="nova" id="hf-nova"><div class="cd" id="hf-ncd"></div><span>SPIRIT<br>RING</span></button></div>
     <div class="joy" id="hf-joy"><i></i></div><div class="down" id="hf-down"></div>
     <div class="hint" id="hf-hint">Drag to<br>move</div>
     <div class="ban" id="hf-ban"><h2 class="T" id="hf-bt"></h2><p id="hf-bs"></p></div>
@@ -90,6 +92,7 @@ export function init(a) {
   $('#hf-tribe .back').onclick = () => { app.sfx.tap(); show('village'); };
   $$('[data-go]').forEach(b => b.onclick = () => { app.sfx.tap(); const g = b.dataset.go; if (g === 'login') openLogin(); else show(g); });
   $$('.M .xb').forEach(b => b.onclick = () => { app.sfx.tap(); closeModal(b.closest('.M').id.slice(4)); });
+  $('#hf-home .me').onclick = () => { app.sfx.tap(); show('shaman'); };
   $('#hf-battle').onclick = () => { app.sfx.tap(); show('map'); };
   $('#hf-worldb').onclick = () => { if (!M.wOpen(app.meta)) { app.sfx.deny(); toast(`Raise the Keep to level ${WORLD_UNLOCK_KEEP} to open the world map`); return; } app.sfx.tap(); show('world'); };
   $('#hf-cont').onclick = () => { app.sfx.tap(); app.continueRun(); };
@@ -100,7 +103,7 @@ export function init(a) {
   $('#hf-vlist').onclick = () => { app.sfx.tap(); show('tribe'); };
   $('#hf-vcall').onclick = () => { const got = M.vCollect(app.meta); const list = Object.entries(got).map(([k, n]) => ({ k, n })); if (!list.length) { app.sfx.deny(); toast(M.vFullAny(app.meta) ? 'The Storehouse is full: raise it to hold more' : 'Nothing to collect yet'); return; } app.sfx.buy(); app.saveMeta(); rewards(list, 'Collected'); villageView(); };
   $('#hf-wtog').onclick = () => { app.sfx.tap(); $('#hf-world').classList.toggle('closed'); };
-  press($('#hf-nova'), () => app.act('nova')); press($('#hf-feed'), () => app.act('feed')); press($('#hf-skip'), () => app.act('skip'));
+  press($('#hf-nova'), () => app.act('nova')); press($('#hf-s2'), () => app.act('s2')); press($('#hf-feed'), () => app.act('feed')); press($('#hf-skip'), () => app.act('skip'));
   press($('#hf-spd'), () => { app.sfx.tap(); app.cycleSpeed(); }); press($('#hf-pause'), () => { app.sfx.tap(); openPause(); });
   setInterval(() => { if (cur === 'home') homeTick(); if (cur === 'shop') shopTick(); }, 1000);
 }
@@ -118,7 +121,7 @@ let cur = '';
 export function show(name) {
   cur = name; $$('.hf-scr').forEach(s => s.classList.toggle('on', s.id === 'hf-' + name));
   if (name !== 'hud') curs();
-  ({ home, map, heroes, armory, summon: summonPage, shop, quests, pass, tribe, world, village: villageView }[name] || (() => {}))();
+  ({ home, map, heroes, armory, summon: summonPage, shop, quests, pass, tribe, world, village: villageView, shaman: shamanPage }[name] || (() => {}))();
   app.onScreen && app.onScreen(name);
 }
 export const screen = () => cur;
@@ -132,6 +135,7 @@ function home() {
   for (const [k, v] of Object.entries({ login: B.login, quests: B.quests, pass: B.pass, shop: B.shop, heroes: B.heroes, summon: B.summon, armory: B.gear, tribe: B.village })) {
     const b = $(`.ib[data-go="${k}"]`); if (!b) continue; let bd = b.querySelector('.badge'); if (v && !bd) b.appendChild(h('<span class="badge">!</span>')); if (!v && bd) bd.remove(); }
   homeTick();
+  { const me = $('#hf-home .me'), on = M.talentFree(m) > 0 || M.shamanCanLevel(m); let bd = me.querySelector('.badge'); if (on && !bd) me.appendChild(h('<span class="badge">!</span>')); if (!on && bd) bd.remove(); }
 }
 const VRI = (k) => k === 'stones' ? IMG('stones') : k === 'scrolls' ? IMG('scrolls') : IMG(k);
 function homeTick() {
@@ -475,6 +479,19 @@ function openSettings() {
   openModal('set', `<div class="toggles">${[['sound', 'Sound'], ['music', 'Music'], ['gfx', 'Graphics']].map(([k, n]) => `<button class="B ${k === 'gfx' ? (s.gfx === 'high' ? 'g' : 'x') : s[k] ? 'g' : 'x'} sm" data-k="${k}">${n}: ${k === 'gfx' ? (s.gfx === 'high' ? 'High' : 'Low') : s[k] ? 'On' : 'Off'}</button>`).join('')}</div><div class="sub" style="text-align:center">High: shadows and glow. Low: smoother on older phones.</div><div style="text-align:center;margin-top:8px"><button class="B sm" id="hf-howb">How to play</button></div><div class="sub" style="text-align:center;margin-top:8px;font-size:10px;opacity:.75">Art: KayKit (Kay Lousberg), Quaternius. Effects: Super Pixel Effects Gigapack - Will Tice / unTied Games.</div>`, 'Settings');
   $$('#hf-mset [data-k]').forEach(b => b.onclick = () => { const k = b.dataset.k; if (k === 'gfx') s.gfx = s.gfx === 'high' ? 'low' : 'high'; else s[k] = !s[k]; app.applySettings(); app.saveMeta(); openSettings(); });
   $('#hf-howb').onclick = () => { app.sfx.tap(); showHow(); };
+  $('#hf-mset .mb').insertAdjacentHTML('beforeend', `<div class="sub" style="text-align:center;margin-top:10px">Save backup: keep a code somewhere safe to bring your progress back on another phone.</div>
+    <div style="display:flex;gap:8px;justify-content:center;margin-top:6px"><button class="B p sm" id="hf-bkx">Backup code</button><button class="B x sm" id="hf-bki">Restore</button></div>`);
+  $('#hf-bkx').onclick = async () => { app.sfx.tap(); app.saveMeta(); const code = await M.exportCode(app.meta);
+    openModal('set', `<div class="sub" style="margin-bottom:6px;max-width:min(520px,76vw)">Copy this code and keep it in your Notes. Restore it from Settings to get this progress back.</div>
+      <textarea class="hf-code" id="hf-bkt" readonly>${code}</textarea><div style="display:flex;gap:8px;justify-content:center;margin-top:8px"><button class="B g sm" id="hf-bkc">Copy</button><button class="B x sm" id="hf-bkb">Back</button></div>`, 'Save backup');
+    $('#hf-bkc').onclick = async () => { const t = $('#hf-bkt'); let ok = false; try { await navigator.clipboard.writeText(code); ok = true; } catch (e) { t.focus(); t.select(); t.setSelectionRange(0, code.length); try { ok = document.execCommand('copy'); } catch (e2) { ok = false; } }
+      app.sfx.tap(); toast(ok ? 'Code copied' : 'Select the code and copy it'); };
+    $('#hf-bkb').onclick = () => { app.sfx.tap(); openSettings(); $('#hf-mset .ribbon').textContent = 'Settings'; }; };
+  $('#hf-bki').onclick = () => { app.sfx.tap();
+    openModal('set', `<div class="sub" style="margin-bottom:6px;max-width:min(520px,76vw)">Paste a backup code. <b style="color:#ff9a7a">This replaces your current progress.</b></div>
+      <textarea class="hf-code" id="hf-bkt" placeholder="HFZ1..."></textarea><div style="display:flex;gap:8px;justify-content:center;margin-top:8px"><button class="B g sm" id="hf-bkr">Restore</button><button class="B x sm" id="hf-bkb">Back</button></div>`, 'Restore save');
+    $('#hf-bkr').onclick = async () => { const m = await M.importCode($('#hf-bkt').value); if (!m) { app.sfx.deny(); toast('That code does not look right'); return; } app.restoreMeta(m); };
+    $('#hf-bkb').onclick = () => { app.sfx.tap(); openSettings(); $('#hf-mset .ribbon').textContent = 'Settings'; }; };
 }
 function achievements(AL) {
   const m = app.meta; AL = AL.slice().sort((a, b) => (b.ready - a.ready) || (a.done - b.done));
@@ -532,6 +549,49 @@ function nextReward() {
   $('#hf-rok').onclick = () => { app.sfx.tap(); closeModal('reward'); };
 }
 
+// ---------------------------------------------------------------- shaman: level, talents, second skill, looks
+let shTab = 'tal';
+function shamanStats(m) {
+  const S = m.shaman, mul = shamanMul(S.lv), mk = MASKS[S.mask], sf = STAFFS[S.staff], t = S.tal;
+  const dmg = mul * (1 + (mk.dmg || 0) / 100);
+  return { hp: Math.round(SHAMAN.hp * mul * (1 + (mk.hp || 0) / 100)), bolt: Math.round(SHAMAN.dmg * dmg * (1 + 0.08 * (t.bolt || 0)) * (1 + (sf.bolt || 0) / 100)),
+    rate: (SHAMAN.rate * (1 + 0.06 * (t.quick || 0)) * (1 + (sf.rate || 0) / 100)).toFixed(2), ring: Math.round(SHAMAN.nova.dmg * dmg * (1 + 0.12 * (t.rdmg || 0)) * (1 + (mk.ring || 0) / 100)),
+    rcd: (SHAMAN.nova.cd * (1 - 0.08 * (t.rcd || 0))).toFixed(1) };
+}
+function shamanPage() {
+  const m = app.meta, S = m.shaman, st = shamanStats(m), c = shamanLvCost(S.lv), max = S.lv >= SHAMAN_MAX_LV;
+  $('#hf-shl').innerHTML = `<div class="art"><img src="${BODY('shaman_' + S.mask)}"></div>
+    <div class="T" style="font-size:20px;text-align:center">Hollow Shaman</div><div class="sub" style="text-align:center">Level <b>${S.lv}</b> / ${SHAMAN_MAX_LV}</div>
+    <div class="stat"><span>Health</span><b>${st.hp}</b></div><div class="stat"><span>Bolt damage</span><b>${st.bolt}</b></div><div class="stat"><span>Bolts a second</span><b>${st.rate}</b></div>
+    <div class="stat"><span>Spirit Ring</span><b>${st.ring} · ${st.rcd}s</b></div>
+    <div class="sub" style="text-align:center;margin-top:2px">${I('souls')} ${fmt(m.souls)} souls</div>
+    <button class="B ${M.shamanCanLevel(m) ? 'g' : 'off'} sm" id="hf-shup">${max ? 'Max level' : `Level up ${I('gold')}${fmt(c.gold)} ${I('souls')}${c.souls}`}</button>`;
+  $('#hf-shup').onclick = () => { if (!M.shamanLevelUp(m)) { app.sfx.deny(); toast(max ? 'The shaman is at max level' : m.souls < c.souls ? 'Need more souls: win battles to earn them' : 'Need more gold'); return; } app.sfx.buy(); app.saveMeta(); curs(); shamanPage(); };
+  const free = M.talentFree(m);
+  $('#hf-shtabs').innerHTML = [['tal', 'Talents' + (free > 0 ? ` (${free})` : '')], ['s2', 'Skill'], ['look', 'Looks']].map(([k, n]) => `<button class="${shTab === k ? 'on' : ''}" data-t="${k}">${n}</button>`).join('');
+  $$('#hf-shtabs button').forEach(b => b.onclick = () => { app.sfx.tap(); shTab = b.dataset.t; shamanPage(); });
+  const box = $('#hf-shb');
+  if (shTab === 'tal') {
+    box.innerHTML = `<div class="hf-talbar"><span>Talent points: <b>${free}</b> <span class="sub">(1 every 2 levels)</span></span><button class="B ${M.talentSpent(m) && m.gems >= RESPEC_GEMS ? 'p' : 'off'} sm" id="hf-respec">Reset ${I('gems')}${RESPEC_GEMS}</button></div>
+      <div class="hf-talg">${Object.entries(BRANCHES).map(([br, bn]) => `<div class="hf-talc"><div class="T hf-talh">${bn} <span class="sub">${M.talentSpent(m, br)}</span></div>${Object.entries(TALENTS).filter(([, T]) => T.br === br).sort((a, b) => a[1].tier - b[1].tier).map(([id, T]) => {
+        const r = S.tal[id] || 0, why = M.talentCan(m, id), locked = M.talentSpent(m, br) < (T.tier - 1) * 3;
+        return `<button class="hf-tal ${r ? 'got' : ''} ${locked ? 'lock' : ''} ${!why ? 'can' : ''}" data-id="${id}"><div class="tn">${T.name}<span class="tr">${'<i class="on"></i>'.repeat(r)}${'<i></i>'.repeat(T.max - r)}</span></div><div class="td">${T.desc(Math.max(1, r))}</div></button>`; }).join('')}</div>`).join('')}</div>`;
+    $$('#hf-shb .hf-tal').forEach(b => b.onclick = () => { const why = M.talentCan(m, b.dataset.id); if (why) { app.sfx.deny(); toast(why); return; } M.talentAdd(m, b.dataset.id); app.sfx.buy(); app.saveMeta(); shamanPage(); });
+    $('#hf-respec').onclick = () => { if (!M.talentReset(m)) { app.sfx.deny(); toast(M.talentSpent(m) ? `Need ${RESPEC_GEMS} gems` : 'No points spent yet'); return; } app.sfx.buy(); app.saveMeta(); curs(); shamanPage(); };
+  } else if (shTab === 's2') {
+    box.innerHTML = `<div class="sub" style="margin-bottom:6px">Pick one second skill. It gets its own button next to the Spirit Ring.</div><div class="hf-s2g">${Object.entries(SKILL2).map(([id, K]) => { const open = M.skill2Open(m, id), on = S.s2 === id;
+      return `<button class="hf-s2c ${on ? 'on' : ''} ${open ? '' : 'lock'}" data-id="${id}"><div class="nova hf-s2 ${id}"><span>${K.name.replace(' ', '<br>')}</span></div><div style="flex:1;text-align:left"><div class="T" style="font-size:16px">${K.name}</div><div class="sub">${K.desc}</div><div class="sub">Cooldown ${K.cd}s</div></div><b class="hf-s2s">${on ? 'Equipped' : open ? 'Equip' : `Level ${K.lv}`}</b></button>`; }).join('')}</div>`;
+    $$('#hf-shb .hf-s2c').forEach(b => b.onclick = () => { const id = b.dataset.id; if (!M.skill2Open(m, id)) { app.sfx.deny(); toast(`Unlocks at shaman level ${SKILL2[id].lv}`); return; } M.setSkill2(m, S.s2 === id ? null : id); app.sfx.tap(); app.saveMeta(); shamanPage(); });
+  } else {
+    const card = (kind, id, L) => { const own = (kind === 'mask' ? S.masks : S.staffs).includes(id), on = S[kind] === id;
+      return `<button class="hf-look ${on ? 'on' : ''}" data-k="${kind}" data-id="${id}"><img src="${kind === 'mask' ? BODY('shaman_' + id) : IMG('st_' + id)}"><div class="T" style="font-size:13px">${L.name}</div><div class="sub" style="font-size:11px">${L.bonus}</div><b>${on ? 'Equipped' : own ? 'Equip' : `${I('gems')}${L.gems}`}</b></button>`; };
+    box.innerHTML = `<div class="T hf-talh">Masks</div><div class="hf-lookg">${Object.entries(MASKS).map(([id, L]) => card('mask', id, L)).join('')}</div>
+      <div class="T hf-talh" style="margin-top:8px">Staffs</div><div class="hf-lookg">${Object.entries(STAFFS).map(([id, L]) => card('staff', id, L)).join('')}</div>`;
+    $$('#hf-shb .hf-look').forEach(b => b.onclick = () => { const k = b.dataset.k, id = b.dataset.id, T = k === 'mask' ? MASKS : STAFFS, own = (k === 'mask' ? S.masks : S.staffs).includes(id);
+      if (S[k] === id) return; if (!M.buyLook(m, k, id)) { app.sfx.deny(); toast(`Need ${T[id].gems} gems`); return; } own ? app.sfx.tap() : app.sfx.buy(); app.saveMeta(); curs(); shamanPage(); });
+  }
+}
+
 // ---------------------------------------------------------------- HUD
 let heroEls = [], sheetPlot = -1, last = {};
 export function hudStart(S) {
@@ -551,6 +611,7 @@ export function hud(S, speed) {
   $('#hf-fb').style.width = Math.max(0, S.fuel / S.fuelMax * 100) + '%'; $('#hf-fuel').classList.toggle('low', S.fuel < S.fuelMax * 0.25);
   setH('hf-spd', speed + 'x');
   const sh = S.sh; $('#hf-ncd').style.setProperty('--p', (sh.nova > 0 ? sh.nova / SHAMAN.nova.cd * 100 : 0) + '%'); $('#hf-nova').style.opacity = sh.dead > 0 ? 0.4 : 1;
+  const s2b = $('#hf-s2'); if (sh.s2) { const K = SKILL2[sh.s2.id]; if (s2b.dataset.id !== sh.s2.id) { s2b.dataset.id = sh.s2.id; s2b.className = 'nova hf-s2 ' + sh.s2.id; setH('hf-s2n', K.name.replace(' ', '<br>')); s2b.style.display = ''; } $('#hf-s2cd').style.setProperty('--p', (sh.s2.cd > 0 ? sh.s2.cd / K.cd * 100 : 0) + '%'); s2b.style.opacity = sh.dead > 0 ? 0.4 : 1; } else if (s2b.style.display !== 'none') { s2b.style.display = 'none'; s2b.dataset.id = ''; }
   const dn = $('#hf-down'); dn.style.display = sh.dead > 0 ? 'block' : 'none'; if (sh.dead > 0) setH('hf-down', `The shaman fell<b>Back in ${Math.ceil(sh.dead)}</b>`);
   $('#hf-feed').classList.toggle('off', S.wood < FEED || S.fuel >= S.fuelMax - 0.5);
   $('#hf-skip').style.display = !night && S.pt > 1 && sheetPlot < 0 ? '' : 'none';

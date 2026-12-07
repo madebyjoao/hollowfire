@@ -3,6 +3,7 @@
 import { HEROES, HERO_IDS, SUMMON, MAX_LV, MAX_STARS, STAR_COST, DUPE_SHARDS, lvCost, UPGRADES, upCost, heroPower, GEAR_SLOTS, GEAR_RAR, GEAR_MAXLV, gearLvCost, gearStats,
   STAGES, stageInfo, stageReward, recPower, endlessReward, rushReward, MODE_UNLOCK, runResources, DIFFS,
   VB, VB_ORDER, VRES, vCost, vTime, vCapLv, storeCap, vRate, V_HOURS, SPEEDUP_GEMS, BUILDER2_GEMS, KEEP_STAGE,
+  SHAMAN_MAX_LV, shamanLvCost, talentPoints, TALENTS, SKILL2, MASKS, STAFFS, RESPEC_GEMS,
   LORDS, PLOT_KIND, WORLD_UNLOCK_KEEP, worldReach, marchSlots, marchTime, LAIR_RESPAWN, genWorld, nodeStage, nodePower, winChance, nodeReward, plotRate, fortGold, EMBLEM_BONUS } from './data.js';
 
 export const META_KEY = 'hollowfire.meta.v1', RUN_KEY = 'hollowfire.run.v1';
@@ -16,10 +17,11 @@ export function fresh(now = Date.now()) {
     ups: {}, team: ['bran', 'wren'], diff: 'normal', stage: 1, stars: {}, runs: 0, wins: 0,
     settings: { sound: true, music: true, gfx: 'high' }, seenHow: false, newHeroes: [],
     stats: { wins: 0, kills: 0, summons: 0, levels: 0, chests: 0, afk: 0, buys: 0, gearUps: 0, stars: 0, nights: 0, bosses: 0, elites: 0, goblins: 0 },
-    records: { endless: 0, rush: 0 }, starChests: 0, ach: {}, village: freshVillage(now), world: freshWorld(now),
+    records: { endless: 0, rush: 0 }, starChests: 0, ach: {}, village: freshVillage(now), world: freshWorld(now), souls: 0, shaman: freshShaman(),
     daily: null, login: { day: 0, last: '' }, pass: { xp: 0, prem: false, free: [], paid: [] },
     shop: { day: '', bought: [], freeChest: 0 }, offers: { bought: [] }, afk: { since: now }, firstGear: false };
 }
+export const freshShaman = () => ({ lv: 1, tal: {}, s2: null, masks: ['spirit'], mask: 'spirit', staffs: ['oak'], staff: 'oak' });
 export function freshWorld(now = Date.now()) { return { seed: (now % 100000) + 7, own: {}, col: {}, lairAt: {}, marches: [], reports: [], lords: {}, taken: 0 }; }
 export function freshVillage(now = Date.now()) {
   const b = { keep: 1, lumber: 1, quarry: 1, farm: 1, store: 1, market: 1, forge: 1, altar: 1, tavern: 1 }, col = {};
@@ -48,6 +50,7 @@ export function load(store = globalThis.localStorage, now = Date.now()) {
   m.settings = Object.assign({}, f.settings, m.settings || {}); m.stats = Object.assign({}, f.stats, m.stats || {});
   for (const k of ['login', 'pass', 'shop', 'offers', 'afk', 'records', 'ach']) m[k] = Object.assign({}, f[k], m[k] || {});
   m.world = Object.assign(freshWorld(now), m.world || {});
+  m.shaman = Object.assign(freshShaman(), m.shaman || {}); if (m.souls === undefined) m.souls = 0;
   for (const id of Object.keys(m.heroes)) { if (!HEROES[id]) { delete m.heroes[id]; continue; } const h = m.heroes[id]; h.lv = Math.max(1, Math.min(MAX_LV, h.lv | 0 || 1)); h.stars = Math.max(1, Math.min(MAX_STARS, h.stars | 0 || 1)); h.shards = h.shards | 0; }
   m.team = (m.team || []).filter(id => m.heroes[id]);
   if (!m.team.length) m.team = Object.keys(m.heroes).slice(0, 2);
@@ -67,6 +70,24 @@ function migrate1(o, now) {
   m.settings = Object.assign(m.settings, o.settings || {}); m.seenHow = !!o.seenHow;
   if ((o.best && Object.values(o.best).some(v => v >= 8))) { m.stage = 3; m.gems += 200; }
   return m;
+}
+// ---------- save backup code: the whole meta save, compressed, as text to copy somewhere safe ----------
+const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = (s) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const pipe = async (u8, T) => new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(T)).arrayBuffer());
+export async function exportCode(m) {
+  const raw = new TextEncoder().encode(JSON.stringify(m));
+  if (typeof CompressionStream === 'function') return 'HFZ1.' + b64(await pipe(raw, new CompressionStream('deflate-raw')));
+  return 'HFP1.' + b64(raw);
+}
+// returns a migrated meta, or null if the code is not a Hollowfire save
+export async function importCode(code, now = Date.now()) {
+  try {
+    code = String(code || '').replace(/\s+/g, ''); const [tag, body] = [code.slice(0, 5), code.slice(5)]; let raw;
+    if (tag === 'HFZ1.') raw = await pipe(unb64(body), new DecompressionStream('deflate-raw')); else if (tag === 'HFP1.') raw = unb64(body); else return null;
+    const o = JSON.parse(new TextDecoder().decode(raw)); if (!o || typeof o !== 'object' || !o.heroes || !o.team) return null;
+    return load({ getItem: () => JSON.stringify(o), setItem() {} }, now);
+  } catch (e) { return null; }
 }
 export function save(m, store = globalThis.localStorage) { try { store.setItem(META_KEY, JSON.stringify(m)); } catch (e) { /* storage full or blocked */ } }
 
@@ -179,7 +200,7 @@ export const stageReady = (m, n) => ({ power: teamPower(m), rec: recPower(n) });
 // what a run carries home on top of the reward table: loot (elites, treasure goblins), the Bounty blessing, kill counters
 function addRes(m, r) { const v = m.village.res; for (const k of VRES) if (r[k]) v[k] += r[k]; }
 function addRun(m, rw, run) {
-  addRes(m, rw);
+  addRes(m, rw); if (rw.souls) m.souls += rw.souls;
   rw.gold = Math.round(rw.gold * (run.goldK || 1)) + (run.loot ? run.loot.gold : 0); rw.gems += run.loot ? run.loot.gems : 0;
   rw.loot = run.loot ? run.loot.gems : 0;
   m.stats.bosses += run.bossKills || 0; m.stats.elites += run.elites || 0; m.stats.goblins += run.goblins || 0;
@@ -460,6 +481,7 @@ export function wSpeed(m, id, now = Date.now(), rnd = Math.random) { const x = m
 function grantNode(m, n, rnd) {
   const R = nodeReward(n), out = [], v = m.village.res;
   for (const k of VRES) if (R[k]) { v[k] += R[k]; out.push({ k, n: R[k] }); }
+  if (R.souls) { m.souls += R.souls; out.push({ k: 'souls', n: R.souls }); }
   if (R.gold) { m.gold += R.gold; out.push({ k: 'gold', n: R.gold }); } if (R.gems) { m.gems += R.gems; out.push({ k: 'gems', n: R.gems }); } if (R.scrolls) { m.scrolls += R.scrolls; out.push({ k: 'scrolls', n: R.scrolls }); }
   for (let i = 0; i < (R.gear || 0); i++) out.push({ k: 'gear', g: addGear(m, SLOTS[Math.floor(rnd() * SLOTS.length)], pickRar(rnd(), n.t === 'capital' ? (n.lv >= 8 ? [['E', 0.4], ['L', 0.5], ['M', 0.1]] : [['R', 0.4], ['E', 0.5], ['L', 0.1]]) : n.lv >= 8 ? [['E', 0.6], ['L', 0.35], ['M', 0.05]] : n.lv >= 5 ? [['R', 0.5], ['E', 0.42], ['L', 0.08]] : [['C', 0.4], ['R', 0.45], ['E', 0.15]])) });
   return out;
@@ -487,3 +509,21 @@ export function finishSiege(m, id, won, kills, run = {}, now = Date.now(), rnd =
   return { rw: rw.concat(loot), won, lord: LORDS.find(L => L.id === n.lord) };
 }
 export const lordsBeaten = (m) => Object.values(m.world.lords).filter(Boolean).length;
+
+// ---------- shaman ----------
+export const shamanCanLevel = (m) => m.shaman.lv < SHAMAN_MAX_LV && m.gold >= shamanLvCost(m.shaman.lv).gold && m.souls >= shamanLvCost(m.shaman.lv).souls;
+export function shamanLevelUp(m) { if (!shamanCanLevel(m)) return false; const c = shamanLvCost(m.shaman.lv); m.gold -= c.gold; m.souls -= c.souls; m.shaman.lv++; return true; }
+export const talentSpent = (m, br) => Object.entries(m.shaman.tal).filter(([id]) => !br || TALENTS[id].br === br).reduce((a, [, r]) => a + r, 0);
+export const talentFree = (m) => talentPoints(m.shaman.lv) - talentSpent(m);
+export function talentCan(m, id) { const T = TALENTS[id], r = m.shaman.tal[id] || 0; if (r >= T.max) return 'Maxed'; if (talentFree(m) <= 0) return 'No points: level up the shaman'; const need = (T.tier - 1) * 3; if (talentSpent(m, T.br) < need) return `Spend ${need} points in this branch first`; return ''; }
+export function talentAdd(m, id) { if (talentCan(m, id)) return false; m.shaman.tal[id] = (m.shaman.tal[id] || 0) + 1; return true; }
+export function talentReset(m) { if (!talentSpent(m) || m.gems < RESPEC_GEMS) return false; m.gems -= RESPEC_GEMS; m.shaman.tal = {}; return true; }
+export const skill2Open = (m, id) => m.shaman.lv >= SKILL2[id].lv;
+export function setSkill2(m, id) { if (id && !skill2Open(m, id)) return false; m.shaman.s2 = id; return true; }
+export function buyLook(m, kind, id) {
+  const T = kind === 'mask' ? MASKS : STAFFS, own = kind === 'mask' ? m.shaman.masks : m.shaman.staffs; if (!T[id]) return false;
+  if (!own.includes(id)) { if (m.gems < T[id].gems) return false; m.gems -= T[id].gems; own.push(id); m.stats.buys++; }
+  m.shaman[kind] = id; return true;
+}
+// what a battle needs to know about the shaman
+export const shamanOpts = (m) => ({ lv: m.shaman.lv, tal: { ...m.shaman.tal }, s2: m.shaman.s2, mask: m.shaman.mask, staff: m.shaman.staff });

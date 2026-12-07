@@ -1,5 +1,5 @@
 // Hollowfire — all game data (pure, shared by the game and the balance sim).
-export const VERSION = '0.6.1';
+export const VERSION = '0.7.0';
 
 export const MAP_R = 21;            // forest edge where monsters appear
 export const FIRE_R0 = 4.2;         // light radius with an empty fire
@@ -219,7 +219,7 @@ export const upCost = (id, lv) => Math.round(UPGRADES[id].base * Math.pow(UPGRAD
 export const WIN_GEMS = { easy: 15, normal: 30, hard: 50 };
 export function stageReward(n, diff, won, nightsDone, nights, firstClear, stars) {
   const k = DIFFS[diff].reward, part = won ? 1 : 0.35 * nightsDone / nights;
-  const r = { gold: Math.round((150 + 40 * n) * k * part / 5) * 5, stones: Math.round((3 + n * 0.4) * k * part), passXp: won ? 20 + 2 * n : 5, gems: 0, scrolls: 0, gear: 0, ...runResources(n, k, won ? 1 : 0.5 * nightsDone / nights) };
+  const r = { gold: Math.round((150 + 40 * n) * k * part / 5) * 5, stones: Math.round((3 + n * 0.4) * k * part), passXp: won ? 20 + 2 * n : 5, gems: 0, scrolls: 0, gear: 0, souls: Math.round((won ? 4 + n / 2 : 1 + n / 5) * k), ...runResources(n, k, won ? 1 : 0.5 * nightsDone / nights) };
   if (won) r.gems = WIN_GEMS[diff] + (stars >= 3 ? 10 : 0);
   if (won && firstClear) { r.gems += stageInfo(n).boss ? 120 : 40; if (stageInfo(n).k === 10) r.scrolls = 2; }
   if (won && firstClear && diff === 'hard') r.gems += 60;
@@ -229,10 +229,10 @@ export function stageReward(n, diff, won, nightsDone, nights, firstClear, stars)
 
 // endless: per night survived; record bonus for nights past the best. rush: per boss round cleared, bonus the first time a round is cleared
 export function endlessReward(nights, best) {
-  return { ...runResources(Math.min(30, 1 + 2 * nights), 0.25 * nights, 1), gold: Math.round((100 * nights + 12 * nights * (nights + 1)) / 5) * 5, gems: 8 * nights + 20 * Math.max(0, nights - best), stones: 2 * nights, passXp: 5 * nights, scrolls: nights >= 20 && best < 20 ? 2 : 0, gear: Math.floor(nights / 6) };
+  return { souls: 3 * nights, ...runResources(Math.min(30, 1 + 2 * nights), 0.25 * nights, 1), gold: Math.round((100 * nights + 12 * nights * (nights + 1)) / 5) * 5, gems: 8 * nights + 20 * Math.max(0, nights - best), stones: 2 * nights, passXp: 5 * nights, scrolls: nights >= 20 && best < 20 ? 2 : 0, gear: Math.floor(nights / 6) };
 }
 export function rushReward(rounds, best) {
-  return { ...runResources(20, 0.6 * rounds, 1), gold: 500 * rounds + 60 * rounds * rounds, gems: 30 * rounds + 60 * Math.max(0, rounds - best), stones: 6 * rounds, passXp: 12 * rounds, scrolls: rounds >= 8 && best < 8 ? 3 : 0, gear: Math.floor(rounds / 2) };
+  return { souls: 8 * rounds, ...runResources(20, 0.6 * rounds, 1), gold: 500 * rounds + 60 * rounds * rounds, gems: 30 * rounds + 60 * Math.max(0, rounds - best), stones: 6 * rounds, passXp: 12 * rounds, scrolls: rounds >= 8 && best < 8 ? 3 : 0, gear: Math.floor(rounds / 2) };
 }
 
 // ---------- village (outside runs): buildings level up on real-time timers ----------
@@ -316,10 +316,54 @@ export const winChance = (power, enemy) => Math.max(0.03, Math.min(0.97, 0.5 + (
 export function nodeReward(n) {
   const L = n.lv;
   if (n.t === 'plot') { const k = PLOT_KIND[n.kind].prod; return k === 'gems' ? { gems: 20 + 6 * L } : { [k]: 200 * L, gold: 100 * L }; }
-  if (n.t === 'lair') return { gems: 8 + 2 * L, gold: 150 * L, gear: L >= 4 ? 1 : 0 };
+  if (n.t === 'lair') return { gems: 8 + 2 * L, gold: 150 * L, souls: 5 + L, gear: L >= 4 ? 1 : 0 };
   if (n.t === 'fort') return { gems: 40 + 10 * L, gold: 300 * L, wood: 250 * L, stone: 250 * L, food: 250 * L, gear: 1 };
-  return { gems: 300, scrolls: 3, gold: 1500 * L, wood: 600 * L, stone: 600 * L, food: 600 * L, gear: 2 };
+  return { gems: 300, scrolls: 3, souls: 25 + 3 * L, gold: 1500 * L, wood: 600 * L, stone: 600 * L, food: 600 * L, gear: 2 };
 }
 export const plotRate = (n) => PLOT_KIND[n.kind].rate * n.lv;           // per hour once it is yours
 export const fortGold = (n) => 60 * n.lv;                              // gold per hour from a taken fort
 export const EMBLEM_BONUS = 3;                                         // % hero health and damage per defeated lord
+
+// ---------- shaman upgrades (v0.7): level, talents, second skill, masks and staffs ----------
+export const SHAMAN_MAX_LV = 60;
+export const shamanLvCost = (lv) => ({ gold: Math.round(60 * Math.pow(lv, 1.4) / 10) * 10, souls: Math.round(2 * Math.pow(lv, 1.1)) });
+export const shamanMul = (lv) => 1 + 0.03 * (lv - 1);                     // health and damage
+export const talentPoints = (lv) => Math.floor(lv / 2);
+// three branches; tier t needs (t - 1) * 3 points spent in that branch; capstones have one rank
+export const TALENTS = {
+  bolt:  { br: 'flame', tier: 1, max: 3, name: 'Searing Bolts', desc: (r) => `Bolts deal +${8 * r}% damage` },
+  quick: { br: 'flame', tier: 2, max: 3, name: 'Quick Hands', desc: (r) => `Attack ${6 * r}% faster` },
+  burn:  { br: 'flame', tier: 3, max: 3, name: 'Kindle', desc: (r) => `Bolts set monsters on fire (${4 * r} damage a second for 3 s)` },
+  twin:  { br: 'flame', tier: 4, max: 1, name: 'Twin Flames', desc: () => 'Every 4th bolt also hits two more monsters' },
+  rdmg:  { br: 'ring', tier: 1, max: 3, name: 'Spirit Surge', desc: (r) => `Spirit Ring deals +${12 * r}% damage` },
+  rcd:   { br: 'ring', tier: 2, max: 3, name: 'Restless Spirit', desc: (r) => `Spirit Ring cooldown -${8 * r}%` },
+  wide:  { br: 'ring', tier: 3, max: 3, name: 'Wide Circle', desc: (r) => `Spirit Ring reaches ${(0.4 * r).toFixed(1)} further` },
+  mend:  { br: 'ring', tier: 4, max: 1, name: 'Mending Ring', desc: () => 'Spirit Ring heals heroes and buildings by 15%' },
+  ember: { br: 'keeper', tier: 1, max: 3, name: 'Patient Ember', desc: (r) => `The fire burns ${5 * r}% slower` },
+  glow:  { br: 'keeper', tier: 2, max: 3, name: 'Wide Glow', desc: (r) => `The fire lights ${(0.4 * r).toFixed(1)} further` },
+  hands: { br: 'keeper', tier: 3, max: 3, name: 'Busy Hands', desc: (r) => `Villagers chop ${8 * r}% faster` },
+  relight: { br: 'keeper', tier: 4, max: 1, name: 'Undying Flame', desc: () => 'Once a battle, the fire relights to 30 fuel instead of going out' },
+};
+export const BRANCHES = { flame: 'Flame', ring: 'Spirit Ring', keeper: 'Keeper' };
+// second active skill (HUD button next to Spirit Ring)
+export const SKILL2 = {
+  wall:   { name: 'Flame Wall', lv: 5, cd: 20, desc: 'Fire in front of the shaman burns and slows monsters: 45 damage a second for 6 s.' },
+  wolves: { name: 'Spirit Wolves', lv: 15, cd: 30, desc: 'Two spirit wolves rush in and fight for 15 s.' },
+  totem:  { name: 'Healing Totem', lv: 25, cd: 28, desc: 'A totem heals the shaman, heroes and wolves near it 6% a second for 8 s.' },
+};
+// looks: masks tint the shaman and his glow; staffs change his weapon. Bought with gems, each with a small bonus
+export const MASKS = {
+  spirit: { name: 'Spirit Mask', gems: 0, tint: null, orb: '#7fe3ff', bonus: 'No bonus' },
+  ember:  { name: 'Ember Mask', gems: 400, tint: '#ffb27a', orb: '#ff9a3a', bonus: '+4% damage', dmg: 4 },
+  frost:  { name: 'Frost Mask', gems: 400, tint: '#a8dcff', orb: '#d8f4ff', bonus: '+5% health', hp: 5 },
+  night:  { name: 'Night Mask', gems: 600, tint: '#a890d8', orb: '#c08aff', bonus: '+8% Spirit Ring damage', ring: 8 },
+  gold:   { name: 'Golden Mask', gems: 1200, tint: '#ffe08a', orb: '#ffd257', bonus: '+3% damage and health', dmg: 3, hp: 3 },
+};
+export const STAFFS = {
+  oak:     { name: 'Oak Staff', gems: 0, w: 'druidstaff', bonus: 'No bonus' },
+  mage:    { name: 'Sapphire Staff', gems: 300, w: 'staff', bonus: '+4% attack speed', rate: 4 },
+  bone:    { name: 'Bone Staff', gems: 500, w: 'skstaff', bonus: '+6% bolt damage', bolt: 6 },
+  crystal: { name: 'Jade Staff', gems: 500, w: 'staffB', bonus: '+0.6 bolt range', range: 0.6 },
+  sun:     { name: 'Sun Staff', gems: 1000, w: 'staffD', bonus: '+5% bolt damage, +3% attack speed', bolt: 5, rate: 3 },
+};
+export const RESPEC_GEMS = 100;

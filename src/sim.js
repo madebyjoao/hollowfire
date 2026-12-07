@@ -1,6 +1,7 @@
 // Hollowfire — pure simulation. The whole run is one plain JSON object (saved at dawn), no DOM, no Three.js.
 import { MAP_R, FIRE_R0, FIRE_RK, FUEL_MAX, WOOD_FUEL, FEED, DIFFS, dayLen, nightLen, SHAMAN, BUILDINGS, PLOTS,
   VILLAGER, TREE_WOOD, TREE_REGROW, ENEMIES, LIGHT_DPS, LIGHT_SLOW, wavePlan, stageInfo, HEROES, HERO_RESPAWN, heroMul, UNDEAD,
+  shamanMul, MASKS, STAFFS, SKILL2,
   ELITE, GOBLIN, eliteCount, BLESSINGS, RUSH, endlessStage, endlessK, endlessBoss, RUSH_K } from './data.js';
 
 const TAU = Math.PI * 2;
@@ -19,7 +20,7 @@ export function newRun(opts) {
     theme: opts.theme || I.theme, extraK: 1,
     night: 1, phase: 'day', pt: 0, plen: dayLen(1),
     fuelMax: FUEL_MAX + 10 * (ups.roots || 0), fuel: 0, wood: 30 + 15 * (ups.kindle || 0), souls: 0, kills: 0,
-    mods: { sdmg: 1 + 0.1 * (ups.mastery || 0), chop: 1 + 0.08 * (ups.axes || 0), bhp: 1 + 0.12 * (ups.wards || 0), srate: 1, novaDmg: 1, novaCd: 1, tdmg: 1, trange: 0, zdmg: 1, jumps: 0, lightR: 1, burn: 1, fireR: 0, fuelBurn: 1, costK: 1 },
+    mods: { sdmg: 1 + 0.1 * (ups.mastery || 0), chop: 1 + 0.08 * (ups.axes || 0), bhp: 1 + 0.12 * (ups.wards || 0), srate: 1, novaDmg: 1, novaCd: 1, boltK: 1, srange: 0, burnBolt: 0, twin: 0, novaR: 0, mend: 0, tdmg: 1, trange: 0, zdmg: 1, jumps: 0, lightR: 1, burn: 1, fireR: 0, fuelBurn: 1, costK: 1 },
     bless: {}, choice: null, goldK: 1, loot: { gems: 0, gold: 0 }, elites: 0, goblins: 0, bossKills: 0, fireDealt: 0,
     baseCap: 3 + (ups.kin || 0), haste: 0, minFuelPct: 1, ruins: 0, campK: 1,
     sh: { x: 0, z: 2.2, hp: SHAMAN.hp, max: SHAMAN.hp, at: 0, nova: 0, dead: 0, vx: 0, vz: 0, face: 0, hurtT: 0, inv: 0, chill: 0 },
@@ -38,6 +39,7 @@ export function newRun(opts) {
     S.heroes.push({ id: h.id, lv: h.lv || 1, stars: h.stars || 1, dm: m * (1 + gm.dmg / 100), rk: 1 + gm.rate / 100, ck: 1 - gm.cd / 100,
       x: Math.cos(a) * 2.2, z: Math.sin(a) * 2.2, hp, max: hp, at: 0, cd: D.skill.cd * 0.5, ht: 0, dead: 0, follow: false, taunt: 0, face: a, st: 'idle', slot: i, chill: 0 });
   });
+  if (opts.shaman) applyShaman(S, opts.shaman);
   for (let i = 0; i < S.baseCap; i++) addVillager(S, Math.cos(i * 2.1) * 1.8, Math.sin(i * 2.1) * 1.8);
   let tries = 0;
   while (S.trees.length < 150 && tries++ < 4000) {
@@ -88,17 +90,37 @@ export function demolish(S, i) {
 export function nova(S) {
   const sh = S.sh, N = SHAMAN.nova; if (sh.dead > 0 || sh.nova > 0 || S.over) return false;
   sh.nova = N.cd * S.mods.novaCd;
+  if (S.mods.mend) { for (const h of S.heroes) if (h.dead <= 0) h.hp = Math.min(h.max, h.hp + h.max * 0.15); for (const p of S.plots) if (p.b) p.b.hp = Math.min(p.b.max, p.b.hp + p.b.max * 0.15); }
   for (const e of S.en) {
-    const dd = dist(sh.x, sh.z, e.x, e.z); if (dd > N.r + e.r) continue;
+    const dd = dist(sh.x, sh.z, e.x, e.z), NR = N.r + S.mods.novaR; if (dd > NR + e.r) continue;
     hurt(S, e, N.dmg * S.mods.sdmg * S.mods.novaDmg, 'nova');
-    if (!ENEMIES[e.type].boss && dd > 0.01) { const k = N.push * (1 - dd / (N.r + e.r)) + 0.6; e.x += (e.x - sh.x) / dd * k; e.z += (e.z - sh.z) / dd * k; }
+    if (!ENEMIES[e.type].boss && dd > 0.01) { const k = N.push * (1 - dd / (NR + e.r)) + 0.6; e.x += (e.x - sh.x) / dd * k; e.z += (e.z - sh.z) / dd * k; }
     e.slow = Math.max(e.slow, N.slow);
   }
-  S.ev.push({ t: 'nova', x: sh.x, z: sh.z, r: N.r }); return true;
+  S.ev.push({ t: 'nova', x: sh.x, z: sh.z, r: N.r + S.mods.novaR }); return true;
 }
 export function skipDay(S) { if (S.phase !== 'day' || S.over) return false; const left = S.plen - S.pt; S.souls += Math.floor(left / 3); S.pt = S.plen; return true; }
 export function setFollow(S, i, v) { const h = S.heroes[i]; if (h) h.follow = v; }
 
+// ---------- shaman level, talents, looks, second skill (set from the meta at the start of a battle) ----------
+function applyShaman(S, o) {
+  const M = S.mods, t = o.tal || {}, mk = MASKS[o.mask] || {}, sf = STAFFS[o.staff] || {}, mul = shamanMul(o.lv || 1), sh = S.sh;
+  sh.max = sh.hp = Math.round(sh.max * mul * (1 + (mk.hp || 0) / 100));
+  M.sdmg *= mul * (1 + (mk.dmg || 0) / 100);
+  M.boltK *= (1 + 0.08 * (t.bolt || 0)) * (1 + (sf.bolt || 0) / 100); M.srate *= (1 + 0.06 * (t.quick || 0)) * (1 + (sf.rate || 0) / 100); M.srange += sf.range || 0;
+  M.burnBolt = 4 * (t.burn || 0); M.twin = t.twin ? 1 : 0;
+  M.novaDmg *= (1 + 0.12 * (t.rdmg || 0)) * (1 + (mk.ring || 0) / 100); M.novaCd *= 1 - 0.08 * (t.rcd || 0); M.novaR += 0.4 * (t.wide || 0); M.mend = t.mend ? 1 : 0;
+  M.fuelBurn *= 1 - 0.05 * (t.ember || 0); M.fireR += 0.4 * (t.glow || 0); M.chop *= 1 + 0.08 * (t.hands || 0); S.relight = t.relight ? 1 : 0;
+  sh.s2 = o.s2 && SKILL2[o.s2] ? { id: o.s2, cd: 0 } : null; sh.bc = 0; S.look = { mask: o.mask || 'spirit', staff: o.staff || 'oak' };
+}
+export function skill2(S) {
+  const sh = S.sh; if (S.over || S.choice || !sh.s2 || sh.s2.cd > 0 || sh.dead > 0) return false;
+  const id = sh.s2.id, K = SKILL2[id], m = S.mods.sdmg; sh.s2.cd = K.cd;
+  if (id === 'wall') { for (let k = -1; k <= 1; k++) { const a = sh.face + k * 0.55, x = sh.x + Math.cos(a) * 2.6, z = sh.z + Math.sin(a) * 2.6; S.zones.push({ k: 'flame', x, z, r: 1.3, t: 6, dps: 45 * m }); } S.ev.push({ t: 's2', id, x: sh.x + Math.cos(sh.face) * 2.6, z: sh.z + Math.sin(sh.face) * 2.6, face: sh.face }); }
+  if (id === 'wolves') { for (let k = 0; k < 2; k++) { const a = sh.face + (k ? 0.8 : -0.8); S.allies.push({ id: S.nextId++, x: sh.x + Math.cos(a) * 1.2, z: sh.z + Math.sin(a) * 1.2, hp: 260 * m, max: 260 * m, dmg: 26 * m, t: 15, at: 0, face: a, owner: -1, kind: 'wolf' }); } S.ev.push({ t: 's2', id, x: sh.x, z: sh.z }); }
+  if (id === 'totem') { S.zones.push({ k: 'totem', x: sh.x, z: sh.z, r: 3.2, t: 8, dps: 6 * m }); S.ev.push({ t: 's2', id, x: sh.x, z: sh.z }); }
+  sh.cast = 0.4; return true;
+}
 // ---------- dawn blessings ----------
 function offerBlessings(S) {
   const ids = Object.keys(BLESSINGS).filter(id => (S.bless[id] || 0) < BLESSINGS[id].max && !(id === 'storm' && false));
@@ -228,6 +250,7 @@ export function update(S, dt) {
   const L = lights(S), FR = L[0].r;
   S.fuel -= (S.phase === 'night' ? 0.4 : 0.22) * S.mods.fuelBurn * dt;
   S.plots.forEach((p) => { if (p.b && p.b.type === 'well') { const f = Math.min(S.fuelMax - S.fuel, BUILDINGS.well.fuel[p.b.lv - 1] * dt); if (f > 0) { S.fuel += f; p.b.dealt = (p.b.dealt || 0) + f; } } });
+  if (S.fuel <= 0 && S.relight) { S.relight = 0; S.fuel = 30; S.ev.push({ t: 'relight' }); }
   if (S.fuel <= 0) { S.fuel = 0; S.lost = true; S.over = true; S.ev.push({ t: 'lose' }); return; }
   if (S.phase === 'night') S.minFuelPct = Math.min(S.minFuelPct, S.fuel / S.fuelMax);
   if (S.haste > 0) S.haste -= dt;
@@ -263,6 +286,7 @@ function shoot(S, from, e, dmg, kind, extra) { S.shots.push(Object.assign({ x: f
 function stepShaman(S, dt, L) {
   const sh = S.sh;
   if (sh.nova > 0) sh.nova -= dt;
+  if (sh.s2 && sh.s2.cd > 0) sh.s2.cd -= dt;
   if (sh.dead > 0) { sh.dead -= dt; if (sh.dead <= 0) { sh.dead = 0; sh.hp = sh.max; sh.x = 0; sh.z = 1.6; sh.inv = 2.5; S.ev.push({ t: 'respawn', k: 's' }); } return; }
   if (sh.inv > 0) sh.inv -= dt;
   if (sh.chill > 0) sh.chill -= dt;
@@ -277,8 +301,9 @@ function stepShaman(S, dt, L) {
   if (lightAt(L, sh.x, sh.z) > 0 && sh.hurtT <= 0) sh.hp = Math.min(sh.max, sh.hp + SHAMAN.regen * dt);
   sh.at -= dt * (S.haste > 0 ? 1.4 : 1);
   if (sh.at <= 0) {
-    const e = nearestEnemy(S, sh.x, sh.z, SHAMAN.range, null, true);
-    if (e) { sh.at = 1 / (SHAMAN.rate * S.mods.srate); shoot(S, sh, e, SHAMAN.dmg * S.mods.sdmg, 'skull'); if (!sh.moving) sh.face = Math.atan2(e.z - sh.z, e.x - sh.x); sh.cast = 0.3; S.ev.push({ t: 'cast', k: 's' }); }
+    const e = nearestEnemy(S, sh.x, sh.z, SHAMAN.range + S.mods.srange, null, true);
+    if (e) { sh.at = 1 / (SHAMAN.rate * S.mods.srate); const bd = SHAMAN.dmg * S.mods.sdmg * S.mods.boltK, bx = S.mods.burnBolt ? { burn: S.mods.burnBolt * S.campK } : null; shoot(S, sh, e, bd, 'skull', bx);
+      if (S.mods.twin && (sh.bc = (sh.bc || 0) + 1) % 4 === 0) { let n = 0; for (const o of S.en) { if (n >= 2 || o === e || o.hp <= 0 || THIEF(o) || dist(sh.x, sh.z, o.x, o.z) > SHAMAN.range + S.mods.srange) continue; shoot(S, sh, o, bd, 'skull', bx); n++; } } if (!sh.moving) sh.face = Math.atan2(e.z - sh.z, e.x - sh.x); sh.cast = 0.3; S.ev.push({ t: 'cast', k: 's' }); }
   }
   if (sh.cast > 0) sh.cast -= dt;
 }
@@ -368,8 +393,8 @@ function stepAllies(S, dt) {
     const e = nearestEnemy(S, a.x, a.z, 9);
     a.moving = false;
     if (e) { const dd = dist(a.x, a.z, e.x, e.z), want = 0.8 + e.r * 0.5; a.face = Math.atan2(e.z - a.z, e.x - a.x);
-      if (dd > want) { const k = Math.min(2.8 * dt, dd - want) / dd; a.x += (e.x - a.x) * k; a.z += (e.z - a.z) * k; a.moving = true; }
-      else { a.at -= dt; if (a.at <= 0) { a.at = 1; hurt(S, e, a.dmg, 'ally'); S.ev.push({ t: 'aattack', id: a.id }); } } }
+      if (dd > want) { const k = Math.min((a.kind === 'wolf' ? 4.6 : 2.8) * dt, dd - want) / dd; a.x += (e.x - a.x) * k; a.z += (e.z - a.z) * k; a.moving = true; }
+      else { a.at -= dt; if (a.at <= 0) { a.at = a.kind === 'wolf' ? 0.7 : 1; hurt(S, e, a.dmg, a.kind === 'wolf' ? 'wolf' : 'ally'); S.ev.push({ t: 'aattack', id: a.id }); } } }
   }
   S.allies = S.allies.filter(a => a.hp > 0);
 }
@@ -452,7 +477,7 @@ function stepEnemies(S, dt, L) {
     const E = ENEMIES[e.type];
     if (e.flash > 0) e.flash -= dt; if (e.slow > 0) e.slow -= dt; if (e.taunt > 0) e.taunt -= dt; if (e.act > 0) e.act -= dt;
     e.hex = 0; let bram = 0;
-    for (const z of S.zones) { if (d2(z.x, z.z, e.x, e.z) >= z.r * z.r) continue; if (z.k === 'hex') e.hex = 1; else if (z.k === 'bramble') { bram = 1; hurt(S, e, z.dps * dt, 'poison'); } }
+    for (const z of S.zones) { if (d2(z.x, z.z, e.x, e.z) >= z.r * z.r) continue; if (z.k === 'hex') e.hex = 1; else if (z.k === 'bramble') { bram = 1; hurt(S, e, z.dps * dt, 'poison'); } else if (z.k === 'flame') { hurt(S, e, z.dps * dt, 'burn'); e.slow = Math.max(e.slow, 0.3); } }
     if (e.hp <= 0) continue;
     const lk = lightAt(L, e.x, e.z);
     if (lk > 0) { hurt(S, e, LIGHT_DPS * lk * E.burn * S.mods.burn * dt, 'light', lk > 1 ? lanternAt(L, e.x, e.z) : -1); if (e.hp <= 0) continue; }
@@ -516,7 +541,7 @@ function stepShots(S, dt) {
     const e = S.en.find(o => o.id === s.tid && o.hp > 0);
     if (s.splash) { for (const o of S.en) if (o.hp > 0 && dist(s.x, s.z, o.x, o.z) < s.splash + o.r) { hurt(S, o, o === e ? s.dmg : s.dmg * 0.6, s.k); if (s.burn) { o.burn = 3; o.burnDps = s.burn; } } }
     else if (e) {
-      hurt(S, e, s.dmg, s.k, s.by);
+      hurt(S, e, s.dmg, s.k, s.by); if (s.burn && e.hp > 0) { e.burn = 3; e.burnDps = Math.max(e.burn > 0 ? e.burnDps || 0 : 0, s.burn); }
       if (s.pierce) { let n = 0; for (const o of S.en) { if (o === e || o.hp <= 0 || n >= 2) continue; if (dist(e.x, e.z, o.x, o.z) < 1.8) { hurt(S, o, s.dmg * 0.7, s.k); n++; } } }
     }
     if (s.bounce > 0 && e) { const nx = nearestEnemy(S, s.x, s.z, 3.5, o => o !== e); if (nx) keep.push(Object.assign({}, s, { tid: nx.id, tx: nx.x, tz: nx.z, bounce: s.bounce - 1, dmg: s.dmg * 0.8, splash: 0, id: S.nextId++ })); }
@@ -527,6 +552,7 @@ function stepShots(S, dt) {
 function stepZones(S, dt) {
   for (const z of S.zones) {
     z.t -= dt;
+    if (z.k === 'totem') { const hl = (u) => { if (dist(z.x, z.z, u.x, u.z) < z.r) u.hp = Math.min(u.max, u.hp + u.max * 0.06 * dt); }; if (S.sh.dead <= 0) hl(S.sh); for (const h of S.heroes) if (h.dead <= 0) hl(h); for (const a of S.allies) hl(a); }
     if ((z.k === 'meteor' || z.k === 'strike') && z.t <= 0 && !z.done) { z.done = true; for (const o of S.en) if (o.hp > 0 && dist(z.x, z.z, o.x, o.z) < z.r + o.r) { hurt(S, o, z.dmg, z.k); if (z.k === 'meteor') { o.burn = 3; o.burnDps = 8; } } S.ev.push({ t: 'boom', x: z.x, z: z.z, r: z.r, small: z.k === 'strike' }); }
   }
   S.zones = S.zones.filter(z => z.t > 0);

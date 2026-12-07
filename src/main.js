@@ -26,14 +26,16 @@ demo.phase = 'day'; demo.pt = 10; demo.plen = 1e9; demo.fuel = 85;
 R.setState(demo, 'home');
 
 const hasRunSave = () => { try { return !!localStorage.getItem(M.RUN_KEY); } catch (e) { return false; } };
-const saveMeta = () => M.save(meta);
+let restoring = false;
+const saveMeta = () => { if (!restoring) M.save(meta); };
 function applySettings() { setSound(meta.settings.sound); setMusic(meta.settings.music); R.setQuality(meta.settings.gfx); }
 
 // ---------------------------------------------------------------- app actions used by the UI
 const app = {
   meta, sfx, saveMeta, applySettings, hasRunSave, syncVillage,
-  startStage(n, diff) { meta.diff = diff; saveMeta(); S = Sim.newRun({ stage: n, diff, heroes: M.teamOpts(meta), ups: meta.ups }); UI.toast('Lighting the fire…', 3000); R.prepare(S).then(() => beginRun()); },
-  startMode(mode) { const ch = Math.min(CHAPTERS.length, stageInfo(Math.min(30, meta.stage)).c); S = Sim.newRun({ mode, heroes: M.teamOpts(meta), ups: meta.ups, theme: CHAPTERS[Math.floor(Math.random() * ch)].theme }); UI.toast('Lighting the fire…', 3000); R.prepare(S).then(() => beginRun()); },
+  restoreMeta(m) { restoring = true; M.save(m); try { localStorage.removeItem(M.RUN_KEY); } catch (e) { /* blocked */ } UI.toast('Save restored', 2000); setTimeout(() => location.reload(), 600); },
+  startStage(n, diff) { meta.diff = diff; saveMeta(); S = Sim.newRun({ stage: n, diff, heroes: M.teamOpts(meta), ups: meta.ups, shaman: M.shamanOpts(meta) }); UI.toast('Lighting the fire…', 3000); R.prepare(S).then(() => beginRun()); },
+  startMode(mode) { const ch = Math.min(CHAPTERS.length, stageInfo(Math.min(30, meta.stage)).c); S = Sim.newRun({ mode, heroes: M.teamOpts(meta), ups: meta.ups, shaman: M.shamanOpts(meta), theme: CHAPTERS[Math.floor(Math.random() * ch)].theme }); UI.toast('Lighting the fire…', 3000); R.prepare(S).then(() => beginRun()); },
   onScreen(name) {
     if (mode === 'run') return;
     if (name === 'village') { mode = 'village'; R.setState(demo, 'village'); }
@@ -44,7 +46,7 @@ const app = {
   worldFocus(id) { const o = R.worldObj(id); if (o) { R.cams.world.x = o.x; R.cams.world.z = o.z + 2; } },
   runBless() { return S ? Object.entries(S.bless || {}).filter(([, n]) => n > 0) : []; },
   runMode() { return S ? S.mode : 'stage'; },
-  startSiege(id) { const n = M.wNode(meta, id), L = LORDS.find(x => x.id === n.lord); S = Sim.newRun({ mode: 'siege', siege: { id, lv: n.lv, stage: nodeStage(n), lord: L.id, name: L.name, tint: L.tint }, heroes: M.teamOpts(meta), ups: meta.ups, theme: CHAPTERS[Math.min(2, Math.floor((n.lv - 1) / 4))].theme }); UI.toast('Marching to the castle…', 3000); R.prepare(S).then(() => beginRun()); },
+  startSiege(id) { const n = M.wNode(meta, id), L = LORDS.find(x => x.id === n.lord); S = Sim.newRun({ mode: 'siege', siege: { id, lv: n.lv, stage: nodeStage(n), lord: L.id, name: L.name, tint: L.tint }, heroes: M.teamOpts(meta), ups: meta.ups, shaman: M.shamanOpts(meta), theme: CHAPTERS[Math.min(2, Math.floor((n.lv - 1) / 4))].theme }); UI.toast('Marching to the castle…', 3000); R.prepare(S).then(() => beginRun()); },
   choose(id) { if (S && Sim.choose(S, id)) { sfx.buy(); paused = false; saveRun(); } },
   continueRun() { try { S = Sim.deserialize(localStorage.getItem(M.RUN_KEY)); } catch (e) { S = null; } if (!S) { try { localStorage.removeItem(M.RUN_KEY); } catch (e) { /* */ } UI.show('home'); return; } R.prepare(S).then(() => beginRun(true)); },
   pause(v) { paused = v; },
@@ -55,6 +57,7 @@ const app = {
   act(what, a, b) {
     if (!S || S.over) return;
     if (what === 'nova') { if (Sim.nova(S)) sfx.nova(); else sfx.deny(); }
+    if (what === 's2') { if (Sim.skill2(S)) sfx.nova(); else sfx.deny(); }
     else if (what === 'feed') { if (Sim.feed(S)) sfx.feed(); else { sfx.deny(); if (S.wood < 10) UI.toast('Not enough wood'); } }
     else if (what === 'skip') { if (Sim.skipDay(S)) sfx.tap(); }
     else if (what === 'follow') { const h = S.heroes[a]; if (h) { Sim.setFollow(S, a, !h.follow); sfx.tap(); UI.toast(`${h.id[0].toUpperCase() + h.id.slice(1)} will ${h.follow ? 'follow you' : 'guard the fire'}`); } }

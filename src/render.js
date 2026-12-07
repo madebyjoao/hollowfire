@@ -7,7 +7,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { PLOTS, ENEMIES, MAP_R, BUILDINGS } from './data.js';
+import { PLOTS, ENEMIES, MAP_R, BUILDINGS, MASKS, STAFFS } from './data.js';
 import { lights, fireR } from './sim.js';
 import { FX, FX_W, FX_H } from './fxdata.js';
 import { buildWorld as buildWorldMap, loadWorldSkins, setOwner, WS } from './worldmap.js';
@@ -365,7 +365,8 @@ const skinsFor = (S) => Object.values(ENEMY_LOOK).map(L => L.skins && L.skins[S.
 export function prepare(S) { return loadCore().then(() => Promise.all([...charsFor(S).map(loadChar), ...skinsFor(S).map(loadSkin)])); }
 export const heroChar = (id) => HERO_LOOK[id].c;
 export function heroRig(id, h) { const L = HERO_LOOK[id]; return makeChar(L.c, { height: h || L.h || 1.6, right: L.right, left: L.left, orb: L.orb }); }
-export function shamanRig(h = 1.75) { return makeChar('druid', { height: h, right: 'druidstaff', orb: '#7fe3ff', orbY: 1.15 }); }
+export function shamanRig(h = 1.75, look) { const mk = MASKS[(look && look.mask) || 'spirit'] || MASKS.spirit, sf = STAFFS[(look && look.staff) || 'oak'] || STAFFS.oak;
+  return makeChar('druid', { height: h, right: sf.w, tint: mk.tint, orb: mk.orb, orbY: 1.15 }); }
 function enemyRig(type) {
   if (type === 'spider' || type === 'brood') return makeQuat('spider', { size: type === 'brood' ? 4.2 : 1.15, byWidth: true, mul: type === 'brood' ? '#5a3048' : '#4a4058', glow: type === 'brood' ? '#3a0010' : null, map: { idle: 'Spider_Idle', walk: 'Spider_Walk', attack: 'Spider_Attack', die: 'Spider_Death' } });
   if (type === 'shade') return makeQuat('mon_ghost', { size: 1.2, color: '#3a3f6a', glow: '#2a3a8a', glowI: 0.7, opacity: 0.85, map: { idle: 'Flying_Idle', walk: 'Fast_Flying', run: 'Fast_Flying', attack: 'Headbutt', die: 'Death' } });
@@ -380,8 +381,8 @@ function rebuildActors() {
   for (const [, r] of allyRigs) world.remove(r.root); allyRigs.clear();
   for (const k in pools) { pools[k].forEach(r => world.remove(r.root)); pools[k] = []; }
   for (const c of R.corpses) world.remove(c.r.root); R.corpses = [];
-  shaman = (charReady('druid') && shamanRig()) || fallback('#3f5a3a', 1.6); world.add(shaman.root);
-  const halo = new THREE.Mesh(G.ring, basic(new THREE.Color('#7fe3ff').multiplyScalar(1.6), 0.8, true)); halo.scale.setScalar(0.6); halo.position.y = 0.03; shaman.root.add(halo);
+  shaman = (charReady('druid') && shamanRig(1.75, R.S.look)) || fallback('#3f5a3a', 1.6); world.add(shaman.root);
+  const halo = new THREE.Mesh(G.ring, basic(new THREE.Color((MASKS[(R.S.look || {}).mask] || MASKS.spirit).orb).multiplyScalar(1.6), 0.8, true)); halo.scale.setScalar(0.6); halo.position.y = 0.03; shaman.root.add(halo);
   R.S.heroes.forEach((h, i) => { const r = (charReady(HERO_LOOK[h.id].c) && heroRig(h.id)) || fallback('#8a6a4a', 1.5); world.add(r.root); heroRigs[i] = r; });
   R.actorsFor = R.S; R.actorsChars = charsFor(R.S).filter(charReady).length;
 }
@@ -510,9 +511,11 @@ export function events(S, evs) {
       case 'feed': for (let k = 0; k < 14; k++) spark((Math.random() - 0.5) * 0.6, 0.6, (Math.random() - 0.5) * 0.6, '#7fd0ff', 2.4); break;
       case 'brood': ring(e.x, e.z, 1.8, '#a07ad0', 0.4); break;
       case 'chop': if (forest && forest.sway[e.j] !== undefined) forest.sway[e.j] = 1; if (S.trees[e.j]) spark(S.trees[e.j].x, 0.8, S.trees[e.j].z, '#c8a070', 0.8, 2); break;
+      case 's2': if (e.id === 'wall') { fx('boom_s', e.x, 0.8, e.z, 2.2); spark(e.x, 0.3, e.z, '#ff8a3a', 2, 18); } else if (e.id === 'wolves') { ring(e.x, e.z, 2, '#9ad8ff', 0.5); fx('spark_b', e.x, 0.9, e.z, 2); } else { ring(e.x, e.z, 3.2, '#7dff9a', 0.6); fx('heal', e.x, 1.2, e.z, 2.4); } if (shaman) shaman.once('spell', 0.6, 1.4); break;
+      case 'relight': fx('boom', 0, 1.4, 0, 3.2); ring(0, 0, 4, '#ffd27a', 0.8); spark(0, 0.6, 0, '#ffd27a', 2.5, 40); R.shake = 0.3; break;
       case 'cast': if (shaman) shaman.once('cast', 0.35, 1.6); break;
       case 'hattack': { const r = heroRigs[e.i], h = S.heroes[e.i]; if (r && h) r.once(HERO_LOOK[h.id].atk, 0.45, 1.4); break; }
-      case 'aattack': { const r = allyRigs.get(e.id); if (r) r.once('chop1', 0.5, 1.4); break; }
+      case 'aattack': { const r = allyRigs.get(e.id); if (r) r.once(r.has('chop1') ? 'chop1' : 'punch', 0.5, 1.4); break; }
       case 'eattack': { const r = enemyRigs.get(e.id); if (r) { const en = S.en.find(o => o.id === e.id); const a = en && ENEMY_LOOK[en.type] && ENEMY_LOOK[en.type].atk; r.once(a && r.has(a) ? a : r.has('attack') ? 'attack' : 'slash', 0.5, 1.3); } break; }
       case 'down': if (e.k === 's' && shaman) shaman.once('die', 99); else if (e.k === 'h' && heroRigs[e.i]) heroRigs[e.i].once('die', 99); break;
       case 'respawn': if (e.k === 's' && shaman) { shaman.reset(); ring(0, 0, 2, '#7fe3ff', 0.6); fx('spark_b', 0, 1, 0, 2.2); } else if (e.k === 'h' && heroRigs[e.i]) heroRigs[e.i].reset(); break;
@@ -524,6 +527,7 @@ function skillAnim(S, i) { const r = heroRigs[i], h = S.heroes[i]; if (r && h) r
 function dying(e) { const r = enemyRigs.get(e.id); if (r) { r.once('die', 9); r.dying = 1.6; enemyRigs.delete(e.id); R.corpses.push({ r, type: e.type }); } }
 
 // ---------------------------------------------------------------- per-frame
+const zSeen = new WeakSet();
 let lastT = 0;
 export function setState(S, mode) {
   const fresh = R.S !== S; R.S = S; R.mode = mode || 'run';
@@ -600,8 +604,10 @@ export function render(dtReal, extra) {
   updateRings(S, t, dayK > 0.5); updateFire(S, t); updateTrees(S, dt); syncBuildings(S, t, dt);
   if (R.core) syncChar(villRigs, S.vill.filter(v => v.st !== 'home'), (v) => { const c = VILL_CHARS[v.look % 3]; return charReady(c) ? makeChar(c, { height: 1.35, right: 'axe', carry: true }) : null; },
     (r, v) => { r.root.position.set(v.x, 0, v.z); r.root.rotation.y = -v.face; r.carry(v.carry > 0); r.state(v.st === 'chop' ? 'chop' : v.moving ? (v.st === 'flee' ? 'run' : 'walk') : 'idle'); r.update(dt); });
-  if (R.core) syncChar(allyRigs, S.allies, () => charReady('skeleton_minion') ? makeChar('skeleton_minion', { height: 1.2, tint: '#9ad0ff', eyes: '#5ad8ff' }) : null,
+  if (R.core) syncChar(allyRigs, S.allies, (a) => a.kind === 'wolf' ? (charReady('werewolf_wolf') ? makeChar('werewolf_wolf', { height: 1.25, tint: '#c8ecff', eyes: '#ffffff', lit: true, emissive: '#3a7aff', emissiveI: 0.55 }) : null) : charReady('skeleton_minion') ? makeChar('skeleton_minion', { height: 1.2, tint: '#9ad0ff', eyes: '#5ad8ff' }) : null,
     (r, a) => { r.root.position.set(a.x, 0, a.z); r.root.rotation.y = -a.face; r.state(a.moving ? 'run' : 'idle'); r.update(dt); });
+  // shaman zones: flames along the wall, a green glow under the totem
+  R.zt = (R.zt || 0) + dt; if (R.zt > 0.18) { R.zt = 0; for (const z of S.zones) { if (z.k === 'flame') { fx('imp_o', z.x + (Math.random() - 0.5) * z.r, 0.5, z.z + (Math.random() - 0.5) * z.r, 1.2); spark(z.x, 0.3, z.z, '#ff8a3a', 1.4, 2); if (!zSeen.has(z)) { zSeen.add(z); zoneDisc(z.x, z.z, z.r, '#ff6a2a', z.t); } } else if (z.k === 'totem') { spark(z.x + (Math.random() - 0.5) * z.r, 0.3, z.z + (Math.random() - 0.5) * z.r, '#7dff9a', 1, 2); if (!zSeen.has(z)) { zSeen.add(z); zoneDisc(z.x, z.z, z.r, '#5ad04a', z.t); beam(z.x, z.z, '#7dff9a', 0, 2.2, 0.35); } } } }
   const sh = S.sh;
   if (shaman) { shaman.root.position.set(sh.x, 0, sh.z); shaman.root.rotation.y = -sh.face; if (sh.dead <= 0) shaman.state(sh.moving ? 'run' : 'idle'); shaman.update(dt); shaman.root.visible = !(sh.dead > 0 && sh.dead < 4.5); }
   S.heroes.forEach((h, i) => { const r = heroRigs[i]; if (!r) return; r.root.position.set(h.x, 0, h.z); r.root.rotation.y = -h.face; if (h.dead <= 0) r.state(h.st === 'run' ? 'run' : 'idle'); r.update(dt); r.root.visible = !(h.dead > 0 && h.dead < 8.5); });

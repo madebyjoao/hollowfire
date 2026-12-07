@@ -1,6 +1,6 @@
 // Hollowfire — a simple player bot, used by the balance sim and by browser tests (window.__auto).
 import { BUILDINGS, PLOTS, ENEMIES, FEED, SHAMAN } from './data.js';
-import { fireR, build, upgrade, feed, nova, canAfford, skipDay, choose } from './sim.js';
+import { fireR, build, upgrade, feed, nova, skill2, canAfford, skipDay, choose } from './sim.js';
 
 // what to build, in order: [type, plot] or ['up', plot]
 export const PLAN = [
@@ -40,5 +40,6 @@ export function makeBot(opt = {}) {
     // nova when it pays off
     let near = 0, boss = false; for (const e of S.en) if (Math.hypot(e.x - sh.x, e.z - sh.z) < SHAMAN.nova.r) { near++; if (ENEMIES[e.type].boss) boss = true; }
     if ((near >= 4 || boss) && rnd() < skill) nova(S);
+    if (sh.s2 && sh.s2.cd <= 0 && (near >= 3 || boss || (sh.s2.id === 'totem' && sh.hp < sh.max * 0.6)) && rnd() < skill) skill2(S);
   };
 }
