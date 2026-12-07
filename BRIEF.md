@@ -12,7 +12,7 @@ Kits cloned to `/home/claude/kits`: GeorgeQLe/assets-kaykit-3d-characters and -p
 
 **User-supplied packs (v0.2.1)** — zips uploaded by the user, extracted to `/home/claude/packs` (re-upload if assets must be rebuilt; not in git): Quaternius *Bestiary - Dungeon Monsters Kit* (Imp, Puglin; Quaternius Asset License: fine in the game, never redistribute the raw assets), animated with the CC0 *Universal Animation Library* standard (`UAL1_Standard.glb`, UE-style bone names, from the public DyingStar-game/DyingStar repo) → `c_imp`, `c_puglin`, `anim_ual.glb`, colour variants `assets/ui/tx_<name>_<2|3>.webp` (marsh / frost). *Super Pixel Effects Gigapack (Free)* by Will Tice / unTied Games (credit required, shown in Settings) → `python3 -I tools/make_fx.py <pack>/PNG` writes `assets/ui/fx.png` + `src/fxdata.js`; render.js `fx(key, x, y, z, size)` draws camera-facing flipbooks (hits, skull smoke deaths, explosions, lightning, heals, raise, dust). The user's Stylized Nature MegaKit zip is the free subset of what is already used.
 
-## Game (v0.6.0)
+## Game (v0.6.1)
 - **Campaign**: 3 chapters x 10 stages — Hollow Wood, Bone Marsh, Frostfang (own tree sets / tint). Nights per stage 3-7 (`NIGHTS_BY_K`). Bosses on stage 5 and 10 of each chapter (Colossus, Brood Mother, Necromancer, Frost Golem; 10s pair two). Waves are a threat budget (`wavePlan`). Stars: 1 clear + fire never under 40% + no buildings lost. Easy / Normal / Hard (Hard unlocks after Normal clear).
 - **Run** (unchanged core): keep the Hollowfire's fuel above 0; light burns and slows monsters; villagers chop lit trees; build on 16 plots (Hut, Lantern, Watchtower, Spirit Shrine, Lumber Mill, Ember Well); shaman joystick + Spirit Ring; Feed = wood to fuel.
 - **Monsters**: Gloom Spider, Ghoul (Puglin model), Bone Stalker, Grave Caster (ranged), Shade, Dire Wolf, Bone Brute, Hollow Fiend (ranged, Imp model) + 4 bosses.
@@ -57,7 +57,7 @@ Hard is meant to need power well above recommended. Chapter 3 expects the third 
 - Scope HUD CSS by id: a global `.boss` rule (HUD boss bar) hid the boss nodes on the map until 0.3.1. `tests/v03.mjs` checks no map node is hidden.
 - Screens (`.hf-scr`) cover the canvas: home taps on buildings are caught on window and accepted when the target is the canvas, #hf-home or #hf-vlab.
 - Never rebuild an open screen or modal every second (taps get lost when the button is replaced mid-tap): world map and building panel rebuild only when their state signature changes and update timers in place.
-- Generic class names clash (`.boss`, `.side`, `.res`): prefix new ones. Also keep ids unique across buttons and screens (`#hf-worldb` is the home button, `#hf-world` the screen).
+- Generic class names clash (`.boss`, `.side`, `.res`, and gear rarity `M` = the modal class, which hid every Mythic item until 0.6.1; gear tiles now use `g<rar>`): prefix new ones. `tests/gear.mjs` checks every rarity is visible. Also keep ids unique across buttons and screens (`#hf-worldb` is the home button, `#hf-world` the screen).
 - Keep DOM ids unique (page containers end in `v`: `hf-mapv`, `hf-shopv`…; HUD heroes `hf-hudh`).
 - iOS drops clicks during multi-touch: in-run buttons fire on pointerdown; reset stale touches.
 - Don't serve the whole home folder over http (blocked); serve small copy folders.
