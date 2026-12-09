@@ -7,11 +7,11 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { PLOTS, ENEMIES, MAP_R, BUILDINGS, MASKS, STAFFS, WALL_R } from './data.js';
+import { PLOTS, ENEMIES, MAP_R, BUILDINGS, MASKS, STAFFS, WALL_R, skinMat } from './data.js';
 import { lights, fireR } from './sim.js';
 import { FX, FX_W, FX_H } from './fxdata.js';
-import { buildWorld as buildWorldMap, loadWorldSkins, setOwner, WS } from './worldmap.js';
-import { loadCore, loadChar, charReady, makeChar, makeQuat, piece, pieceParts, setPatch, loadSkin } from './models.js';
+import { buildWorld as buildWorldMap, loadWorldSkins, setOwner, eventModel, WS } from './worldmap.js';
+import { loadCore, loadChar, charReady, makeChar, makeQuat, piece, pieceParts, setPatch, loadSkin, repatch } from './models.js';
 
 const TAU = Math.PI * 2;
 let renderPass = null;
@@ -33,6 +33,8 @@ function patch(m, ground) {
         hfWp = instanceMatrix * hfWp;
       #endif
       hfW = (modelMatrix * hfWp).xyz;`);
+    const SM = m.userData.hfMat; if (SM) sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      diffuseColor.rgb = clamp(mat3(${[SM[0], SM[3], SM[6], SM[1], SM[4], SM[7], SM[2], SM[5], SM[8]].map(x => x.toFixed(4)).join(',')}) * diffuseColor.rgb, 0.0, 1.0);`);
     sh.fragmentShader = HF_HEAD + '\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
       ${fade ? `{ float hk = clamp((hfW.z - hfCam.y - 1.0) / 4.5, 0.0, 1.0) * (1.0 - smoothstep(4.5, 7.0, abs(hfW.x - hfCam.x))) * smoothstep(0.7, 1.8, hfW.y);
         if (hk > 0.0 && fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898,78.233))) * 43758.5453) < smoothstep(0.25, 0.6, hk)) discard; }` : ''}
@@ -45,7 +47,7 @@ function patch(m, ground) {
       ${ground ? `float hfD = length(hfW.xz - hfL[0].xy); float hfR = hfL[0].z;
       gl_FragColor.rgb += vec3(0.10,0.42,1.0) * ((1.0-smoothstep(0.0, 1.2, abs(hfD - hfR))) * 0.32 + (1.0-smoothstep(0.0, hfR, hfD)) * 0.05) * (1.0 - hfDay*0.7);` : ''}`);
   };
-  m.customProgramCacheKey = () => (ground ? 'hfg' : 'hf') + (fade ? 'f' : '') + (m.alphaTest > 0 ? 'a' : '') + (m.userData.hfGlow ? 'e' : '') + (m.userData.hfLit ? 'l' : '');
+  m.customProgramCacheKey = () => (ground ? 'hfg' : 'hf') + (fade ? 'f' : '') + (m.alphaTest > 0 ? 'a' : '') + (m.userData.hfGlow ? 'e' : '') + (m.userData.hfLit ? 'l' : '') + (m.userData.hfMat ? 'k' + m.userData.hfMatKey : '');
   return m;
 }
 setPatch((m) => patch(m));
@@ -164,6 +166,7 @@ function dirtTex() {
 const THEME = {
   wood: { ground: '#ffffff', trees: ['Pine_1', 'Pine_3', 'GiantPine_1', 'Pine_5', 'TallThick_1', 'DeadTree_1'], tint: null, grass: null },
   marsh: { ground: '#9aa088', trees: ['DeadTree_1', 'DeadTree_3', 'TwistedTree_1', 'TallThick_3', 'Pine_3', 'DeadTree_5'], tint: null, grass: '#a8b088' },
+  grave: { ground: '#8a7e9c', trees: ['TwistedTree_1', 'DeadTree_1', 'DeadTree_3', 'TwistedTree_1', 'DeadTree_5', 'DeadTree_3'], tint: '#b8a8d0', grass: '#8a7ea8', sky: [0.05, 0.02, 0.08] },
   frost: { ground: '#d8e4f0', trees: ['Pine_1', 'Pine_3', 'GiantPine_4', 'Pine_5', 'DeadTree_5', 'Pine_1'], tint: '#d8e8ff', grass: '#c8d8e8' },
 };
 function buildGround() {
@@ -213,6 +216,7 @@ function buildWorld(S) {
   scatter(['Bush_Common', 'Bush_Large', 'Fern_1', 'Bush_Common_Flowers'], 50, 6, 24, 0.9);
   scatter(['Mushroom_Common', 'Mushroom_RedCap', 'Mushroom_Oyster'], 26, 6, 20, 0.35);
   scatter(['dead_S', 'ribcage', 'skull_candle', 'pumpkin', 'post_skull', 'fence_broken', 'haybale'], 16, 9, 21, 0.8);
+  if (S.theme === 'grave') { scatter(['grave_A', 'grave_B', 'gravestone', 'gravemarker'], 40, 7, 20, 0.95); scatter(['pumpkin', 'skull_candle', 'post_skull', 'ribcage'], 26, 7, 20, 0.7); put('crypt', 16, 12, 1, 2.6, 3.4); put('crypt', -18, 4, 1, 1.4, 3); put('arch', -8, -18, 1, 0.2, 2.6); }
   put('crypt', -17, -12, 1, 0.8, 3.2); put('arch', 15, -14, 1, -0.6, 2.6); put('wagon', 13, 11, 1, 2.2, 1.2); put('scarecrow', -14, 12, 1, 0.7, 1.9); put('shrine_candles', 18, 3, 1, -1.6, 1.3);
   const tuft = (name, n, h, r0, r1, tint) => { const g = instGroup(name, n, { height: h, shadow: false, tint }); if (!g) return; for (let i = 0; i < n; i++) { const a = rnd() * TAU, r = r0 + Math.pow(rnd(), 0.7) * (r1 - r0); g.set(i, Math.cos(a) * r, 0, Math.sin(a) * r, 0.7 + rnd() * 0.6, rnd() * TAU); } g.done(); decorTufts.push(g); };
   tuft('Grass_Common_Short', 420, 0.45, 5, 26, th.grass); tuft('Grass_Wide_Short', 260, 0.4, 5.5, 26, th.grass); tuft('Grass_Wispy_Tall', 150, 0.7, 7, 26, th.grass);
@@ -376,6 +380,10 @@ const ENEMY_LOOK = {
   colossus: { c: 'skeleton_golem', h: 3.4, eyes: '#ff3a1a', right: 'golemaxe', atk: 'heavy' },
   necro:    { c: 'necromancer', h: 2.3, tint: '#d8c8ff', eyes: '#7dff9a', right: 'skstaff', orb: '#7dff9a', atk: 'cast' },
   frost:    { c: 'frostgolem', h: 3.5, atk: 'heavy' },
+  knight:   { c: 'skeleton_warrior', h: 1.7, tint: '#8a7aaa', eyes: '#c05aff', right: 'skblade', left: 'skshield', atk: 'slash' },
+  hag:      { c: 'witch', h: 1.5, tint: '#9ab88a', eyes: '#ff3a2a', right: 'skstaff', orb: '#7dff6a', atk: 'cast' },
+  abom:     { c: 'monstrosity', h: 3.6, eyes: '#7dff6a', atk: 'heavy' },
+  lich:     { c: 'necromancer', h: 2.6, tint: '#8a6ab0', eyes: '#ff5aff', right: 'skstaff', orb: '#c08aff', atk: 'cast' },
 };
 const VILL_CHARS = ['farmer_a', 'farmer_b', 'caveman'];
 export function charsFor(S) {
@@ -387,7 +395,7 @@ export function charsFor(S) {
 const skinsFor = (S) => Object.values(ENEMY_LOOK).map(L => L.skins && L.skins[S.theme]).filter(Boolean);
 export function prepare(S) { return loadCore().then(() => Promise.all([...charsFor(S).map(loadChar), ...skinsFor(S).map(loadSkin)])); }
 export const heroChar = (id) => HERO_LOOK[id].c;
-export function heroRig(id, h) { const L = HERO_LOOK[id]; return makeChar(L.c, { height: h || L.h || 1.6, right: L.right, left: L.left, orb: L.orb }); }
+export function heroRig(id, h, skin) { const L = HERO_LOOK[id]; return makeChar(L.c, { height: h || L.h || 1.6, right: L.right, left: L.left, orb: L.orb, skinMat: skinMat(skin), skinKey: skin }); }
 export function shamanRig(h = 1.75, look) { const mk = MASKS[(look && look.mask) || 'spirit'] || MASKS.spirit, sf = STAFFS[(look && look.staff) || 'oak'] || STAFFS.oak;
   return makeChar('druid', { height: h, right: sf.w, tint: mk.tint, orb: mk.orb, orbY: 1.15 }); }
 function enemyRig(type) {
@@ -406,7 +414,7 @@ function rebuildActors() {
   for (const c of R.corpses) world.remove(c.r.root); R.corpses = [];
   shaman = (charReady('druid') && shamanRig(1.75, R.S.look)) || fallback('#3f5a3a', 1.6); world.add(shaman.root);
   const halo = new THREE.Mesh(G.ring, basic(new THREE.Color((MASKS[(R.S.look || {}).mask] || MASKS.spirit).orb).multiplyScalar(1.6), 0.8, true)); halo.scale.setScalar(0.6); halo.position.y = 0.03; shaman.root.add(halo);
-  R.S.heroes.forEach((h, i) => { const r = (charReady(HERO_LOOK[h.id].c) && heroRig(h.id)) || fallback('#8a6a4a', 1.5); world.add(r.root); heroRigs[i] = r; const L = HERO_LOOK[h.id]; if (L.form && charReady(L.form)) { r.alt = makeChar(L.form, { height: L.formH, tint: L.formTint, eyes: '#ffd23a' }); r.alt.root.visible = false; world.add(r.alt.root); } });
+  R.S.heroes.forEach((h, i) => { const r = (charReady(HERO_LOOK[h.id].c) && heroRig(h.id, 0, h.skin)) || fallback('#8a6a4a', 1.5); world.add(r.root); heroRigs[i] = r; const L = HERO_LOOK[h.id]; if (L.form && charReady(L.form)) { r.alt = makeChar(L.form, { height: L.formH, tint: L.formTint, eyes: '#ffd23a', skinMat: skinMat(h.skin), skinKey: h.skin }); r.alt.root.visible = false; world.add(r.alt.root); } });
   R.actorsFor = R.S; R.actorsChars = charsFor(R.S).filter(charReady).length;
 }
 function takeRig(type) {
@@ -538,6 +546,8 @@ export function events(S, evs) {
       case 'ruin': fx('dust', PLOTS[e.i].x, 1, PLOTS[e.i].z, 3); spark(PLOTS[e.i].x, 0.6, PLOTS[e.i].z, '#8a6440', 2, 26); R.shake = 0.2; break;
       case 'feed': for (let k = 0; k < 14; k++) spark((Math.random() - 0.5) * 0.6, 0.6, (Math.random() - 0.5) * 0.6, '#7fd0ff', 2.4); break;
       case 'brood': ring(e.x, e.z, 1.8, '#a07ad0', 0.4); break;
+      case 'healE': ring(e.x, e.z, 3.5, '#7dff6a', 0.45); spark(e.x, 1, e.z, '#7dff6a', 1.6, 8); break;
+      case 'enrage': fx('boom_s', e.x, 1.8, e.z, 2.6); ring(e.x, e.z, 2.6, '#ff3a3a', 0.6); spark(e.x, 2, e.z, '#ff3a3a', 2, 20); R.shake = 0.35; { const r = enemyRigs.get(e.id); if (r) r.root.traverse(o => { if (o.isMesh && o.material && o.material.color) { o.material = o.material.clone(); repatch(o.material); o.material.color.multiply(new THREE.Color('#ff9a9a')); } }); } break;
       case 'chop': if (forest && forest.sway[e.j] !== undefined) forest.sway[e.j] = 1; if (S.trees[e.j]) spark(S.trees[e.j].x, 0.8, S.trees[e.j].z, '#c8a070', 0.8, 2); break;
       case 's2': if (e.id === 'wall') { fx('boom_s', e.x, 0.8, e.z, 2.2); spark(e.x, 0.3, e.z, '#ff8a3a', 2, 18); } else if (e.id === 'wolves') { ring(e.x, e.z, 2, '#9ad8ff', 0.5); fx('spark_b', e.x, 0.9, e.z, 2); } else { ring(e.x, e.z, 3.2, '#7dff9a', 0.6); fx('heal', e.x, 1.2, e.z, 2.4); } if (shaman) shaman.once('spell', 0.6, 1.4); break;
       case 'relight': fx('boom', 0, 1.4, 0, 3.2); ring(0, 0, 4, '#ffd27a', 0.8); spark(0, 0.6, 0, '#ffd27a', 2.5, 40); R.shake = 0.3; break;
@@ -582,27 +592,36 @@ export function zoomBy(f) { const c = camFree(); if (!c) return; c.zoom = Math.m
 export const getFreeZoom = () => (camFree() || {}).zoom || 1;
 export function worldPick(x, y) { return groundAt(x, y); }
 // ---------------------------------------------------------------- world map scene
-let wscene = null, wmap = null, wsun = null, marchers = new Map(), wT = 0;
-export async function enterWorld(meta, nodes) {
-  await loadCore(); await loadWorldSkins(); await loadChar('knight');
-  if (!wmap || wmap.seed !== meta.world.seed) {
-    wscene = new THREE.Scene(); wscene.background = new THREE.Color('#8fc8f0'); wscene.fog = new THREE.Fog('#8fc8f0', 55, 110);
-    wscene.add(new THREE.HemisphereLight('#e8f4ff', '#4a5a3a', 1.6));
-    wsun = new THREE.DirectionalLight('#fff2d8', 2.4); wsun.castShadow = quality === 'high'; wsun.shadow.mapSize.set(2048, 2048);
-    Object.assign(wsun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 90 }); wsun.shadow.bias = -0.0008; wsun.shadow.normalBias = 0.04; wscene.add(wsun, wsun.target);
-    wmap = buildWorldMap(meta.world.seed, nodes, (m) => patch(m)); wmap.seed = meta.world.seed; wscene.add(wmap.group);
-    marchers.forEach(m => m.root.parent && m.root.parent.remove(m.root)); marchers.clear();
+// one scene per island (1 Greenvale, 2 the Ashen Isle); built the first time you open it
+let wscene = null, wmap = null, wsun = null, marchers = new Map(), wT = 0, isles = {}, evObjs = new Map();
+const ISLE_LOOK = { 1: { sky: '#8fc8f0', hemi: ['#e8f4ff', '#4a5a3a'], sun: '#fff2d8', ground: 'hex_lush', sea: '#2f86c4' }, 2: { sky: '#c8a890', hemi: ['#ffe8d0', '#5a4030'], sun: '#ffd8a8', ground: 'hex_ash', sea: '#3a6a8a' } };
+export async function enterWorld(meta, nodes, isl = 1) {
+  await loadCore(); await loadWorldSkins(); await loadChar('knight'); await loadChar('skeleton_golem');
+  let I = isles[isl];
+  if (!I || I.seed !== meta.world.seed) {
+    const L = ISLE_LOOK[isl] || ISLE_LOOK[1], sc = new THREE.Scene(); sc.background = new THREE.Color(L.sky); sc.fog = new THREE.Fog(L.sky, 55, 120);
+    sc.add(new THREE.HemisphereLight(L.hemi[0], L.hemi[1], 1.6));
+    const sun = new THREE.DirectionalLight(L.sun, 2.4); sun.castShadow = quality === 'high'; sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 90 }); sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.04; sc.add(sun, sun.target);
+    const map = buildWorldMap(meta.world.seed + (isl === 2 ? 777 : 0), nodes, (m) => patch(m), { ground: L.ground, sea: L.sea }); map.seed = meta.world.seed; sc.add(map.group);
+    I = isles[isl] = { scene: sc, map, sun, seed: meta.world.seed };
   }
+  if (R.isle !== isl) { marchers.forEach(m => m.root.parent && m.root.parent.remove(m.root)); marchers.clear(); evObjs.forEach(o => o.o.parent && o.o.parent.remove(o.o)); evObjs.clear(); }
+  wscene = I.scene; wmap = I.map; wsun = I.sun; R.isle = isl; R.cams.world.lim = isl === 2 ? 28 : 34;
   R.mode = 'world';
 }
-export const worldObj = (id) => wmap && wmap.objs[id];
-export const worldObjs = () => wmap ? wmap.objs : {};
+export const worldObj = (id) => (wmap && wmap.objs[id]) || evObjs.get(id);
+export const worldObjs = () => { if (!wmap) return {}; if (!evObjs.size) return wmap.objs; const o = { ...wmap.objs }; for (const [id, v] of evObjs) o[id] = v; return o; };
 // flags and marching knights follow the save
 export function worldSync(meta) {
   if (!wmap) return; const w = meta.world, now = Date.now();
-  for (const [id, o] of Object.entries(wmap.objs)) { if (id === 'home') continue; setOwner(o, w.own[id] === 'you' || (o.n.t === 'capital' && !!w.lords[o.n.lord])); o.o.visible = true; o.empty = o.n.t === 'lair' && (w.lairAt[id] || 0) > now; }
+  for (const [id, o] of Object.entries(wmap.objs)) { if (id === 'home') continue; setOwner(o, w.own[id] === 'you' || (o.n.t === 'capital' && !!w.lords[o.n.lord])); o.o.visible = true; o.empty = (o.n.t === 'lair' || o.n.t === 'ruin') && (w.lairAt[id] || 0) > now; }
+  // map events on this island
+  const evs = (w.events || []).filter(e => (e.isl || 1) === R.isle), evSeen = new Set();
+  for (const e of evs) { evSeen.add(e.id); if (evObjs.has(e.id)) continue; const g = eventModel(e), x = e.x * WS, z = e.y * WS; g.position.set(x, 0, z); wscene.add(g); evObjs.set(e.id, { o: g, x, z, n: e }); }
+  for (const [id, o] of evObjs) if (!evSeen.has(id)) { wscene.remove(o.o); evObjs.delete(id); }
   const seen = new Set();
-  for (const x of w.marches) { seen.add(x.node); let k = marchers.get(x.node); const tgt = wmap.objs[x.node]; if (!tgt) continue;
+  for (const x of w.marches) { const tgt = wmap.objs[x.node] || evObjs.get(x.node); if (!tgt) continue; seen.add(x.node); let k = marchers.get(x.node);
     if (!k) { k = makeChar('knight', { height: 1.3, right: 'sword', left: 'shield' }); if (!k) continue; wscene.add(k.root); marchers.set(x.node, k); }
     const p = Math.min(1, Math.max(0, 1 - (x.until - now) / 1000 / x.total)), h = wmap.objs.home; k.root.position.set(h.x + (tgt.x - h.x) * p, 0.02, h.z + (tgt.z - h.z) * p); k.root.rotation.y = -Math.atan2(tgt.z - h.z, tgt.x - h.x) + Math.PI / 2; k.state('walk'); }
   for (const [id, k] of marchers) if (!seen.has(id)) { wscene.remove(k.root); marchers.delete(id); }
@@ -611,6 +630,7 @@ function renderWorld(dt, meta) {
   wT += dt; const c = R.cams.world;
   HFU.hfN.value = 1; HFU.hfL.value[0].set(0, 0, meta ? meta.reach * WS : 99, 1); HFU.hfDay.value = 1; HFU.hfFog.value = 1; HFU.hfT.value = wT; HFU.hfCam.value.set(1e4, 1e4);
   for (const k of marchers.values()) k.update(dt);
+  for (const e of evObjs.values()) { const u = e.o.userData; if (u.rig) { u.rig.state('idle'); u.rig.update(dt); } if (u.ring) { const k = 1 + Math.sin(wT * 3) * 0.08; u.ring.scale.set(k, k, k); } }
   if (wmap) for (const cl of wmap.clouds) { cl.a += cl.sp * dt; cl.o.position.x = Math.cos(cl.a) * cl.r; cl.o.position.z = Math.sin(cl.a) * cl.r; }
   const zoom = c.zoom; camera.position.set(c.x, 26 * zoom, c.z + 17 * zoom); camera.lookAt(c.x, 0, c.z);
   wsun.position.set(c.x - 14, 30, c.z + 10); wsun.target.position.set(c.x, 0, c.z);
@@ -625,7 +645,7 @@ export function render(dtReal, extra) {
   const dayK = S.phase === 'day' ? Math.max(0, Math.min(1, S.pt / 2.5, (S.plen - S.pt) / 6)) : 0;
   HFU.hfDay.value = dayK * (R.mode === 'home' || R.mode === 'village' ? 0.8 : 0.55);
   R.hemi.intensity = 0.8 + dayK * 0.9; moon.intensity = 1.3 + dayK * 0.9;
-  scene.background.setRGB(0.02 + dayK * 0.05, 0.027 + dayK * 0.06, 0.05 + dayK * 0.09); scene.fog.color.copy(scene.background);
+  { const sk = (THEME[S.theme] || {}).sky; if (sk) scene.background.setRGB(sk[0] + dayK * 0.06, sk[1] + dayK * 0.05, sk[2] + dayK * 0.09); else scene.background.setRGB(0.02 + dayK * 0.05, 0.027 + dayK * 0.06, 0.05 + dayK * 0.09); } scene.fog.color.copy(scene.background);
   resize();
   if (R.core && worldFor !== S) buildWorld(S);
   if (R.core && (R.actorsFor !== S || R.actorsChars !== charsFor(S).filter(charReady).length)) rebuildActors();

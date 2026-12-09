@@ -2,7 +2,7 @@
 import { MAP_R, FIRE_R0, FIRE_RK, FUEL_MAX, WOOD_FUEL, FEED, DIFFS, dayLen, nightLen, SHAMAN, BUILDINGS, PLOTS,
   VILLAGER, TREE_WOOD, TREE_REGROW, ENEMIES, LIGHT_DPS, LIGHT_SLOW, wavePlan, stageInfo, HEROES, HERO_RESPAWN, heroMul, UNDEAD,
   shamanMul, MASKS, STAFFS, SKILL2,
-  ELITE, GOBLIN, eliteCount, BLESSINGS, RUSH, endlessStage, endlessK, endlessBoss, RUSH_K } from './data.js';
+  ELITE, GOBLIN, eliteCount, BLESSINGS, RUSH, endlessStage, endlessK, endlessBoss, RUSH_K, WEEKLY } from './data.js';
 
 const TAU = Math.PI * 2;
 const d2 = (ax, az, bx, bz) => (ax - bx) * (ax - bx) + (az - bz) * (az - bz);
@@ -13,9 +13,9 @@ function rnd(S) { let t = (S.rng = (S.rng + 0x6D2B79F5) | 0); t = Math.imul(t ^ 
 // ---------- new run ----------
 // opts: { stage, diff, heroes: [{id, lv, stars, gm:{dmg,hp,rate,cd}}], ups: {roots, kindle, kin, mastery, axes, wards}, seed }
 export function newRun(opts) {
-  const mode = opts.mode || 'stage', ups = opts.ups || {}, sg = opts.siege, stage = mode === 'endless' ? 1 : mode === 'rush' ? RUSH[0].stage : mode === 'siege' ? sg.stage : (opts.stage || 1), I = stageInfo(stage);
+  const mode = opts.mode || 'stage', ups = opts.ups || {}, sg = opts.siege, stage = mode === 'endless' ? 1 : mode === 'rush' ? RUSH[0].stage : mode === 'siege' ? sg.stage : mode === 'weekly' ? opts.weekly.stage : (opts.stage || 1), I = stageInfo(stage);
   const S = {
-    v: 2, rng: (opts.seed ?? (Math.random() * 1e9)) | 0, t: 0, mode, diff: mode === 'stage' ? (opts.diff || 'normal') : 'normal', stage, nights: mode === 'endless' ? 999 : mode === 'rush' ? RUSH.length : mode === 'siege' ? (sg.raid ? 3 : Math.min(6, 3 + Math.floor(sg.lv / 3))) : I.nights,
+    v: 2, rng: (opts.seed ?? (Math.random() * 1e9)) | 0, t: 0, mode, diff: mode === 'stage' ? (opts.diff || 'normal') : 'normal', stage, nights: mode === 'endless' ? 999 : mode === 'rush' ? RUSH.length : mode === 'weekly' ? 1 : mode === 'siege' ? (sg.raid ? 3 : Math.min(6, 3 + Math.floor(sg.lv / 3))) : I.nights,
     siege: sg || null,
     theme: opts.theme || I.theme, extraK: 1,
     night: 1, phase: 'day', pt: 0, plen: dayLen(1),
@@ -28,6 +28,7 @@ export function newRun(opts) {
     paths: [], won: false, lost: false, over: false, nextId: 1, ev: [],
   };
   S.fuel = Math.min(S.fuelMax, 85);
+  if (mode === 'weekly') { S.wk = { boss: opts.weekly.boss, dmg: 0, spawned: 0 }; S.plen = 3; }
   offerBlessings(S);
   // the heroes' levels empower the shaman and the camp
   const avgLv = (opts.heroes || []).reduce((a, h) => a + (h.lv || 1), 0) / Math.max(1, (opts.heroes || []).length) || 1;
@@ -37,7 +38,7 @@ export function newRun(opts) {
     const a = (i / Math.max(1, opts.heroes.length)) * TAU + 0.6;
     const hp = D.hp * m * (1 + gm.hp / 100);
     S.heroes.push({ id: h.id, lv: h.lv || 1, stars: h.stars || 1, dm: m * (1 + gm.dmg / 100), rk: 1 + gm.rate / 100, ck: 1 - gm.cd / 100,
-      x: Math.cos(a) * 2.2, z: Math.sin(a) * 2.2, hp, max: hp, at: 0, cd: D.skill.cd * 0.5, ht: 0, dead: 0, follow: false, taunt: 0, face: a, st: 'idle', slot: i, chill: 0 });
+      x: Math.cos(a) * 2.2, z: Math.sin(a) * 2.2, hp, max: hp, at: 0, cd: D.skill.cd * 0.5, ht: 0, dead: 0, follow: false, taunt: 0, face: a, st: 'idle', slot: i, chill: 0, skin: h.skin });
   });
   if (opts.shaman) applyShaman(S, opts.shaman);
   for (let i = 0; i < S.baseCap; i++) addVillager(S, Math.cos(i * 2.1) * 1.8, Math.sin(i * 2.1) * 1.8);
@@ -156,7 +157,8 @@ const DOT = { light: 1, burn: 1, poison: 1 };
 function hurt(S, e, dmg, src, by) {
   if (e.hp <= 0) return;
   if (e.hex > 0) dmg *= 1.3;
-  const real = Math.min(e.hp, dmg); e.hp -= dmg;
+  { const ar = ENEMIES[e.type].armor; if (ar && (src === 'light' || (by !== undefined && by >= 0))) dmg *= 1 - ar; }
+  const real = Math.min(e.hp, dmg); e.hp -= dmg; if (e.wk) S.wk.dmg += real;
   if (by !== undefined && by >= 0) { const b = S.plots[by].b; if (b) b.dealt = (b.dealt || 0) + real; } else if (src === 'light' && by === -1) S.fireDealt += real;
   if (!DOT[src]) { e.flash = 0.1; S.ev.push({ t: 'dn', x: e.x, z: e.z, n: Math.round(dmg), s: src, big: dmg >= 120 }); }
   if (e.hp <= 0) {
@@ -192,13 +194,14 @@ function refPos(S, ref) {
 function nightPlan(S) {
   if (S.mode === 'endless') { S.stage = endlessStage(S.night); S.extraK = endlessK(S.night); const I = stageInfo(S.stage), B = endlessBoss(S.night) || []; return wavePlan(S.stage, I.nights).filter(g => !ENEMIES[g.type].boss).concat(B.map((b, i) => ({ type: b, n: 1, t0: 0.3 + i * 0.12, t1: 0.3 + i * 0.12 }))); }
   if (S.mode === 'siege') { const last = S.night === S.nights; return wavePlan(S.stage, Math.min(S.night, stageInfo(S.stage).nights)).filter(g => !ENEMIES[g.type].boss).concat(last ? [{ type: 'warlord', n: 1, t0: 0.3, t1: 0.3 }] : []); }
+  if (S.mode === 'weekly') { const w = wavePlan(S.stage, 3).map(g => ({ ...g, n: Math.max(1, Math.round(g.n * 0.8)) })); return [{ type: S.wk.boss, n: 1, t0: 0.03, t1: 0.03 }, ...w.map(g => ({ ...g, t0: g.t0 * 0.45, t1: g.t1 * 0.45 })), ...w.map(g => ({ ...g, t0: 0.5 + g.t0 * 0.45, t1: 0.5 + g.t1 * 0.45 }))]; }
   if (S.mode === 'rush') { const Rd = RUSH[S.night - 1]; S.stage = Rd.stage; S.extraK = RUSH_K; return wavePlan(Rd.stage, 1).map(g => ({ ...g, n: Math.max(1, Math.round(g.n * 0.7)) })).concat(Rd.bosses.map((b, i) => ({ type: b, n: 1, t0: 0.12 + i * 0.12, t1: 0.12 + i * 0.12 }))); }
   return wavePlan(S.stage, S.night);
 }
-export const bossNight = (S) => S.mode === 'siege' ? (S.night === S.nights ? ['warlord'] : null) : S.mode === 'rush' ? RUSH[S.night - 1].bosses : S.mode === 'endless' ? endlessBoss(S.night) : (stageInfo(S.stage).boss && S.night === S.nights ? stageInfo(S.stage).boss : null);
+export const bossNight = (S) => S.mode === 'weekly' ? [S.wk.boss] : S.mode === 'siege' ? (S.night === S.nights ? ['warlord'] : null) : S.mode === 'rush' ? RUSH[S.night - 1].bosses : S.mode === 'endless' ? endlessBoss(S.night) : (stageInfo(S.stage).boss && S.night === S.nights ? stageInfo(S.stage).boss : null);
 function startNight(S) {
   const plan = nightPlan(S);
-  S.phase = 'night'; S.pt = 0; S.plen = S.mode === 'rush' ? 40 : nightLen(S.mode === 'endless' ? S.night : S.night + (stageInfo(S.stage).k - 1) * 0.3);
+  S.phase = 'night'; S.pt = 0; S.plen = S.mode === 'weekly' ? WEEKLY.len : S.mode === 'rush' ? 40 : nightLen(S.mode === 'endless' ? S.night : S.night + (stageInfo(S.stage).k - 1) * 0.3);
   const D = D_(S); S.spawnQ = [];
   const np = S.night >= 4 || S.stage > 10 ? 3 : 2; S.paths = [];
   const a0 = rnd(S) * TAU; for (let i = 0; i < np; i++) S.paths.push(a0 + (i / np) * TAU + (rnd(S) - 0.5) * 0.8);
@@ -212,7 +215,7 @@ function startNight(S) {
   // elites: the toughest kinds in the queue get promoted
   const cand = S.spawnQ.filter(q => !ENEMIES[q.type].boss && q.type !== 'spider');
   for (let k = eliteCount(S.mode, S.night, S.diff); k > 0 && cand.length; k--) cand.splice(Math.floor(rnd(S) * cand.length), 1)[0].elite = true;
-  if (S.mode !== 'rush' && S.night >= 2 && rnd(S) < 0.55) S.spawnQ.push({ type: 'goblin', at: (0.15 + rnd(S) * 0.35) * S.plen, p: Math.floor(rnd(S) * S.paths.length) });
+  if (S.mode !== 'rush' && S.mode !== 'weekly' && S.night >= 2 && rnd(S) < 0.55) S.spawnQ.push({ type: 'goblin', at: (0.15 + rnd(S) * 0.35) * S.plen, p: Math.floor(rnd(S) * S.paths.length) });
   S.spawnQ.sort((a, b) => a.at - b.at);
   S.ev.push({ t: 'night', n: S.night, of: S.nights, mode: S.mode, paths: S.paths.slice(), boss: bossNight(S) });
 }
@@ -221,6 +224,7 @@ function spawn(S, type, x, z, elite) {
   const hp = E.hp * D.hp * (E.boss ? Math.pow(I.hpK, 0.75) : E.thief ? Math.pow(I.hpK, 0.6) : I.hpK) * xk * (elite ? ELITE.hp : 1);
   const e = { id: S.nextId++, type, x, z, r: E.r * (elite ? ELITE.r : 1), hp, max: hp, dk: I.dmgK * Math.sqrt(xk) * (elite ? ELITE.dmg : 1), at: rnd(S), tgt: null, rt: rnd(S) * 0.5, slow: 0, hex: 0, burn: 0, taunt: 0, tauntBy: -1, sp: 0, face: Math.atan2(-z, -x), flash: 0, act: 0 };
   if (elite) e.elite = 1;
+  if (S.mode === 'weekly' && type === S.wk.boss && !S.wk.spawned) { S.wk.spawned = 1; e.hp = e.max = hp * WEEKLY.hp; e.wk = 1; }
   if (E.thief) { e.life = GOBLIN.life; e.ang = Math.atan2(z, x); e.dir = rnd(S) < 0.5 ? 1 : -1; }
   S.en.push(e);
   if (E.boss) S.ev.push({ t: 'boss', type, id: e.id });
@@ -254,6 +258,7 @@ export function update(S, dt) {
   if (S.fuel <= 0) { S.fuel = 0; S.lost = true; S.over = true; S.ev.push({ t: 'lose' }); return; }
   if (S.phase === 'night') S.minFuelPct = Math.min(S.minFuelPct, S.fuel / S.fuelMax);
   if (S.haste > 0) S.haste -= dt;
+  if (S.mode === 'weekly' && S.phase === 'night' && (S.pt >= S.plen || (S.wk.spawned && !S.en.some(e => e.wk && e.hp > 0)))) { S.won = true; S.over = true; S.ev.push({ t: 'win' }); return; }
   if (S.phase === 'day' && S.pt >= S.plen) startNight(S);
   else if (S.phase === 'night') {
     while (S.spawnQ.length && S.spawnQ[0].at <= S.pt) {
@@ -497,12 +502,14 @@ function stepEnemies(S, dt, L) {
     if (e.poison > 0) { e.poison -= dt; hurt(S, e, (e.poisonDps || 4) * dt, 'poison'); if (e.hp <= 0) continue; }
     if (e.stun > 0) { e.stun -= dt; e.moving = false; e.draining = false; continue; }
     if (E.spawn) { e.sp += dt; if (e.sp >= E.spawn) { e.sp = 0; for (let k = 0; k < 4; k++) { const a = rnd(S) * TAU; spawn(S, 'spider', e.x + Math.cos(a) * 1.6, e.z + Math.sin(a) * 1.6); } S.ev.push({ t: 'brood', x: e.x, z: e.z }); } }
-    if (E.raise) { e.sp += dt; if (e.sp >= E.raise) { e.sp = 0; for (let k = 0; k < 2; k++) { const a = rnd(S) * TAU; spawn(S, 'husk', e.x + Math.cos(a) * 1.5, e.z + Math.sin(a) * 1.5); } S.ev.push({ t: 'raiseE', id: e.id, x: e.x, z: e.z }); } }
+    if (E.raise) { e.sp += dt; if (e.sp >= E.raise) { e.sp = 0; for (let k = 0; k < 2; k++) { const a = rnd(S) * TAU; spawn(S, E.raiseType || 'husk', e.x + Math.cos(a) * 1.5, e.z + Math.sin(a) * 1.5); } S.ev.push({ t: 'raiseE', id: e.id, x: e.x, z: e.z }); } }
+    if (E.heal) { e.ht = (e.ht || 0) + dt; if (e.ht >= 2) { e.ht = 0; let n = 0; for (const o of S.en) { if (o === e || o.hp <= 0 || o.hp >= o.max || ENEMIES[o.type].thief || dist(e.x, e.z, o.x, o.z) > 3.5) continue; o.hp = Math.min(o.max, o.hp + o.max * E.heal / 100 * 2 * (ENEMIES[o.type].boss ? 0.25 : 1)); n++; } if (n) S.ev.push({ t: 'healE', x: e.x, z: e.z }); } }
+    if (E.enrage && !e.rage && e.hp < e.max * E.enrage) { e.rage = 1; S.ev.push({ t: 'enrage', id: e.id, x: e.x, z: e.z }); }
     e.rt -= dt; if (e.rt <= 0 || !refPos(S, e.tgt)) { e.rt = 0.5; e.tgt = pickTarget(S, e, E); }
     const T = refPos(S, e.tgt) || { x: 0, z: 0, r: 1.1 };
     const reach = E.ranged && e.tgt.k !== 'f' ? E.ranged : (e.r + T.r + 0.25);
     const dd = dist(e.x, e.z, T.x, T.z);
-    const spd = E.speed * (lk > 0 ? (E.boss ? 0.85 : LIGHT_SLOW) : 1) * (e.slow > 0 ? 0.6 : 1) * (e.hex ? 0.55 : 1) * (bram ? 0.6 : 1);
+    const spd = E.speed * (e.rage ? 1.45 : 1) * (lk > 0 ? (E.boss ? 0.85 : LIGHT_SLOW) : 1) * (e.slow > 0 ? 0.6 : 1) * (e.hex ? 0.55 : 1) * (bram ? 0.6 : 1);
     e.moving = false;
     if (dd > reach) { const k = Math.min(spd * dt, dd - reach) / dd; e.x += (T.x - e.x) * k; e.z += (T.z - e.z) * k; e.face = Math.atan2(T.z - e.z, T.x - e.x); e.moving = true; }
     else {
@@ -510,7 +517,7 @@ function stepEnemies(S, dt, L) {
       if (e.tgt.k === 'f') { S.fuel -= E.drain * D.drain * dt; e.draining = true; } else e.draining = false;
       e.at -= dt;
       if (E.rate > 0 && e.at <= 0 && e.tgt.k !== 'f') {
-        e.at = 1 / E.rate; e.act = 0.4;
+        e.at = 1 / (E.rate * (e.rage ? 1.45 : 1)); e.act = 0.4;
         const dmg = E.dmg * D.dmg * e.dk;
         if (E.ranged) S.shots.push({ x: e.x, z: e.z, tx: T.x, tz: T.z, ref: e.tgt, dmg, k: e.type === 'necro' || e.type === 'caster' ? 'esoul' : 'efire', team: 'e', spd: 9, id: S.nextId++ });
         else if (E.slam) { S.ev.push({ t: 'slam', x: T.x, z: T.z, r: E.slam, chill: !!E.chill }); slamAt(S, T.x, T.z, E.slam, dmg, E.chill); }

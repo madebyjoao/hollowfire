@@ -2,8 +2,10 @@
 import { VERSION, HEROES, HERO_IDS, BUILDINGS, BUILD_ORDER, DIFFS, SHAMAN, FEED, SUMMON, UPGRADES, upCost, MAX_LV, MAX_STARS, STAR_COST, heroMul, lvCost, ENEMIES,
   GEAR_SLOTS, GEAR_RNAME, GEAR_RCOL, GEAR_MAXLV, gearLvCost, gearStats, CHAPTERS, STAGES, stageInfo, recPower, BLESSINGS, RUSH, MODE_UNLOCK, endlessReward, rushReward, WIN_GEMS,
   VB, VB_ORDER, VRES, vRate, storeCap, vCapLv, KEEP_STAGE, BUILDER2_GEMS, V_HOURS,
-  LORDS, PLOT_KIND, nodePower, nodeReward, WORLD_UNLOCK_KEEP, EMBLEM_BONUS,
+  LORDS, PLOT_KIND, nodePower, nodeReward, WORLD_UNLOCK_KEEP, EMBLEM_BONUS, EVENTS, ISLES,
+  WEEKLY, weeklyBoss, weekEnds, weeklyStage, weeklyTiers,
   TROOPS, TROOP_IDS, troopCap, troopK, WALL_PCT, towerDef, HERO_DEF, raidReward, RAID_LOSS,
+  SKINS, skinCss,
   SHAMAN_MAX_LV, shamanLvCost, shamanMul, talentPoints, TALENTS, BRANCHES, SKILL2, MASKS, STAFFS, RESPEC_GEMS } from './data.js';
 import { villagerCap, canAfford, costOf } from './sim.js';
 import * as M from './meta.js';
@@ -12,6 +14,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
 const IMG = (k) => `assets/ui/i_${k}.png`, PORT = (id) => `assets/ui/p_${id}.png`, BODY = (id) => `assets/ui/b_${id}.png`;
+const SKF = (id) => { const h = app.meta && app.meta.heroes[id]; return h && h.skin ? `filter:${skinCss(h.skin)}` : ''; };
 const I = (k, cls = 'ic') => `<img class="${cls}" src="${IMG(k)}" alt="">`;
 const fmt = (n) => n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1e4 ? Math.floor(n / 1e3) + 'K' : Math.floor(n).toLocaleString('en-US');
 const SVG = {
@@ -86,7 +89,7 @@ export function init(a) {
     <div class="toast" id="hf-toast" style="opacity:0"></div><div id="hf-arrows"></div>
     <div class="P hf-sheet" id="hf-sheet"></div>
   </div>
-  ${modal('deal', '')}${modal('vb', '')}${modal('wnode', '')}${modal('wrep', '')}${modal('bless', 'Choose a blessing')}${modal('stage', '')}${modal('reward', 'Rewards')}${modal('end', '')}${modal('login', 'Daily Login')}${modal('set', 'Settings')}${modal('pause', 'Paused')}${modal('how', 'How to play')}${modal('pick', 'Equip')}${modal('item', '')}`;
+  ${modal('deal', '')}${modal('sites', '')}${modal('vb', '')}${modal('wnode', '')}${modal('wrep', '')}${modal('bless', 'Choose a blessing')}${modal('stage', '')}${modal('reward', 'Rewards')}${modal('end', '')}${modal('login', 'Daily Login')}${modal('set', 'Settings')}${modal('pause', 'Paused')}${modal('how', 'How to play')}${modal('pick', 'Equip')}${modal('item', '')}`;
   $('#hf-map .hd .ribbon').outerHTML = '<div class="tabs" id="hf-mtabs"></div>'; $('#hf-quests .hd .ribbon').outerHTML = '<div class="tabs" id="hf-qtabs"></div>';
   $('#hf-hud .res').insertAdjacentHTML('beforeend', '<span class="pill nop" id="hf-loot" style="display:none"></span>');
   root.insertAdjacentHTML('beforeend', '<div id="hf-dn"></div>');
@@ -190,11 +193,12 @@ export function setLoad(p) { const b = $('#hf-lbar'); if (b) b.style.width = Mat
 let chap = 0, mapMode = 'stage';
 function map() {
   const m = app.meta; if (chap === 0) chap = stageInfo(m.stage).c;
-  $('#hf-mtabs').innerHTML = [['stage', 'Campaign'], ['endless', 'Endless'], ['rush', 'Boss Rush']].map(([k, n]) => `<button class="${mapMode === k ? 'on' : ''}" data-mm="${k}">${n}${k !== 'stage' && !M.modeOpen(m, k) ? ' ' + SVG.lock.replace('width="22" height="22"', 'width="14" height="14"') : ''}</button>`).join('');
+  $('#hf-mtabs').innerHTML = [['stage', 'Campaign'], ['endless', 'Endless'], ['rush', 'Boss Rush'], ['weekly', 'Weekly Boss']].map(([k, n]) => `<button class="${mapMode === k ? 'on' : ''}" data-mm="${k}">${n}${k !== 'stage' && !M.modeOpen(m, k) ? ' ' + SVG.lock.replace('width="22" height="22"', 'width="14" height="14"') : ''}</button>`).join('');
   $$('#hf-mtabs [data-mm]').forEach(b => b.onclick = () => { const k = b.dataset.mm; if (k !== 'stage' && !M.modeOpen(m, k)) { app.sfx.deny(); toast(`Reach stage ${stageInfo(MODE_UNLOCK[k]).name} to unlock`); return; } app.sfx.tap(); mapMode = k; map(); });
+  if (mapMode === 'weekly') return weeklyPanel();
   if (mapMode !== 'stage') return modePanel(mapMode);
   $('#hf-chaps').innerHTML = CHAPTERS.map((C, i) => { const n0 = i * 10 + 1, open = m.stage >= n0, st = Array.from({ length: 10 }, (_, k) => M.bestStars(m, n0 + k)).reduce((a, b) => a + b, 0);
-    return `<button class="P2" data-c="${i + 1}" style="padding:8px;text-align:left;${chap === i + 1 ? 'border-color:#ffd257;box-shadow:0 0 12px rgba(255,210,90,.5)' : ''};${open ? '' : 'opacity:.5'}"><div class="T" style="font-size:16px">Chapter ${i + 1}</div><div style="font-size:13px">${C.name}</div><div class="sub">${open ? `${st}/30 stars` : 'Locked'}</div></button>`; }).join('') +
+    return `<button class="P2 hf-chb" data-c="${i + 1}" style="${chap === i + 1 ? 'border-color:#ffd257;box-shadow:0 0 12px rgba(255,210,90,.5)' : ''};${open ? '' : 'opacity:.5'}"><div class="T" style="font-size:14px">${i + 1}. ${C.name}</div><div class="sub" style="font-size:11px">${open ? `${st}/30 stars` : 'Locked'}</div></button>`; }).join('') +
     starChestBox(m);
   const scb = $('#hf-schest'); if (scb) scb.onclick = () => { const out = M.claimStarChest(m); if (!out) { app.sfx.deny(); toast(`Collect ${M.STAR_CHEST} stars for each chest: win stages on any difficulty`); return; } app.sfx.ssr(); app.saveMeta(); rewards(out, 'Star chest'); map(); curs(); };
   $$('#hf-chaps [data-c]').forEach(b => b.onclick = () => { const c = +b.dataset.c; if (m.stage < (c - 1) * 10 + 1) { app.sfx.deny(); toast('Clear the previous chapter first'); return; } app.sfx.tap(); chap = c; map(); });
@@ -210,6 +214,35 @@ function starChestBox(m) {
   return `<button class="P2" id="hf-schest" style="padding:6px 8px;margin-top:auto;display:flex;align-items:center;gap:6px;text-align:left;${ready ? 'border-color:#ffd257;box-shadow:0 0 14px rgba(255,210,90,.6)' : ''}"><img src="${IMG(ready ? 'chest_gold' : 'chest_silver')}" style="width:38px;height:38px;${ready ? 'animation:hfbob 1s infinite' : ''}"><div style="flex:1"><div class="T" style="font-size:13px">${ready ? 'Open chest!' : 'Star chest'}</div><div class="sbar" style="height:12px;margin-top:3px"><i style="width:${Math.min(100, into / M.STAR_CHEST * 100)}%"></i><span style="font-size:9px">${Math.min(tot, need)}/${need}</span></div></div></button>`;
 }
 // ---------- endless nights / boss rush ----------
+function weeklyPanel() {
+  const m = app.meta, now = Date.now(), boss = weeklyBoss(now), st = weeklyStage(m.stage), T = weeklyTiers(boss, st), W = M.weeklyState(m, now), left = M.weeklyTriesLeft(m, now);
+  $('#hf-chaps').style.display = 'none';
+  const el = $('#hf-mapv'); el.className = 'map grave';
+  el.innerHTML = `<div class="P" style="position:absolute;inset:6px;padding:10px 12px;display:flex;gap:12px;background:rgba(20,14,40,.9)">
+    <div style="flex:1;display:flex;flex-direction:column;gap:6px;min-width:0">
+      <div class="T" style="font-size:22px">Weekly Boss: <span style="color:#ff8a7a">${ENEMIES[boss].name}</span></div>
+      <div class="sub" style="font-size:12px">One long night against a giant ${ENEMIES[boss].name} (${WEEKLY.hp}x health) and its army. Deal as much damage as you can in ${Math.round(WEEKLY.len / 60 * 10) / 10} minutes. Each damage tier pays once a week. New boss in <b id="hf-wkt">${dur((weekEnds(now) - now) / 1000)}</b>.</div>
+      <div style="display:flex;gap:14px;align-items:center"><div><div class="sub">Best this week</div><div class="T" style="font-size:20px;color:#ffd257">${fmt(Math.round(W.best))}</div></div><div><div class="sub">Tries today</div><div class="T" style="font-size:20px">${left} / ${WEEKLY.tries + W.extra}</div></div><div><div class="sub">Team power</div><div class="pow">${fmt(M.teamPower(m))}</div></div></div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:auto">${left > 0 ? `<button class="B r" id="hf-wkgo">Fight</button>` : `<button class="B p" id="hf-wkbuy">Extra try ${I('gems')}${M.WEEKLY_TRY_GEMS}</button>`}<span class="sub" style="font-size:11px">Stage ${stageInfo(st).name} strength</span></div>
+    </div>
+    <div class="hf-wktiers">${WEEKLY.names.map((nm, i) => { const got = W.claimed > i, R = WEEKLY.rewards[i];
+      return `<div class="hf-wkt ${got ? 'got' : ''}"><b>${nm}</b><span class="sub">${fmt(T[i])} dmg</span><span class="hf-wkr">${Object.entries(R).map(([k, n]) => `${I(k)}${fmt(n)}`).join(' ')}</span>${got ? '<span class="hf-wkok">Done</span>' : ''}</div>`; }).join('')}</div></div>`;
+  const go = $('#hf-wkgo'); if (go) go.onclick = () => { app.sfx.tap(); app.startWeekly(); };
+  const buy = $('#hf-wkbuy'); if (buy) buy.onclick = () => { if (!M.weeklyBuyTry(m)) { app.sfx.deny(); toast(`Need ${M.WEEKLY_TRY_GEMS} gems`); return; } app.sfx.buy(); app.saveMeta(); curs(); weeklyPanel(); };
+}
+export function endWeekly(S, res) {
+  const T = res.tiers, next = T.find(t => res.dmg < t);
+  openModal('end', `${res.newTiers ? '<div class="rays" style="inset:-30%"></div>' : ''}<div style="text-align:center;min-width:min(520px,80vw)">
+    <div class="sub">Weekly Boss: ${ENEMIES[S.wk.boss].name}</div>
+    <div class="T" style="font-size:30px;color:#ffd257">${fmt(Math.round(res.dmg))} damage</div>
+    <div class="sub">${res.tier ? `${WEEKLY.names[res.tier - 1]} tier reached` : 'No tier yet'}${res.newTiers ? ` · ${res.newTiers} new tier${res.newTiers > 1 ? 's' : ''} paid out!` : ''}${next ? ` · next tier at ${fmt(next)}` : ' · all tiers done this week'}${res.record ? ' · best this week!' : ''}</div>
+    <div class="rw" style="margin:10px 0">${res.rw.map((x, i) => `<div class="rwi" style="animation-delay:${i * 0.08}s">${x.k === 'gear' ? `<img src="${gearImg(x.g)}">` : `<img src="${IMG(RW_IMG[x.k] || x.k)}">`}<b>${x.k === 'gear' ? GEAR_RNAME[x.g.rar] : fmt(x.n)}</b></div>`).join('')}</div>
+    <div style="display:flex;gap:10px;justify-content:center"><button class="B x sm" id="hf-eh">Home</button><button class="B sm" id="hf-ewk">Weekly Boss</button></div></div>`, '');
+  $('#hf-mend .xb').style.display = 'none';
+  const close = () => $('#hf-mend').classList.remove('on');
+  $('#hf-eh').onclick = () => { app.sfx.tap(); close(); app.toHome(); };
+  $('#hf-ewk').onclick = () => { app.sfx.tap(); close(); app.toHome(); mapMode = 'weekly'; show('map'); };
+}
 function modePanel(mode) {
   const m = app.meta, best = m.records[mode] || 0, pw = M.teamPower(m), ts = M.teamSize(m);
   $('#hf-chaps').style.display = 'none';
@@ -225,7 +258,7 @@ function modePanel(mode) {
       ${mode === 'rush' ? `<div style="display:flex;gap:4px;flex-wrap:wrap">${RUSH.map((r, i) => `<span class="pill nop" style="height:24px;font-size:11px;padding:0 8px;${i < best ? 'color:#8cf05a' : ''}">${i + 1}. ${r.bosses.map(b => ENEMIES[b].name.replace(/^The /, '').split(' ').pop()).join(' + ')}</span>`).join('')}</div>` : ''}
     </div>
     <div style="width:200px;display:flex;flex-direction:column;gap:7px">
-      <div class="sub">Team</div><div style="display:flex;gap:6px">${Array.from({ length: 3 }, (_, i) => { const id = m.team[i]; if (i >= ts) return `<div class="card" style="width:58px;height:74px;opacity:.4;display:flex;align-items:center;justify-content:center;font-size:10px;text-align:center">Tribe<br>upgrade</div>`; return `<button class="card ${id ? HEROES[id].rar : ''}" data-slot="${i}" style="width:58px;height:74px">${id ? `<img src="${PORT(id)}"><div class="nb"><div class="nm" style="font-size:11px">Lv ${m.heroes[id].lv}</div></div>` : '<span class="T" style="font-size:28px;line-height:70px">+</span>'}</button>`; }).join('')}</div>
+      <div class="sub">Team</div><div style="display:flex;gap:6px">${Array.from({ length: 3 }, (_, i) => { const id = m.team[i]; if (i >= ts) return `<div class="card" style="width:58px;height:74px;opacity:.4;display:flex;align-items:center;justify-content:center;font-size:10px;text-align:center">Tribe<br>upgrade</div>`; return `<button class="card ${id ? HEROES[id].rar : ''}" data-slot="${i}" style="width:58px;height:74px">${id ? `<img src="${PORT(id)}" style="${SKF(id)}"><div class="nb"><div class="nm" style="font-size:11px">Lv ${m.heroes[id].lv}</div></div>` : '<span class="T" style="font-size:28px;line-height:70px">+</span>'}</button>`; }).join('')}</div>
       <div class="sub">${mode === 'endless' ? `Reaching night ${Math.max(5, best + 3)} pays` : `Beating round ${Math.min(8, best + 1)} pays`}</div><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="pill nop" style="height:28px"><img src="${IMG('gems')}">${fmt(ex.gems)}</span><span class="pill nop" style="height:28px"><img src="${IMG('gold')}">${fmt(ex.gold)}</span></div>
       <button class="B g" id="hf-mgo" style="margin-top:auto;min-height:54px;font-size:24px">Start</button>
     </div></div>`;
@@ -250,7 +283,7 @@ function openStage(n) {
       <div class="sub" style="font-size:12px">${stageDiff === 'easy' ? 'Weaker monsters, 70% gold.' : stageDiff === 'hard' ? 'Unlocked by clearing Normal. 1.6x gold, more gems.' : 'The intended challenge.'} Elites and treasure goblins drop extra gems.</div>
     </div>
     <div style="width:210px;display:flex;flex-direction:column;gap:7px">
-      <div class="sub">Team</div><div style="display:flex;gap:6px" id="hf-team">${Array.from({ length: 3 }, (_, i) => { const id = m.team[i]; if (i >= ts) return `<div class="card" style="width:62px;height:80px;opacity:.4;display:flex;align-items:center;justify-content:center;font-size:10px;text-align:center">Tribe<br>upgrade</div>`; return `<button class="card ${id ? HEROES[id].rar : ''}" data-slot="${i}" style="width:62px;height:80px">${id ? `<img src="${PORT(id)}"><div class="nb"><div class="nm" style="font-size:11px">Lv ${m.heroes[id].lv}</div></div>` : '<span class="T" style="font-size:28px;line-height:74px">+</span>'}</button>`; }).join('')}</div>
+      <div class="sub">Team</div><div style="display:flex;gap:6px" id="hf-team">${Array.from({ length: 3 }, (_, i) => { const id = m.team[i]; if (i >= ts) return `<div class="card" style="width:62px;height:80px;opacity:.4;display:flex;align-items:center;justify-content:center;font-size:10px;text-align:center">Tribe<br>upgrade</div>`; return `<button class="card ${id ? HEROES[id].rar : ''}" data-slot="${i}" style="width:62px;height:80px">${id ? `<img src="${PORT(id)}" style="${SKF(id)}"><div class="nb"><div class="nm" style="font-size:11px">Lv ${m.heroes[id].lv}</div></div>` : '<span class="T" style="font-size:28px;line-height:74px">+</span>'}</button>`; }).join('')}</div>
       <div class="sub">Win rewards${rec2[stageDiff] ? '' : ' (first clear)'}</div><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="pill nop" style="height:28px"><img src="${IMG('gems')}">${WIN_GEMS[stageDiff] + (rec2[stageDiff] ? 0 : (I2.boss ? 120 : 40) + (stageDiff === 'hard' ? 60 : 0))}</span><span class="pill nop" style="height:28px"><img src="${IMG('gold')}">${fmt(Math.round((150 + 40 * n) * DIFFS[stageDiff].reward))}</span></div>
       <button class="B g" id="hf-fight" style="margin-top:auto;min-height:54px;font-size:24px">Fight</button>
     </div></div>`, '');
@@ -268,8 +301,8 @@ function pickTeam(n, back) {
 
 // ---------- heroes ----------
 const heroCard = (id, o = {}) => { const D = HEROES[id], own = app.meta.heroes[id];
-  return `<button class="card ${D.rar} ${own ? '' : 'lock'} ${o.sel ? 'sel' : ''}" data-id="${id}"><img src="${PORT(id)}"><span class="rr" style="color:${D.rar === 'SSR' ? '#ffd257' : D.rar === 'SR' ? '#e0a8ff' : '#a8d4ff'}">${D.rar}</span>${own ? `<span class="lv">Lv ${own.lv}</span>` : ''}${o.pick ? `<span class="pick">${o.pick}</span>` : ''}${o.badge ? '<span class="badge">!</span>' : ''}
-  <div class="nb"><div class="nm">${D.name}</div>${own ? `<div class="stars">${Array.from({ length: MAX_STARS }, (_, i) => `<i class="star ${i < own.stars ? 'on' : ''}"></i>`).join('')}</div>` : '<div class="sub" style="font-size:10px">Not found</div>'}${o.power && own ? `<div style="font-size:11px;color:#ffd257">${fmt(M.power(app.meta, id))}</div>` : ''}</div></button>`; };
+  return `<button class="card ${D.rar} ${own ? '' : 'lock'} ${o.sel ? 'sel' : ''}" data-id="${id}"><img src="${PORT(id)}" style="${SKF(id)}"><span class="rr" style="color:${D.rar === 'SSR' ? '#ffd257' : D.rar === 'SR' ? '#e0a8ff' : '#a8d4ff'}">${D.rar}</span>${own ? `<span class="lv">Lv ${own.lv}</span>` : ''}${o.pick ? `<span class="pick">${o.pick}</span>` : ''}${o.badge ? '<span class="badge">!</span>' : ''}
+  <div class="nb"><div class="nm">${D.name}</div>${own ? `<div class="stars">${Array.from({ length: MAX_STARS }, (_, i) => `<i class="star ${i < own.stars ? 'on' : ''}"></i>`).join('')}</div>${own.stars < MAX_STARS ? `<div class="hf-csh ${own.shards >= STAR_COST[own.stars] ? 'ok' : ''}">${own.shards}/${STAR_COST[own.stars]}</div>` : ''}` : '<div class="sub" style="font-size:10px">Not found</div>'}${o.power && own ? `<div style="font-size:11px;color:#ffd257">${fmt(M.power(app.meta, id))}</div>` : ''}</div></button>`; };
 let selHero = 'bran';
 function heroes() {
   const m = app.meta; if (!m.heroes[selHero]) selHero = Object.keys(m.heroes)[0];
@@ -284,21 +317,31 @@ function heroDetail() {
   const mul = own ? heroMul(own.lv, own.stars) : 1, nmul = own ? heroMul(Math.min(MAX_LV, own.lv + 1), own.stars) : 1;
   const role = { melee: 'Melee', ranged: 'Ranged', healer: 'Healer', mage: 'Mage', tank: 'Tank', summoner: 'Summoner' }[D.role];
   const need = own && own.stars < MAX_STARS ? STAR_COST[own.stars] : 0;
-  $('#hf-hdet').innerHTML = `<div class="art"><img src="${BODY(id)}" style="${own ? '' : 'filter:brightness(0) opacity(.55)'}"></div><div class="info">
+  $('#hf-hdet').innerHTML = `<div class="art"><img src="${BODY(id)}" style="${own ? SKF(id) : 'filter:brightness(0) opacity(.55)'}">${own ? `<button class="B sm p hf-skb" id="hf-skins">Skins${own.skin ? ': ' + SKINS[own.skin].name : ''}</button>` : ''}</div><div class="info">
     <h3 class="T">${D.name}</h3><div class="sub">${D.title} · ${role} · <span style="color:${D.rar === 'SSR' ? '#ffd257' : D.rar === 'SR' ? '#e0a8ff' : '#a8d4ff'}">${D.rar}</span></div>
     ${own ? `<div class="pow" style="font-size:17px"><img src="${IMG('power')}" style="width:24px;height:24px">${fmt(M.power(m, id))}</div>
     <div class="stat"><span>Level</span><b>${own.lv} / ${MAX_LV}</b></div>
     <div class="stat"><span>Health</span><b>${fmt(D.hp * mul * (1 + gm.hp / 100))}${own.lv < MAX_LV ? ` <span style="color:#8cf05a">+${fmt(D.hp * (nmul - mul) * (1 + gm.hp / 100))}</span>` : ''}</b></div>
     <div class="stat"><span>Damage</span><b>${fmt(D.dmg * mul * (1 + gm.dmg / 100))}${own.lv < MAX_LV ? ` <span style="color:#8cf05a">+${fmt(D.dmg * (nmul - mul) * (1 + gm.dmg / 100))}</span>` : ''}</b></div>
-    <div class="slots">${Object.keys(GEAR_SLOTS).map(s => { const g = m.gear.find(x => x.eq === id && x.slot === s); return `<button class="gslot ${g ? 'gt g' + g.rar : ''}" data-slot="${s}" style="${g ? 'width:50px;height:50px;border-style:solid' : ''}">${g ? `<img src="${gearImg(g)}"><span class="gl">${g.lv}</span>` : `<img src="${IMG(SLOTL[s] + '_C')}" style="opacity:.25">`}</button>`; }).join('')}</div>
-    <div class="sbar"><i style="width:${need ? Math.min(100, own.shards / need * 100) : 100}%"></i><span>${own.stars >= MAX_STARS ? 'Max stars' : `${own.shards} / ${need} shards`}</span></div>
-    <div style="display:flex;gap:6px"><button class="B ${M.canLevel(m, id) ? 'g' : 'off'} sm" id="hf-lv" style="flex:1">${own.lv >= MAX_LV ? 'Max' : `Level ${I('gold')}${fmt(lvCost(own.lv))}`}</button><button class="B ${M.canStar(m, id) ? 'p' : 'off'} sm" id="hf-st">Star up</button></div>
+    <div class="slots">${Object.keys(GEAR_SLOTS).map(s => { const g = m.gear.find(x => x.eq === id && x.slot === s); return `<button class="gslot ${g ? 'gt g' + g.rar : ''}" data-slot="${s}" style="${g ? 'border-style:solid' : ''}">${g ? `<img src="${gearImg(g)}"><span class="gl">${g.lv}</span>` : `<img src="${IMG(SLOTL[s] + '_C')}" style="opacity:.25">`}</button>`; }).join('')}</div>
+    <div class="hf-shrow"><img src="${IMG('shards')}"><div class="sbar"><i style="width:${need ? Math.min(100, own.shards / need * 100) : 100}%;${need && own.shards >= need ? 'background:linear-gradient(#c8ff8a,#5ac83a)' : ''}"></i><span>${own.stars >= MAX_STARS ? `Max stars · ${own.shards} shards` : `${own.shards} / ${need} shards`}</span></div></div>
+    <div class="hf-hbtns"><button class="B ${M.canLevel(m, id) ? 'g' : 'off'} sm" id="hf-lv">${own.lv >= MAX_LV ? 'Max level' : `Level ${I('gold')}${fmt(lvCost(own.lv))}`}</button><button class="B ${M.canStar(m, id) ? 'p' : 'off'} sm" id="hf-st">${own.stars >= MAX_STARS ? 'Max stars' : 'Star up'}</button></div>
     <div class="skill"><b>${D.skill.name}</b> (${D.skill.cd} s): ${D.skill.desc}</div>` : `<div class="skill"><b>${D.skill.name}</b>: ${D.skill.desc}</div><div class="sub">Summon this hero at the Spirit Altar, or collect shards from chests and deals.</div><button class="B o sm" data-go2="summon">Go to the Altar</button>`}</div>`;
   const lv = $('#hf-lv'), st = $('#hf-st');
   if (lv) lv.onclick = () => { if (M.levelUp(m, id)) { app.sfx.buy(); app.saveMeta(); heroes(); curs(); flash('#hf-hdet .art'); } else { app.sfx.deny(); toast(own.lv >= MAX_LV ? 'Max level' : 'Not enough gold'); } };
   if (st) st.onclick = () => { if (M.starUp(m, id)) { app.sfx.ssr(); app.saveMeta(); heroes(); flash('#hf-hdet .art'); } else { app.sfx.deny(); toast('Not enough shards'); } };
   $$('#hf-hdet [data-slot]').forEach(b => b.onclick = () => { app.sfx.tap(); pickGear(id, b.dataset.slot); });
+  const skb = $('#hf-skins'); if (skb) skb.onclick = () => { app.sfx.tap(); skinPick(id); };
   $$('#hf-hdet [data-go2]').forEach(b => b.onclick = () => { app.sfx.tap(); show(b.dataset.go2); });
+}
+function skinPick(id) {
+  const m = app.meta, h = m.heroes[id], owned = h.skins || [];
+  const card = (k) => { const S = k ? SKINS[k] : null, own = !k || owned.includes(k), on = (h.skin || null) === (k || null);
+    return `<button class="hf-skc ${on ? 'on' : ''}" data-sk="${k || ''}"><img src="${BODY(id)}" style="${k ? `filter:${skinCss(k)}` : ''}"><b>${S ? S.name : 'Classic'}</b><span class="sub" style="font-size:11px">${S ? `+${S.bonus}% health & damage` : 'No bonus'}</span><span class="hf-skp">${on ? 'Worn' : own ? 'Wear' : `${I('gems')}${S.gems}`}</span></button>`; };
+  openModal('pick', `<div class="sub" style="text-align:center;margin-bottom:6px">Skins for ${HEROES[id].name}: the worn skin shows in battle and adds a little power.</div><div class="hf-skg">${[null, ...Object.keys(SKINS)].map(card).join('')}</div>`, 'Skins');
+  $$('#hf-mpick [data-sk]').forEach(b => b.onclick = () => { const k = b.dataset.sk || null;
+    if (k && !owned.includes(k)) { if (!M.buySkin(m, id, k)) { app.sfx.deny(); toast(`Need ${SKINS[k].gems} gems`); return; } app.sfx.ssr(); } else { M.wearSkin(m, id, k); app.sfx.tap(); }
+    app.saveMeta(); curs(); skinPick(id); heroes(); });
 }
 function flash(sel) { const e = $(sel); if (!e) return; e.animate([{ filter: 'brightness(2.2)', transform: 'scale(1.06)' }, { filter: 'none', transform: 'none' }], { duration: 450 }); }
 function pickGear(id, slot) {
@@ -308,7 +351,7 @@ function pickGear(id, slot) {
   $$('#hf-mpick .gt').forEach(t => t.onclick = () => { app.sfx.buy(); M.equip(m, +t.dataset.uid, id); app.saveMeta(); $('#hf-mpick').classList.remove('on'); heroes(); });
   const u = $('#hf-unq'); if (u) u.onclick = () => { app.sfx.tap(); M.unequip(m, curG.uid); app.saveMeta(); $('#hf-mpick').classList.remove('on'); heroes(); };
 }
-const gearTile = (g) => `<button class="gt g${g.rar}" data-uid="${g.uid}"><img src="${gearImg(g)}"><span class="gl">Lv ${g.lv}</span>${g.eq ? `<span class="ge"><img src="${PORT(g.eq)}"></span>` : ''}</button>`;
+const gearTile = (g) => `<button class="gt g${g.rar}" data-uid="${g.uid}"><img src="${gearImg(g)}"><span class="gl">Lv ${g.lv}</span>${g.eq ? `<span class="ge"><img src="${PORT(g.eq)}" style="${SKF(g.eq)}"></span>` : ''}</button>`;
 
 // ---------- armory ----------
 let aTab = 'all', aSel = 0;
@@ -380,7 +423,7 @@ const mmss = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${M
 function buyHot(kind, after) { const m = app.meta, out = kind === 'flash' ? M.buyFlash(m, Date.now()) : M.buyPop(m, Date.now()); if (!out) { app.sfx.deny(); toast('Not enough gems'); return; } app.sfx.ssr(); app.saveMeta(); closeModal('deal'); rewards(out, kind === 'flash' ? 'Flash deal!' : 'Deal unlocked!'); curs(); if (after) after(); }
 // a pop-up deal (once, the first time you are home after it starts), else a new flash deal (once)
 function maybeDeal() {
-  const m = app.meta, now = Date.now(); if ($('.M.on')) return;
+  const m = app.meta, now = Date.now(); if ($('.M.on') || app.busy || cur !== 'home') return;
   const P = M.popDeal(m, now), F = M.flash(m, now), D = P && !m.pop.seen ? P : F && !m.flash.seen ? F : null; if (!D) return;
   const kind = D === P ? 'pop' : 'flash'; (kind === 'pop' ? m.pop : m.flash).seen = true; app.saveMeta();
   openModal('deal', `<div class="hf-dealm"><div class="sub" style="text-align:center">${kind === 'pop' ? D.why : 'Only for a few minutes:'}</div><div class="T" style="font-size:24px;text-align:center;color:#ffd257">${D.name}</div>
@@ -643,7 +686,7 @@ function armyPage() {
 }
 // a raid is on its way: shown once when you are on a menu
 export function raidAlert() {
-  const m = app.meta, c = m.world.raid.cur, L = M.raidLord(m); if (!c || c.seen || $('.M.on') || cur === 'hud') return;
+  const m = app.meta, c = m.world.raid.cur, L = M.raidLord(m); if (!c || c.seen || $('.M.on') || cur === 'hud' || app.busy) return;
   c.seen = true; app.saveMeta(); const ch = M.raidChance(m), tn = c.target !== 'village' && M.wNode(m, c.target);
   openModal('wrep', `<div style="text-align:center;min-width:min(500px,80vw)"><div class="T" style="font-size:26px;color:${L.color}">${L.name} is coming!</div>
     <div class="sub">Their army reaches ${tn ? `your ${wName(tn)}` : 'your village'} in <b>${dur((c.arrive - Date.now()) / 1000)}</b>.</div>
@@ -686,7 +729,7 @@ export function endRaid(S, res) {
 let heroEls = [], sheetPlot = -1, last = {};
 export function hudStart(S) {
   const box = $('#hf-hudh'); box.innerHTML = '';
-  heroEls = S.heroes.map((hh, i) => { const el = h(`<button class="hp"><img src="${PORT(hh.id)}"><div class="md">GUARD</div><div class="hb"><i></i></div><div class="rs" style="display:none"></div></button>`); press(el, () => app.act('follow', i)); box.appendChild(el); return el; });
+  heroEls = S.heroes.map((hh, i) => { const el = h(`<button class="hp"><img src="${PORT(hh.id)}" style="${SKF(hh.id)}"><div class="md">GUARD</div><div class="hb"><i></i></div><div class="rs" style="display:none"></div></button>`); press(el, () => app.act('follow', i)); box.appendChild(el); return el; });
   closeSheet(); last = {}; $('#hf-arrows').innerHTML = '';
   $('#hf-hint').style.display = app.meta.runs < 2 ? '' : 'none';
 }
@@ -710,7 +753,7 @@ export function hud(S, speed) {
     const rs = el.querySelector('.rs'); rs.style.display = hh.dead > 0 ? '' : 'none'; if (hh.dead > 0) rs.textContent = Math.ceil(hh.dead); });
   const boss = S.en.find(e => ENEMIES[e.type].boss && e.hp > 0);
   $('#hf-boss').style.display = boss ? 'block' : 'none';
-  if (boss) { setH('hf-bn', boss.type === 'warlord' && S.siege ? S.siege.name : ENEMIES[boss.type].name); $('#hf-bb').style.width = (boss.hp / boss.max * 100) + '%'; }
+  if (boss) { setH('hf-bn', S.wk ? `${ENEMIES[boss.type].name} · ${fmt(Math.round(S.wk.dmg))} dmg · ${Math.max(0, Math.ceil(S.plen - S.pt))}s` : boss.type === 'warlord' && S.siege ? S.siege.name : ENEMIES[boss.type].name); $('#hf-bb').style.width = (boss.hp / boss.max * 100) + '%'; }
   if (sheetPlot >= 0) refreshSheet(S);
 }
 let banT = 0, toastT = 0;
@@ -820,11 +863,11 @@ export function dmgNum(x, y, n, src, big) {
 
 // ---------------------------------------------------------------- world map
 const WSC = 52, WR = 11.6;
-const wIcon = (n) => n.t === 'capital' ? `assets/ui/w_castle_${n.lord}.png` : n.t === 'fort' ? `assets/ui/w_fort_${n.lord}.png` : n.t === 'lair' ? 'assets/ui/w_lair.png' : `assets/ui/w_${n.kind}.png`;
+const wIcon = (n) => n.t === 'capital' ? `assets/ui/w_castle_${n.lord}.png` : n.t === 'fort' ? `assets/ui/w_fort_${n.lord}.png` : n.t === 'lair' ? 'assets/ui/w_lair.png' : n.t === 'ruin' ? 'assets/ui/w_ruin.png' : n.t === 'event' ? `assets/ui/w_ev_${n.kind}.png` : `assets/ui/w_${n.kind}.png`;
 const lordOf = (id) => LORDS.find(L => L.id === id);
-const wName = (n) => n.t === 'capital' ? `${lordOf(n.lord).name}'s Castle` : n.t === 'fort' ? `Fort of ${lordOf(n.lord).name}` : n.t === 'lair' ? 'Monster Lair' : PLOT_KIND[n.kind].name;
+const wName = (n) => n.t === 'capital' ? `${lordOf(n.lord).name}'s Castle` : n.t === 'fort' ? `Fort of ${lordOf(n.lord).name}` : n.t === 'lair' ? 'Monster Lair' : n.t === 'ruin' ? 'Ancient Ruins' : n.t === 'event' ? EVENTS[n.kind].name : PLOT_KIND[n.kind].name;
 let wSig = '';
-const worldSig = (m) => JSON.stringify([!!m.world.raid.cur, m.army.home, m.world.marches.map(x => x.node), m.world.own, m.world.lords, Object.entries(m.world.lairAt).filter(([, t]) => t > Date.now()).map(([k]) => k), m.world.reports.filter(r => !r.seen).length, m.village.b.keep, M.teamPower(m)]);
+const worldSig = (m) => JSON.stringify([app.isle(), (m.world.events || []).map(e => e.id), M.wPendingN(m), !!m.world.raid.cur, m.army.home, m.world.marches.map(x => x.node), m.world.own, m.world.lords, Object.entries(m.world.lairAt).filter(([, t]) => t > Date.now()).map(([k]) => k), m.world.reports.filter(r => !r.seen).length, m.village.b.keep, M.teamPower(m)]);
 // every second: timers in place; rebuild the side panel only when the map state changed
 function worldTick() {
   const m = app.meta; if (worldSig(m) !== wSig) { world(); return; }
@@ -837,42 +880,76 @@ function world() {
   app.worldSync && app.worldSync();
   const slots = M.wSlots(m), unseen = w.reports.filter(r => !r.seen).length;
   const rc = w.raid.cur, rL = M.raidLord(m);
-  $('#hf-wside').innerHTML = `${rc ? `<div class="hf-raidbox"><b style="color:${rL.color}">${rL.name}</b> raids your ${rc.target === 'village' ? 'village' : 'land'} in <b id="hf-wrt">${dur((rc.arrive - now) / 1000)}</b><div class="sub">Hold ${Math.round(M.raidChance(m) * 100)}%</div><button class="B r sm" id="hf-wrd">Defend</button></div>` : ''}<div class="sub">Team power</div><div class="pow"><img src="${IMG('power')}">${fmt(M.teamPower(m))}</div><div class="sub">Defense ${fmt(M.defPower(m))}</div>
+  const isl = app.isle(), iopen = M.isleOpen(m);
+  $('#hf-wside').innerHTML = `<div class="hf-isles">${[1, 2].map(i => `<button class="${isl === i ? 'on' : ''} ${i === 2 && !iopen ? 'lock' : ''}" data-isle="${i}">${ISLES[i].name}${i === 2 && !iopen ? '<small>Chapter 4</small>' : ''}</button>`).join('')}</div>${(w.events || []).filter(e => (e.isl || 1) === isl).map(e => `<button class="hf-evb ${e.kind}" data-ev="${e.id}"><img src="${wIcon(e)}"><span><b>${EVENTS[e.kind].name}</b><small>${dur((e.until - now) / 1000)} left</small></span></button>`).join('')}${rc ? `<div class="hf-raidbox"><b style="color:${rL.color}">${rL.name}</b> raids your ${rc.target === 'village' ? 'village' : 'land'} in <b id="hf-wrt">${dur((rc.arrive - now) / 1000)}</b><div class="sub">Hold ${Math.round(M.raidChance(m) * 100)}%</div><button class="B r sm" id="hf-wrd">Defend</button></div>` : ''}<div class="sub">Team power</div><div class="pow"><img src="${IMG('power')}">${fmt(M.teamPower(m))}</div><div class="sub">Defense ${fmt(M.defPower(m))}</div><div class="hf-wbtns"><button class="B sm p" id="hf-wsites">Sites</button><button class="B sm ${M.wPendingN(m, now) ? 'g' : 'off'}" id="hf-wcolall">Collect${M.wPendingN(m, now) ? ` (${M.wPendingN(m, now)})` : ''}</button></div>
     <div class="sub" style="margin-top:6px">Armies ${w.marches.length}/${slots}</div>${w.marches.map((x, i) => { const n = M.wNode(m, x.node), g = M.wSpeedCost(m, x.node, now); return `<div class="wmar"><img src="${wIcon(n)}"><span>${wName(n)} <small id="hf-wtm${i}">${dur((x.until - now) / 1000)}</small></span><button class="B p sm" data-wsp="${n.id}">${g ? `${I('gems')}${g}` : 'Now'}</button></div>`; }).join('') || '<div class="sub" style="font-size:11px">Tap a place on the map to send your heroes.</div>'}
-    <div class="sub" style="margin-top:6px">Lords</div>${LORDS.map(L => { const left = M.lordLeft(m, L.id), dead = w.lords[L.id]; return `<button class="wlord" data-lord="${L.id}" style="--c:${L.color}"><b>${L.name}</b><small>${dead ? `Defeated · heroes +${EMBLEM_BONUS}%` : left ? `${left} fort${left > 1 ? 's' : ''} left` : 'Castle open to siege'}</small></button>`; }).join('')}
+    <div class="sub" style="margin-top:6px">Lords</div>${LORDS.filter(L => (L.isl || 1) === isl).map(L => { const left = M.lordLeft(m, L.id), dead = w.lords[L.id]; return `<button class="wlord" data-lord="${L.id}" style="--c:${L.color}"><b>${L.name}</b><small>${dead ? `Defeated · heroes +${EMBLEM_BONUS}%` : left ? `${left} fort${left > 1 ? 's' : ''} left` : 'Castle open to siege'}</small></button>`; }).join('')}
     <button class="B sm ${unseen ? 'o' : 'x'}" id="hf-wreps" style="margin-top:6px">Reports${unseen ? ` (${unseen})` : ''}</button>`;
   $$('#hf-wside [data-wsp]').forEach(b => b.onclick = () => { const reps = M.wSpeed(m, b.dataset.wsp); if (!reps) { app.sfx.deny(); toast('Not enough gems'); return; } app.saveMeta(); curs(); showReports(); world(); });
   $$('#hf-wside [data-lord]').forEach(b => b.onclick = () => { app.sfx.tap(); const cap = M.worldNodes(m).find(n => n.t === 'capital' && n.lord === b.dataset.lord); app.worldFocus && app.worldFocus(cap.id); });
   $('#hf-wreps').onclick = () => { app.sfx.tap(); reportList(); };
+  $('#hf-wsites').onclick = () => { app.sfx.tap(); siteList(); };
+  $$('#hf-wside [data-isle]').forEach(b => b.onclick = () => { const i = +b.dataset.isle; if (i === app.isle()) return; if (!app.setIsle(i)) { app.sfx.deny(); toast(`Reach chapter 4 to sail to the ${ISLES[2].name}`); return; } app.sfx.tap(); toast(`Sailing to ${ISLES[i].name}…`, 1500); });
+  $$('#hf-wside [data-ev]').forEach(b => b.onclick = () => { app.sfx.tap(); app.worldFocus(b.dataset.ev); openNode(b.dataset.ev); });
+  $('#hf-wcolall').onclick = () => { const got = M.vCollect(m, Date.now(), 'world'); if (!Object.keys(got).length) { app.sfx.deny(); toast('Nothing to collect yet: take plots and forts on the map'); return; } app.sfx.buy(); app.saveMeta(); curs(); rewards(Object.entries(got).map(([k, n]) => ({ k, n })), 'Collected from your lands'); world(); };
   const wrd = $('#hf-wrd'); if (wrd) wrd.onclick = () => { app.sfx.tap(); if (w.raid.cur) { w.raid.cur.seen = false; raidAlert(); } };
 }
 // chips over the world nodes: level, win chance, timers; positions every frame, contents only when they change
 let wlab = {}, wlabSig = {};
 export function wLabels(pos) {
   const m = app.meta, box = $('#hf-wlab'); if (!box || cur !== 'world') return; const now = Date.now(), w = m.world, reach = M.wReach(m);
+  for (const el of Object.values(wlab)) el.dataset.keep = '';
   for (const n of M.worldNodes(m)) {
+    if ((n.isl || 1) !== app.isle()) continue;
     let el = wlab[n.id]; const p = pos(n.id); if (!p) continue;
     if (!el) { el = wlab[n.id] = h(`<button class="wl"></button>`); box.appendChild(el); el.onclick = () => { app.sfx.tap(); openNode(n.id); }; }
+    el.dataset.keep = '1';
     const off = p.x < -60 || p.y < -60 || p.x > innerWidth + 60 || p.y > innerHeight + 60; el.style.display = off ? 'none' : ''; if (off) continue;
     el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`;
     const own = w.own[n.id] === 'you' || (n.t === 'capital' && w.lords[n.lord]), far = Math.hypot(n.x, n.y) > reach, empty = n.t === 'lair' && (w.lairAt[n.id] || 0) > now, march = w.marches.find(x => x.node === n.id);
     const ch = !own && !far && !empty && n.t !== 'capital' ? M.wCan(m, n.id, now).chance : -1, col = own ? '#8cf05a' : n.lord ? lordOf(n.lord).color : '#dcd6f0';
-    const sig = `${own}|${far}|${empty}|${march ? dur((march.until - now) / 1000) : ''}|${Math.round(ch * 100)}`; if (wlabSig[n.id] === sig) continue; wlabSig[n.id] = sig;
+    const sig = `${own}|${far}|${empty}|${march ? dur((march.until - now) / 1000) : ''}|${Math.round(ch * 100)}|${n.t === 'event' ? Math.floor((n.until - now) / 60000) : ''}`; if (wlabSig[n.id] === sig) continue; wlabSig[n.id] = sig;
     el.className = `wl ${far ? 'far' : ''} ${own ? 'own' : ''}`; el.style.setProperty('--c', col);
-    el.innerHTML = `<span class="lv">${n.lv}</span>${n.t === 'capital' ? `<b>${lordOf(n.lord).name.split(' ').pop()}</b>` : ''}${march ? `<small class="tm">${dur((march.until - now) / 1000)}</small>` : empty ? '<small>empty</small>' : ch >= 0 ? `<small style="color:${ch >= 0.7 ? '#8cf05a' : ch >= 0.4 ? '#ffd257' : '#ff8a7a'}">${Math.round(ch * 100)}%</small>` : ''}`;
+    if (n.t === 'event') el.classList.add('ev', n.kind);
+    el.innerHTML = `${n.t === 'event' ? `<b>${EVENTS[n.kind].name.split(' ').pop()}</b><small class="tm">${dur((n.until - now) / 1000)}</small>` : ''}<span class="lv">${n.lv}</span>${n.t === 'capital' ? `<b>${lordOf(n.lord).name.split(' ').pop()}</b>` : ''}${march ? `<small class="tm">${dur((march.until - now) / 1000)}</small>` : empty ? '<small>empty</small>' : ch >= 0 ? `<small style="color:${ch >= 0.7 ? '#8cf05a' : ch >= 0.4 ? '#ffd257' : '#ff8a7a'}">${Math.round(ch * 100)}%</small>` : ''}`;
   }
+  for (const [id, el] of Object.entries(wlab)) if (!el.dataset.keep) { el.remove(); delete wlab[id]; delete wlabSig[id]; }
+}
+export function worldRefresh() { if (cur === 'world') world(); }
+// all sites in one list, a second way to attack besides tapping the map
+let siteTab = 'all', siteSort = 'near', siteIsle = 0;
+function siteList() {
+  if (!siteIsle || (siteIsle === 2 && !M.isleOpen(app.meta))) siteIsle = app.isle();
+  const m = app.meta, w = m.world, now = Date.now(), reach = M.wReach(m), P = M.vPending(m, now).by;
+  const st = (n) => { const own = w.own[n.id] === 'you' || (n.t === 'capital' && w.lords[n.lord]), far = Math.hypot(n.x, n.y) > reach, empty = n.t === 'lair' && (w.lairAt[n.id] || 0) > now, march = w.marches.find(x => x.node === n.id);
+    return { own, far, empty, march, ch: !own && !far && !empty && !march && n.t !== 'capital' ? M.wCan(m, n.id, now).chance : -1, pend: Math.floor(P['w:' + n.id] || 0) }; };
+  const tabs = [['all', 'All'], ['open', 'Can attack'], ['event', 'Events'], ['plot', 'Plots'], ['fort', 'Forts'], ['lair', 'Lairs'], ['ruin', 'Ruins'], ['capital', 'Castles'], ['mine', 'Yours']];
+  let list = M.worldNodes(m).filter(n => (n.isl || 1) === siteIsle).map(n => ({ n, s: st(n) })).filter(({ n, s }) => siteTab === 'all' || (siteTab === 'open' ? s.ch >= 0 : siteTab === 'mine' ? s.own : n.t === siteTab));
+  list.sort((a, b) => siteSort === 'near' ? Math.hypot(a.n.x, a.n.y) - Math.hypot(b.n.x, b.n.y) : siteSort === 'lv' ? a.n.lv - b.n.lv : (b.s.ch - a.s.ch));
+  const row = ({ n, s }) => { const L = n.lord && lordOf(n.lord), who = s.own ? '<b style="color:#8cf05a">Yours</b>' : L ? `<b style="color:${L.color}">${L.name}</b>` : '<span class="sub">Free</span>';
+    const stat = s.march ? `<span class="hf-sst">Marching ${dur((s.march.until - now) / 1000)}</span>` : s.empty ? '<span class="sub">Empty</span>' : s.far ? '<span class="sub">Out of reach</span>' : s.ch >= 0 ? `<b style="color:${s.ch >= 0.7 ? '#8cf05a' : s.ch >= 0.4 ? '#ffd257' : '#ff8a7a'}">${Math.round(s.ch * 100)}%</b>` : s.own && s.pend ? `<span class="hf-sst">${fmt(s.pend)} ready</span>` : '';
+    const act = s.ch >= 0 ? `<button class="B g sm" data-sopen="${n.id}">Attack</button>` : n.t === 'capital' && !s.own && !s.far ? `<button class="B r sm" data-sopen="${n.id}">Siege</button>` : `<button class="B x sm" data-sopen="${n.id}">Open</button>`;
+    return `<div class="hf-site"><img src="${wIcon(n)}"><div style="flex:1;min-width:0"><div><b>${wName(n)}</b> <span class="lvp">Lv ${n.lv}</span></div><div style="font-size:11px">${who} · ${Math.round(Math.hypot(n.x, n.y))} away</div></div>${stat}${act}<button class="B x sm hf-sfoc" data-sfoc="${n.id}" title="Show on map">Map</button></div>`; };
+  openModal('sites', `<div class="hf-sitesw"><div class="tabs" id="hf-sttabs">${tabs.map(([k, t]) => `<button class="${siteTab === k ? 'on' : ''}" data-t="${k}">${t}</button>`).join('')}</div>
+    <div class="hf-ssort">${M.isleOpen(m) ? [1, 2].map(i => `<button class="${siteIsle === i ? 'on' : ''}" data-si="${i}">${ISLES[i].name}</button>`).join('') + '<span style="width:8px"></span>' : ''}<span class="sub">Sort:</span>${[['near', 'Nearest'], ['lv', 'Level'], ['ch', 'Best chance']].map(([k, t]) => `<button class="${siteSort === k ? 'on' : ''}" data-s="${k}">${t}</button>`).join('')}<span class="sub" style="margin-left:auto">${list.length} sites · armies ${w.marches.length}/${M.wSlots(m)}</span></div>
+    <div class="hf-slist">${list.map(row).join('') || '<div class="sub" style="padding:10px">Nothing here.</div>'}</div></div>`, 'World sites');
+  $$('#hf-sttabs [data-t]').forEach(b => b.onclick = () => { app.sfx.tap(); siteTab = b.dataset.t; siteList(); });
+  $$('#hf-msites [data-s]').forEach(b => b.onclick = () => { app.sfx.tap(); siteSort = b.dataset.s; siteList(); });
+  $$('#hf-msites [data-si]').forEach(b => b.onclick = () => { app.sfx.tap(); siteIsle = +b.dataset.si; siteList(); });
+  $$('#hf-msites [data-sopen]').forEach(b => b.onclick = () => { app.sfx.tap(); closeModal('sites'); openNode(b.dataset.sopen); });
+  $$('#hf-msites [data-sfoc]').forEach(b => b.onclick = () => { app.sfx.tap(); closeModal('sites'); app.worldFocus && app.worldFocus(b.dataset.sfoc); });
 }
 let sendTroops = true;
 export function openNode(id) {
   const m = app.meta, w = m.world, n = M.wNode(m, id), now = Date.now(), withT = sendTroops && M.troopsHome(m) > 0 && n.t !== 'capital', c = M.wCan(m, id, now, withT), own = w.own[id] === 'you' || (n.t === 'capital' && w.lords[n.lord]);
-  const R = nodeReward(n), rwP = [...['gems', 'gold', 'wood', 'stone', 'food', 'scrolls'].filter(k => R[k]).map(k => `<span class="pill nop" style="height:26px"><img src="${IMG(k)}">${fmt(R[k])}</span>`), R.gear ? `<span class="pill nop" style="height:26px"><img src="${IMG('w_E')}">${R.gear} gear</span>` : ''].join('');
+  const R = nodeReward(n), rwP = [...['gems', 'gold', 'wood', 'stone', 'food', 'scrolls', 'stones', 'souls'].filter(k => R[k]).map(k => `<span class="pill nop" style="height:26px"><img src="${IMG(k)}">${fmt(R[k])}</span>`), R.gear ? `<span class="pill nop" style="height:26px"><img src="${IMG('w_E')}">${R.gear} gear</span>` : ''].join('');
   const P = M.vPending(m, now).by['w:' + id] || 0, prodK = n.t === 'plot' ? PLOT_KIND[n.kind].prod : n.t === 'fort' ? 'gold' : null;
   const chCol = c.chance >= 0.7 ? '#8cf05a' : c.chance >= 0.4 ? '#ffd257' : '#ff8a7a';
   openModal('wnode', `<div style="display:flex;gap:14px;min-width:min(540px,82vw);align-items:flex-start">
     <div style="width:104px;text-align:center"><img src="${wIcon(n)}" style="width:100px;height:100px"><div class="T" style="font-size:15px">Level ${n.lv}</div></div>
     <div style="flex:1;display:flex;flex-direction:column;gap:6px;min-width:0">
       <div class="T" style="font-size:22px">${wName(n)}</div>
-      <div class="sub" style="font-size:12px">${n.t === 'plot' ? `Take it and it adds ${fmt(M.wRate(n))} ${prodK} per hour to your village.` : n.t === 'fort' ? `An enemy fort. Take it for loot and ${fmt(M.wRate(n))} gold per hour.` : n.t === 'lair' ? 'Monsters gather here. Clear it for gems and gold; they come back after 12 hours.' : `The lord's seat. A battle you play: survive the siege and defeat ${lordOf(n.lord).name}. Your heroes get +${EMBLEM_BONUS}% for good.`}</div>
+      <div class="sub" style="font-size:12px">${n.t === 'event' ? `${EVENTS[n.kind].desc} Gone in ${dur((n.until - now) / 1000)}.` : n.t === 'ruin' ? 'Old ruins with treasure inside, guarded by monsters. Search them for scrolls, stones and gear; new treasure in 24 hours.' : n.t === 'plot' ? `Take it and it adds ${M.wRate(n) < 10 ? M.wRate(n).toFixed(1) : fmt(M.wRate(n))} ${prodK} per hour to your village.` : n.t === 'fort' ? `An enemy fort. Take it for loot and ${fmt(M.wRate(n))} gold per hour.` : n.t === 'lair' ? 'Monsters gather here. Clear it for gems and gold; they come back after 12 hours.' : `The lord's seat. A battle you play: survive the siege and defeat ${lordOf(n.lord).name}. Your heroes get +${EMBLEM_BONUS}% for good.`}</div>
       ${own ? `<div style="color:#8cf05a">Yours${prodK && n.t !== 'capital' ? ` · ${fmt(M.wRate(n))} ${prodK}/h` : ''}</div>${prodK && n.t !== 'capital' ? `<div style="display:flex;gap:8px;align-items:center"><span class="sub">Ready: ${fmt(P)} ${prodK}</span><button class="B ${P >= 1 ? 'o' : 'off'} sm" id="hf-wcol">Collect</button></div>` : ''}`
       : `<div style="display:flex;gap:16px;align-items:center"><div><div class="sub">Your power</div><div class="pow">${fmt(c.power)}</div></div><div><div class="sub">Enemy</div><div class="pow">${fmt(c.enemy)}</div></div>${c.siege ? '' : `<div><div class="sub">Win chance</div><div class="T" style="font-size:20px;color:${chCol}">${Math.round(c.chance * 100)}%</div></div>`}</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">${rwP}</div>

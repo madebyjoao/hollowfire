@@ -7,7 +7,7 @@ import { LORDS } from './data.js';
 
 export const WS = 2.2;                       // world units per world-map unit (genWorld coordinates)
 const HS = 2 / Math.sqrt(3);                 // hex circumradius (KayKit hexes are 2 wide, pointy-top)
-const LAND = 15, RAD = 21;
+let LAND = 15, RAD = 21;            // set per island from how far its nodes reach (layout)
 // edge k sits at angle 60k (0 = +x/east, +z = south): E, SE, SW, W, NW, NE
 const DIRS = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
 const RIVER = { A: [0, 3], B: [3, 5], C: [3, 4], D: [1, 3, 5], E: [0, 3, 5], F: [0, 1, 3], G: [2, 3, 4], H: [0, 2, 3, 4], I: [1, 2, 4, 5], J: [0, 1, 2, 3], K: [1, 2, 3, 4, 5], L: [0, 1, 2, 3, 4, 5] };
@@ -40,6 +40,7 @@ function noise(seed) {
 
 // ---------------------------------------------------------------- terrain layout (pure: same seed, same island)
 export function layout(seed, nodes) {
+  const maxR = Math.max(10.5, ...nodes.map(n => Math.hypot(n.x, n.y))); LAND = Math.ceil(maxR * WS / 1.8 + 3); RAD = LAND + 6;
   const n1 = noise(seed), n2 = noise(seed + 101), n3 = noise(seed + 202), cells = new Map();
   for (let q = -RAD; q <= RAD; q++) for (let r = -RAD; r <= RAD; r++) {
     if (hexDist(q, r) > RAD) continue; const p = hexPos(q, r), d = Math.hypot(p.x, p.z);
@@ -48,7 +49,7 @@ export function layout(seed, nodes) {
   }
   const at = (q, r) => cells.get(key(q, r)), nb = (c, k) => at(c.q + DIRS[k][0], c.r + DIRS[k][1]);
   // the village and every node sit on flat grass with room around them
-  const spots = [{ id: 'home', t: 'home', x: 0, y: 0 }, ...nodes].map(n => { const [q, r] = toHex(n.x * WS, n.y * WS); return { n, q, r }; });
+  const spots = [{ id: 'home', t: 'home', x: 0, y: 0, camp: nodes.some(n => n.isl === 2) }, ...nodes].map(n => { const [q, r] = toHex(n.x * WS, n.y * WS); return { n, q, r }; });
   const used = new Set();
   for (const s of spots) { let q = s.q, r = s.r; for (let ring = 0; used.has(key(q, r)) && ring < 3; ring++) for (const [dq, dr] of DIRS) if (used.has(key(q, r))) { if (!used.has(key(s.q + dq, s.r + dr))) { q = s.q + dq; r = s.r + dr; } } s.q = q; s.r = r; used.add(key(q, r)); }
   for (const s of spots) for (const c of cells.values()) if (hexDist(c.q - s.q, c.r - s.r) <= (s.n.t === 'home' ? 2 : 1)) { c.land = true; c.keep = true; }
@@ -97,10 +98,11 @@ export function layout(seed, nodes) {
 }
 
 // ---------------------------------------------------------------- 3D scene
-const LORD_SKIN = { red: 'hex_red', green: 'hex_green', gold: 'hex_gold', violet: 'hex_violet' };
-export function loadWorldSkins() { return Promise.all([...Object.values(LORD_SKIN), 'hex_lush'].map(loadSkin)); }
+const LORD_SKIN = { red: 'hex_red', green: 'hex_green', gold: 'hex_gold', violet: 'hex_violet', teal: 'hex_teal', bone: 'hex_bone' };
+export function loadWorldSkins() { return Promise.all([...Object.values(LORD_SKIN), 'hex_lush', 'hex_ash'].map(loadSkin)); }
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
-export function buildWorld(seed, nodes, patchFn) {
+export function buildWorld(seed, nodes, patchFn, opts = {}) {
+  const groundSkin = opts.ground || 'hex_lush';
   const L = layout(seed, nodes), group = new THREE.Group(), inst = {}, rnd = mulberry(seed + 7);
   const put = (name, x, y, z, rot = 0, sc = 1) => { (inst[name] ||= []).push([x, y, z, rot, sc]); };
   for (const c of L.cells.values()) {
@@ -113,7 +115,7 @@ export function buildWorld(seed, nodes, patchFn) {
     if (!c.node && !c.mtn && (c.tile.n === 'hex_grass' || c.forest)) for (let t = 0; t < 2; t++) if (rnd() < 0.4) put(['Grass_Wide_Short', 'Flower_3_Group', 'Flower_2_Group', 'Grass_Wide_Short'][Math.floor(rnd() * 4)], c.x + (rnd() - 0.5) * 1.5, 0, c.z + (rnd() - 0.5) * 1.5, rnd() * 6.28, 0.4 + rnd() * 0.25);
     if (c.river && rnd() < 0.3) put(rnd() < 0.5 ? 'waterlily_A' : 'waterplant_A', c.x + (rnd() - 0.5) * 0.6, 0, c.z + (rnd() - 0.5) * 0.6, rnd() * 6.28);
   }
-  const lushCache = new Map(), lush = (mat) => { if (!mat.map) return mat; if (!lushCache.has(mat)) { const c = mat.clone(), t = skinMap('hex_lush', mat.map); if (t) c.map = t; lushCache.set(mat, repatch(c)); } return lushCache.get(mat); };
+  const lushCache = new Map(), hsl = {}, lush = (mat) => { if (!mat.map) { if (groundSkin !== 'hex_ash' || !mat.color) return mat; if (!lushCache.has(mat)) { const c = mat.clone(); c.color.getHSL(hsl); if (hsl.h > 0.15 && hsl.h < 0.52) c.color.setHSL(0.08 + (hsl.h - 0.3) * 0.1, hsl.s * 0.55, hsl.l * 0.95); lushCache.set(mat, repatch(c)); } return lushCache.get(mat); } if (!lushCache.has(mat)) { const c = mat.clone(), t = skinMap(groundSkin, mat.map); if (t) c.map = t; lushCache.set(mat, repatch(c)); } return lushCache.get(mat); };
   const col = new THREE.Color();
   for (const [name, list] of Object.entries(inst)) {
     const parts = pieceParts(name); if (!parts) continue; const kay = /^(hex_|mountain|hill|trees|tree_|rock_|waterlily|waterplant)/.test(name);
@@ -125,7 +127,7 @@ export function buildWorld(seed, nodes, patchFn) {
     }
   }
   // the sea beyond the island
-  const sea = new THREE.Mesh(new THREE.CircleGeometry(400, 64), patchFn(new THREE.MeshLambertMaterial({ color: '#2f86c4' }))); sea.rotation.x = -Math.PI / 2; sea.position.y = -0.22; group.add(sea);
+  const sea = new THREE.Mesh(new THREE.CircleGeometry(400, 64), patchFn(new THREE.MeshLambertMaterial({ color: opts.sea || '#2f86c4' }))); sea.rotation.x = -Math.PI / 2; sea.position.y = -0.22; group.add(sea);
   // the village and the world nodes
   const objs = {};
   for (const s of L.spots) { const c = L.cells.get(key(s.q, s.r)), o = nodeModel(s.n, rnd); o.position.set(c.x, 0, c.z); group.add(o); objs[s.n.id] = { o, x: c.x, z: c.z, n: s.n }; }
@@ -145,7 +147,8 @@ function model(name, h, skin) {
 function at(g, o, x, z, rot = 0) { o.position.x += x; o.position.z += z; o.rotation.y = rot; g.add(o); return o; }
 function nodeModel(n, rnd) {
   const g = new THREE.Group(), skin = n.lord ? LORD_SKIN[n.lord] : null;
-  if (n.t === 'home') { at(g, model('castle', 3.4), 0, -0.2); at(g, model('home_A', 1.5), -1.5, 1.0, 0.6); at(g, model('home_B', 1.7), 1.6, 0.9, -0.5); at(g, model('windmill', 2.2), 2.4, -1.1, 0.3); at(g, model('flag_blue', 1.4), -1.1, -1.2); }
+  if (n.t === 'home' && n.camp) { at(g, model('tent', 1.6), 0, 0, 0.3); at(g, model('tent', 1.3), -1.4, 0.8, -0.5); at(g, model('wagon', 1.0), 1.4, 0.6, 1.2); at(g, model('barrel', 0.5), 0.9, -0.9); at(g, model('flag_blue', 1.4), -0.9, -1.1); }
+  else if (n.t === 'home') { at(g, model('castle', 3.4), 0, -0.2); at(g, model('home_A', 1.5), -1.5, 1.0, 0.6); at(g, model('home_B', 1.7), 1.6, 0.9, -0.5); at(g, model('windmill', 2.2), 2.4, -1.1, 0.3); at(g, model('flag_blue', 1.4), -1.1, -1.2); }
   else if (n.t === 'capital') { at(g, model('castle', 3.2, skin), 0, 0); }
   else if (n.t === 'fort') { at(g, model('tower_B', 2.4, skin), 0, 0); }
   else if (n.t === 'lair') { at(g, model('crypt', 1.5), 0, 0, rnd() * 6); at(g, model('dead_M', 1.6), 0.8, 0.5); at(g, model('grave_A', 0.6), -0.7, 0.5); }
@@ -153,8 +156,23 @@ function nodeModel(n, rnd) {
   else if (n.kind === 'quarry') { at(g, model('mine', 1.5), 0, 0, rnd() * 6); at(g, model('rock_B', 0.6), 0.7, 0.6); at(g, model('stone', 0.4), -0.6, 0.6); }
   else if (n.kind === 'farmland') { at(g, model('building_grain', 0.5), 0, 0); at(g, model('haybale', 0.5), 0.6, 0.5); at(g, model('windmill', 1.6), -0.5, -0.4); }
   else if (n.kind === 'gems') { at(g, model('mine', 1.4), 0, 0, rnd() * 6); at(g, model('gems_pile', 0.6), 0.6, 0.6); }
+  else if (n.kind === 'goldmine') { at(g, model('mine', 1.4), 0, 0, rnd() * 6); at(g, model('barrel', 0.55), 0.7, 0.5); at(g, model('crate', 0.5), -0.6, 0.6); }
+  else if (n.kind === 'shrine') { at(g, model('shrine_candles', 1.3), 0, 0, rnd() * 6); at(g, model('skull_candle', 0.4), 0.6, 0.5); at(g, model('skull_candle', 0.4), -0.6, 0.5); }
+  else if (n.t === 'ruin') { at(g, model('arch', 1.7), 0, 0, rnd() * 6); at(g, model('rock_B', 0.6), 0.8, 0.5); at(g, model('grave_A', 0.5), -0.7, 0.4); }
+  else if (n.t === 'event') return eventModel(n);
   // flag: blue once it is yours, the lord's colour for forts and castles (set later by setOwner)
   const fl = model('flag_blue', 1.3, skin); fl.position.set(0.85, 0, -0.65); fl.visible = !!n.lord; g.add(fl); g.userData.flag = fl;
+  return g;
+}
+// map events: a roaming giant, a caravan, a treasure spot; each with a glowing ring so they stand out
+export function eventModel(n) {
+  const g = new THREE.Group();
+  if (n.kind === 'boss') { const k = makeChar('skeleton_golem', { height: 2.2, eyes: '#ff3a1a', right: 'golemaxe' }); if (k) { g.add(k.root); g.userData.rig = k; } else at(g, model('crypt', 1.6), 0, 0); }
+  else if (n.kind === 'caravan') { at(g, model('wagon', 1.1), 0, 0, 0.6); at(g, model('barrel', 0.45), 0.8, 0.4); at(g, model('crate', 0.45), -0.8, 0.5); at(g, model('tent', 1.0), -0.3, -0.8, 0.3); }
+  else { at(g, model('crate', 0.6), 0, 0, 0.4); at(g, model('gems_pile', 0.5), 0.5, 0.4); at(g, model('skull_candle', 0.35), -0.5, 0.4); }
+  const col = n.kind === 'boss' ? '#ff4a3a' : n.kind === 'caravan' ? '#ffd257' : '#7dffea';
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.25, 40), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.06; g.add(ring); g.userData.ring = ring;
   return g;
 }
 export function setOwner(obj, mine) {

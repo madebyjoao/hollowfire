@@ -1,5 +1,5 @@
 // Hollowfire — all game data (pure, shared by the game and the balance sim).
-export const VERSION = '0.9.0';
+export const VERSION = '0.11.0';
 
 export const MAP_R = 21;            // forest edge where monsters appear
 export const FIRE_R0 = 4.2;         // light radius with an empty fire
@@ -58,6 +58,10 @@ export const ENEMIES = {
   necro:   { name: 'The Pale Necromancer', hp: 2600, speed: 1.1, dmg: 26, rate: 0.7, drain: 10, souls: 80, r: 0.8, burn: 0.3, boss: true, ranged: 5.5, raise: 7 },
   frost:   { name: 'Frostfang Golem', hp: 3800, speed: 0.95, dmg: 60, rate: 0.5, drain: 12, souls: 100, r: 1.3, burn: 0.3, boss: true, slam: 2.6, chill: true, wreck: true },
   warlord: { name: 'Warlord', hp: 2700, speed: 1.15, dmg: 50, rate: 0.7, drain: 10, souls: 120, r: 0.9, burn: 0.3, boss: true, slam: 2.0, wreck: true },
+  knight:  { name: 'Grave Knight', hp: 260, speed: 1.5, dmg: 20, rate: 0.8, drain: 2.5, souls: 5, r: 0.55, burn: 0.7, armor: 0.45 },
+  hag:     { name: 'Bog Hag', hp: 140, speed: 1.8, dmg: 10, rate: 0.7, drain: 1.6, souls: 5, r: 0.45, burn: 1, ranged: 4.5, heal: 4 },
+  abom:    { name: 'The Abomination', hp: 5200, speed: 1.0, dmg: 65, rate: 0.55, drain: 14, souls: 160, r: 1.3, burn: 0.3, boss: true, slam: 2.6, wreck: true, enrage: 0.5 },
+  lich:    { name: 'The Lich King', hp: 4600, speed: 1.05, dmg: 30, rate: 0.7, drain: 12, souls: 180, r: 0.9, burn: 0.3, boss: true, ranged: 6, raise: 8, raiseType: 'knight' },
   goblin:  { name: 'Treasure Goblin', hp: 230, speed: 3.6, dmg: 0, rate: 0, drain: 0, souls: 10, r: 0.45, burn: 0.5, thief: true },
   brood:   { name: 'Brood Mother', hp: 4200, speed: 1.05, dmg: 45, rate: 0.6, drain: 14, souls: 150, r: 1.5, burn: 0.3, boss: true, spawn: 6 },
 };
@@ -90,7 +94,7 @@ export const BLESSINGS = {
 
 // ---------- extra modes ----------
 // Endless: night j plays like the last night of stage 1 + 2 (j - 1) (stage 30 from night 16, then +12% a night); bosses every 5 nights.
-export const endlessStage = (j) => Math.min(STAGES_N, 1 + (j - 1) * 2);
+export const endlessStage = (j) => Math.min(30, 1 + (j - 1) * 2);   // endless stays on chapters 1-3 (then +12% a night)
 export const endlessK = (j) => j > 15 ? Math.pow(1.12, j - 15) : 1;
 export const RUSH_K = 1.6;
 export const endlessBoss = (j) => j % 5 === 0 ? RUSH[(j / 5 - 1) % RUSH.length].bosses : null;
@@ -99,31 +103,35 @@ export const RUSH = [
   { stage: 5, bosses: ['colossus'] }, { stage: 9, bosses: ['necro'] }, { stage: 13, bosses: ['brood'] }, { stage: 17, bosses: ['frost'] },
   { stage: 21, bosses: ['colossus', 'necro'] }, { stage: 24, bosses: ['brood', 'frost'] }, { stage: 27, bosses: ['necro', 'frost'] }, { stage: 30, bosses: ['colossus', 'brood', 'frost'] },
 ];
-export const MODE_UNLOCK = { endless: 6, rush: 11 };   // campaign stage reached
+export const MODE_UNLOCK = { endless: 6, rush: 11, weekly: 11 };   // campaign stage reached
 
 // ---------- campaign: 3 chapters x 10 stages ----------
 export const CHAPTERS = [
   { name: 'Hollow Wood', theme: 'wood', pool: ['spider', 'husk', 'shade', 'brute', 'fiend'], bosses: { 5: ['colossus'], 10: ['brood'] } },
   { name: 'Bone Marsh', theme: 'marsh', pool: ['spider', 'husk', 'rogue', 'caster', 'shade', 'wolf', 'brute'], bosses: { 5: ['necro'], 10: ['necro', 'colossus'] } },
   { name: 'Frostfang', theme: 'frost', pool: ['wolf', 'rogue', 'caster', 'husk', 'shade', 'brute', 'fiend'], bosses: { 5: ['frost'], 10: ['frost', 'necro'] } },
+  { name: 'Gravemoor', theme: 'grave', pool: ['rogue', 'caster', 'shade', 'knight', 'hag', 'wolf', 'brute', 'fiend'], bosses: { 5: ['abom'], 10: ['lich', 'abom'] } },
 ];
 export const STAGES = CHAPTERS.length * 10;
-const STAGES_N = 30;
+const STAGES_N = 40;
 const NIGHTS_BY_K = [0, 3, 3, 4, 4, 4, 5, 5, 6, 6, 7];
+// growth per stage; from chapter 4 (stage 31+) it slows so the endgame stays reachable
+export const grow = (n, a, b) => n <= 30 ? Math.pow(a, n - 1) : Math.pow(a, 29) * Math.pow(b, n - 30);
 export function stageInfo(n) {
   const c = Math.ceil(n / 10), k = (n - 1) % 10 + 1, C = CHAPTERS[c - 1];
   return { n, c, k, chapter: C, name: `${c}-${k}`, nights: NIGHTS_BY_K[k], boss: C.bosses[k] || null,
-    hpK: Math.pow(1.075, n - 1), dmgK: Math.pow(1.05, n - 1), countK: Math.min(1.35, 1 + 0.012 * (n - 1)), theme: C.theme };
+    hpK: grow(n, 1.075, 1.05), dmgK: grow(n, 1.05, 1.035), countK: Math.min(1.35, 1 + 0.012 * (n - 1)), theme: C.theme };
 }
 // night j of stage n: a threat budget shared between the chapter's monsters (cost = how dangerous one is)
-export const THREAT = { spider: 1, husk: 2.5, rogue: 2, caster: 3, shade: 2.5, wolf: 4, brute: 10, fiend: 8 };
-const UNLOCK = { spider: 0, husk: 0, rogue: 0, caster: 1.5, shade: 2, wolf: 2, brute: 3, fiend: 4 };
+export const THREAT = { spider: 1, husk: 2.5, rogue: 2, caster: 3, shade: 2.5, wolf: 4, brute: 10, fiend: 8, knight: 5, hag: 4 };
+const UNLOCK = { spider: 0, husk: 0, rogue: 0, caster: 1.5, shade: 2, wolf: 2, brute: 3, fiend: 4, knight: 0, hag: 1.5 };
 const SHARES = [
   { spider: 0.4, husk: 0.3, shade: 0.15, brute: 0.1, fiend: 0.05 },
   { spider: 0.2, husk: 0.2, rogue: 0.2, caster: 0.1, shade: 0.1, wolf: 0.1, brute: 0.1 },
   { wolf: 0.2, rogue: 0.2, caster: 0.15, husk: 0.15, shade: 0.1, brute: 0.1, fiend: 0.1 },
+  { knight: 0.22, rogue: 0.14, shade: 0.12, hag: 0.1, caster: 0.1, wolf: 0.1, brute: 0.12, fiend: 0.1 },
 ];
-const WINDOW = { spider: [0, 0.75], husk: [0.1, 0.8], rogue: [0.05, 0.75], caster: [0.2, 0.8], shade: [0.2, 0.85], wolf: [0.15, 0.8], brute: [0.35, 0.8], fiend: [0.25, 0.85] };
+const WINDOW = { knight: [0.05, 0.8], hag: [0.2, 0.8], spider: [0, 0.75], husk: [0.1, 0.8], rogue: [0.05, 0.75], caster: [0.2, 0.8], shade: [0.2, 0.85], wolf: [0.15, 0.8], brute: [0.35, 0.8], fiend: [0.25, 0.85] };
 export function wavePlan(n, j) {
   const I = stageInfo(n), t = j + (I.k - 1) * 0.1 + (I.c - 1) * 0.2, B = (14 + 24 * t) * I.countK, g = [];
   const sh = Object.entries(SHARES[I.c - 1]).filter(([k]) => t >= UNLOCK[k]), tot = sh.reduce((a, [, v]) => a + v, 0);
@@ -213,7 +221,7 @@ export function heroPower(id, lv, stars, gm = { dmg: 0, hp: 0, rate: 0 }) {
   const D = HEROES[id], m = heroMul(lv, stars);
   return Math.round((D.hp * m * (1 + gm.hp / 100) * 0.35 + D.dmg * m * (1 + gm.dmg / 100) * D.rate * (1 + gm.rate / 100) * 9) * ({ R: 1, SR: 1.12, SSR: 1.25 })[D.rar]);
 }
-export const recPower = (n) => { const k = (n - 1) % 10 + 1; return Math.round(600 * Math.pow(1.115, n - 1) * (k === 10 ? 1.4 : k === 5 ? 1.1 : 1) / 10) * 10; };
+export const recPower = (n) => { const k = (n - 1) % 10 + 1; return Math.round(600 * grow(n, 1.115, 1.07) * (k === 10 ? 1.4 : k === 5 ? 1.1 : 1) / 10) * 10; };
 
 // ---------- tribe upgrades (permanent, gold) ----------
 export const UPGRADES = {
@@ -275,7 +283,7 @@ export const VB_ORDER = ['keep', 'lumber', 'quarry', 'farm', 'store', 'market', 
 export const VB_PLOT = { keep: 13, shrine: 14, tavern: 12, forge: 15, market: 6, store: 7, quarry: 10, lumber: 11, farm: 0, altar: 1, hearth: 2, workshop: 3, warhall: 4, longhouse: 5, barracks: 8, tower: 9 };
 // the Walls ring the village (radius WALL_R) with the gate in front, facing the camera
 export const WALL_R = 9.8, WALL_GATE = { x: 0, z: WALL_R };   // 8 and 9 (in front, under the Battle button) stay empty
-export const KEEP_STAGE = [0, 0, 3, 6, 11, 14, 18, 21, 24, 27, 30];      // campaign stage reached needed to raise the Keep to level L
+export const KEEP_STAGE = [0, 0, 3, 6, 11, 14, 18, 21, 24, 27, 30];      // (chapter 4 does not raise the Keep cap)      // campaign stage reached needed to raise the Keep to level L
 export const vCost = (id, lv) => { const B = VB[id], k = Math.pow(B.g, lv), o = {}; for (const r of [...VRES, 'gold']) if (B.c[r]) o[r] = Math.round(B.c[r] * k / 10) * 10; return o; };
 export const vTime = (id, lv) => Math.round(Math.min(12 * 3600, VB[id].t0 * Math.pow(VB[id].tg, lv)));
 export const vCapLv = (id, keep) => { const B = VB[id]; return Math.min(B.max, B.cap === 'keep2' ? keep * 2 : B.cap === 'keep' ? keep : B.max); };
@@ -302,38 +310,82 @@ export const LORDS = [
   { id: 'green', name: 'The Moss King', color: '#7ae06a', tint: '#8ae07a', angle: 0.75, lv: 6, r: 8.0 },
   { id: 'gold', name: 'Lady Gilt', color: '#ffcc4a', tint: '#ffd870', angle: 2.4, lv: 8, r: 9.0 },
   { id: 'violet', name: 'The Hollow Queen', color: '#c88aff', tint: '#d0a0ff', angle: 4.0, lv: 10, r: 10.0 },
+  // the Ashen Isle (opens with chapter 4)
+  { id: 'teal', name: 'The Drowned Duke', color: '#4ae0d0', tint: '#5ae8d8', angle: -0.6, lv: 12, r: 7.6, isl: 2 },
+  { id: 'bone', name: 'The Bone Emperor', color: '#ece4d4', tint: '#f0e8d8', angle: 2.4, lv: 14, r: 9.6, isl: 2 },
 ];
 export const PLOT_KIND = {
   forest: { name: 'Forest', prod: 'wood', rate: 50 }, quarry: { name: 'Quarry Hills', prod: 'stone', rate: 38 },
   farmland: { name: 'Farmland', prod: 'food', rate: 45 }, gems: { name: 'Gem Mine', prod: 'gems', rate: 0.4 },
+  shrine: { name: 'Spirit Shrine', prod: 'souls', rate: 0.5 }, goldmine: { name: 'Gold Mine', prod: 'gold', rate: 70 },
 };
+export const ISLES = { 1: { name: 'Greenvale' }, 2: { name: 'Ashen Isle', stage: 31, sail: 600 } };   // sail: extra march seconds to the isle
 export const WORLD_UNLOCK_KEEP = 2;
-export const worldReach = (keep) => 3 + keep * 0.85;
+export const worldReach = (keep, tower = 0) => 3 + keep * 0.85 + tower * 0.35;   // the Watchtower sees further
 export const marchSlots = (keep) => 1 + Math.floor(keep / 4);
-export const marchTime = (x, y) => Math.round(45 + Math.hypot(x, y) * 40);
+export const marchTime = (x, y, isl) => Math.round(45 + Math.hypot(x, y) * 40 + (isl === 2 ? ISLES[2].sail : 0));
+export const RUIN_RESPAWN = 24 * 3600e3;
 export const LAIR_RESPAWN = 12 * 3600e3;
 export function genWorld(seed = 1) {
   let s = seed >>> 0; const rnd = () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), s | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const nodes = [], lvAt = (r) => Math.max(1, Math.min(10, Math.round(1 + (r - 2) / 8 * 9)));
   const free = (x, y, d = 1.25) => Math.hypot(x, y) > 1.8 && nodes.every(n => Math.hypot(n.x - x, n.y - y) > d);
   const add = (o) => { o.id = `${o.t}${nodes.length}`; nodes.push(o); return o; };
-  for (const L of LORDS) {
+  for (const L of LORDS.filter(L => !L.isl)) {
     add({ t: 'capital', lord: L.id, lv: L.lv, x: Math.cos(L.angle) * L.r, y: Math.sin(L.angle) * L.r });
     for (let k = 0; k < 3; k++) { for (let tries = 0; tries < 60; tries++) { const r = L.r - 1.5 - k * 1.3 + (rnd() - 0.5) * 0.6, a = L.angle + (rnd() - 0.5) * 1.0, x = Math.cos(a) * r, y = Math.sin(a) * r; if (!free(x, y, 1.4)) continue; add({ t: 'fort', lord: L.id, lv: Math.max(1, Math.min(L.lv, lvAt(r) + 1)), x, y }); break; } }
   }
   const kinds = ['forest', 'quarry', 'farmland', 'forest', 'quarry', 'farmland', 'gems'];
   for (let i = 0; i < 26; i++) for (let tries = 0; tries < 80; tries++) { const r = 2.2 + Math.pow(rnd(), 0.9) * 8.3, a = rnd() * Math.PI * 2, x = Math.cos(a) * r, y = Math.sin(a) * r; if (!free(x, y)) continue; const kind = r < 4 && i % 7 === 6 ? 'forest' : kinds[i % kinds.length]; add({ t: 'plot', kind, lv: lvAt(r), x, y }); break; }
   for (let i = 0; i < 7; i++) for (let tries = 0; tries < 80; tries++) { const r = 2.8 + rnd() * 7.5, a = rnd() * Math.PI * 2, x = Math.cos(a) * r, y = Math.sin(a) * r; if (!free(x, y)) continue; add({ t: 'lair', lv: lvAt(r), x, y }); break; }
+  // v0.11: the outer ring of Greenvale (levels 9-12, past the old reach: the Watchtower extends it)
+  s = (seed * 31 + 7) >>> 0; const lvOut = (r) => Math.max(8, Math.min(12, Math.round(9 + (r - 10.5) / 3.5 * 3)));
+  const outer = ['forest', 'quarry', 'farmland', 'goldmine', 'shrine', 'forest', 'quarry', 'farmland', 'gems'];
+  for (let i = 0; i < 20; i++) for (let tries = 0; tries < 120; tries++) { const r = 10.6 + rnd() * 3.4, a = rnd() * Math.PI * 2, x = Math.cos(a) * r, y = Math.sin(a) * r; if (!free(x, y)) continue; add({ t: 'plot', kind: outer[i % outer.length], lv: lvOut(r), x, y }); break; }
+  for (let i = 0; i < 5; i++) for (let tries = 0; tries < 120; tries++) { const r = 10.8 + rnd() * 3, a = rnd() * Math.PI * 2, x = Math.cos(a) * r, y = Math.sin(a) * r; if (!free(x, y)) continue; add({ t: 'lair', lv: lvOut(r), x, y }); break; }
+  for (let i = 0; i < 6; i++) for (let tries = 0; tries < 120; tries++) { const r = 4 + rnd() * 9.5, a = rnd() * Math.PI * 2, x = Math.cos(a) * r, y = Math.sin(a) * r; if (!free(x, y)) continue; add({ t: 'ruin', lv: r > 10.5 ? lvOut(r) : lvAt(r), x, y }); break; }
+  for (const n of nodes) n.isl = 1;
   return nodes;
 }
+// the Ashen Isle: 2 lords (capital + 3 forts each), plots, lairs and ruins, levels 9-14; coordinates around its own landing camp
+export function genIsle(seed = 1) {
+  let s = (seed * 7 + 977) >>> 0; const rnd = () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), s | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const nodes = [], lvAt = (r) => Math.max(9, Math.min(14, Math.round(9 + (r - 2) / 9 * 5)));
+  const free = (x, y, d = 1.25) => Math.hypot(x, y) > 1.8 && nodes.every(n => Math.hypot(n.x - x, n.y - y) > d);
+  const add = (o) => { o.id = `B${o.t}${nodes.length}`; o.isl = 2; nodes.push(o); return o; };
+  for (const L of LORDS.filter(L => L.isl === 2)) {
+    add({ t: 'capital', lord: L.id, lv: L.lv, x: Math.cos(L.angle) * L.r, y: Math.sin(L.angle) * L.r });
+    for (let k = 0; k < 3; k++) for (let tries = 0; tries < 80; tries++) { const r = L.r - 1.5 - k * 1.3 + (rnd() - 0.5) * 0.6, a = L.angle + (rnd() - 0.5) * 1.0, x = Math.cos(a) * r, y = Math.sin(a) * r; if (!free(x, y, 1.4)) continue; add({ t: 'fort', lord: L.id, lv: Math.max(9, Math.min(L.lv, lvAt(r) + 1)), x, y }); break; }
+  }
+  const kinds = ['forest', 'quarry', 'farmland', 'goldmine', 'shrine', 'gems', 'forest', 'quarry', 'farmland'];
+  for (let i = 0; i < 22; i++) for (let tries = 0; tries < 100; tries++) { const r = 2.2 + Math.pow(rnd(), 0.9) * 9, a = rnd() * Math.PI * 2, x = Math.cos(a) * r, y = Math.sin(a) * r; if (!free(x, y)) continue; add({ t: 'plot', kind: kinds[i % kinds.length], lv: lvAt(r), x, y }); break; }
+  for (let i = 0; i < 6; i++) for (let tries = 0; tries < 100; tries++) { const r = 2.8 + rnd() * 8, a = rnd() * Math.PI * 2, x = Math.cos(a) * r, y = Math.sin(a) * r; if (!free(x, y)) continue; add({ t: 'lair', lv: lvAt(r), x, y }); break; }
+  for (let i = 0; i < 4; i++) for (let tries = 0; tries < 100; tries++) { const r = 3 + rnd() * 8, a = rnd() * Math.PI * 2, x = Math.cos(a) * r, y = Math.sin(a) * r; if (!free(x, y)) continue; add({ t: 'ruin', lv: lvAt(r), x, y }); break; }
+  return nodes;
+}
+// timed map events (v0.11): appear near your lands, gone after a few hours
+export const EVENTS = {
+  boss:     { name: 'Roaming Colossus', h: 6, pk: 1.35, desc: 'A giant roams your lands. Strong, but it carries treasure.' },
+  caravan:  { name: 'Merchant Caravan', h: 3, pk: 0.8, desc: 'A rich caravan passing through. Raid it for gold and goods.' },
+  treasure: { name: 'Buried Treasure', h: 2, pk: 0, desc: 'Someone buried a chest here. Send your army to dig it up, no fight.' },
+};
+export const EVENT_GAP = [3, 6], EVENT_MAX = 2;
+export const eventLv = (stage, isl) => Math.max(isl === 2 ? 9 : 1, Math.min(isl === 2 ? 14 : 12, Math.round(stage / 3) + 1));
+export function eventReward(kind, L) {
+  if (kind === 'boss') return { gems: 120 + 10 * L, scrolls: 2, souls: 30 + 3 * L, gold: 600 * L, gear: 1 };
+  if (kind === 'caravan') return { gold: 800 * L, wood: 300 * L, stone: 300 * L, food: 300 * L };
+  return { gems: 30 + 3 * L, stones: 30 * L, gold: 300 * L };
+}
 // strength of a node, on the same scale as team power
-export const nodeStage = (n) => Math.max(1, Math.min(30, n.t === 'capital' ? 3 * n.lv - 1 : 3 * n.lv - 2));
-export const nodePower = (n) => Math.round(600 * Math.pow(1.115, nodeStage(n) - 1) * ({ plot: 0.75, lair: 0.85, fort: 1.0, capital: 1.15 })[n.t] / 10) * 10;
+export const nodeStage = (n) => Math.max(1, Math.min(40, n.t === 'capital' ? 3 * n.lv - 1 : 3 * n.lv - 2));
+export const nodePower = (n) => Math.round(600 * grow(nodeStage(n), 1.115, 1.07) * (n.t === 'event' ? (n.power ? n.power / (600 * grow(nodeStage(n), 1.115, 1.07)) : EVENTS[n.kind].pk) : ({ plot: 0.75, lair: 0.85, ruin: 0.95, fort: 1.0, capital: 1.15 })[n.t]) / 10) * 10;
 export const winChance = (power, enemy) => Math.max(0.03, Math.min(0.97, 0.5 + (power / enemy - 1) * 1.25));
 export function nodeReward(n) {
   const L = n.lv;
   if (n.t === 'plot') { const k = PLOT_KIND[n.kind].prod; return k === 'gems' ? { gems: 20 + 6 * L } : { [k]: 200 * L, gold: 100 * L }; }
+  if (n.t === 'event') return eventReward(n.kind, L);
   if (n.t === 'lair') return { gems: 8 + 2 * L, gold: 150 * L, souls: 5 + L, gear: L >= 4 ? 1 : 0 };
+  if (n.t === 'ruin') return { gems: 25 + 5 * L, scrolls: L >= 8 ? 2 : 1, stones: 40 * L, gold: 400 * L, gear: 1 };
   if (n.t === 'fort') return { gems: 40 + 10 * L, gold: 300 * L, wood: 250 * L, stone: 250 * L, food: 250 * L, gear: 1 };
   return { gems: 300, scrolls: 3, souls: 25 + 3 * L, gold: 1500 * L, wood: 600 * L, stone: 600 * L, food: 600 * L, gear: 2 };
 }
@@ -401,6 +453,43 @@ export const RAID_FIRST = 2 * 3600e3;                         // first raid 2 h 
 export const RAID_GAP = [10, 16];                             // hours between raids
 export const raidWarn = (towerLv) => (90 + 15 * towerLv) * 60e3;
 export const raidLords = (stage, beaten) => LORDS.filter(L => !beaten[L.id] && 3 * L.lv - 2 <= stage);
-export const raidPower = (L, strikes, plot) => Math.round(600 * Math.pow(1.115, 3 * L.lv - 3) * Math.min(1.2, 0.55 + 0.1 * strikes) * (plot ? 0.8 : 1) / 10) * 10;
+export const raidPower = (L, strikes, plot) => Math.round(600 * grow(3 * L.lv - 2, 1.115, 1.07) * Math.min(1.2, 0.55 + 0.1 * strikes) * (plot ? 0.8 : 1) / 10) * 10;
 export const RAID_LOSS = { res: 0.25, gold: 0.1, goldCap: (lv) => 600 * lv, troops: 0.5 };
 export const raidReward = (L, battle) => { const k = battle ? 2 : 1; return { gold: 300 * L.lv * k, souls: (4 + L.lv) * k, food: 80 * L.lv * k }; };
+
+// ---------- hero skins: colour variants of each hero, bought with gems; the worn skin adds a little health and damage ----------
+// hue (deg), sat, val follow CSS hue-rotate/saturate/brightness so card previews (CSS filters) match the 3D model (skinMat)
+export const SKINS = {
+  shadow:  { name: 'Shadow', hue: 0, sat: 0.35, val: 0.68, gems: 300, bonus: 3 },
+  ember:   { name: 'Dawn', hue: 25, sat: 1.35, val: 1.04, gems: 300, bonus: 3 },
+  frost:   { name: 'Mirage', hue: 180, sat: 0.75, val: 1.1, gems: 300, bonus: 3 },
+  verdant: { name: 'Wild', hue: 95, sat: 1.15, val: 1.0, gems: 300, bonus: 3 },
+  royal:   { name: 'Mystic', hue: 255, sat: 1.2, val: 0.98, gems: 400, bonus: 4 },
+  gilded:  { name: 'Gilded', hue: 40, sat: 1.6, val: 1.18, gems: 800, bonus: 6 },
+};
+export const skinCss = (k) => { const S = SKINS[k]; return S ? `hue-rotate(${S.hue}deg) saturate(${S.sat}) brightness(${S.val})` : ''; };
+// the same transform as a 3x3 matrix (row-major), as CSS filters define it
+export function skinMat(k) {
+  const S = SKINS[k]; if (!S) return null; const a = S.hue * Math.PI / 180, c = Math.cos(a), n = Math.sin(a), s = S.sat, v = S.val;
+  const H = [0.213 + c * 0.787 - n * 0.213, 0.715 - c * 0.715 - n * 0.715, 0.072 - c * 0.072 + n * 0.928,
+    0.213 - c * 0.213 + n * 0.143, 0.715 + c * 0.285 + n * 0.140, 0.072 - c * 0.072 - n * 0.283,
+    0.213 - c * 0.213 - n * 0.787, 0.715 - c * 0.715 + n * 0.715, 0.072 + c * 0.928 + n * 0.072];
+  const T = [0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s, 0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s, 0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s];
+  const o = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { let x = 0; for (let k2 = 0; k2 < 3; k2++) x += T[i * 3 + k2] * H[k2 * 3 + j]; o.push(x * v); }
+  return o;
+}
+
+// ---------- weekly boss (v0.11): one boss a week, a timed damage race; damage tiers pay once a week ----------
+export const WEEKLY = {
+  bosses: ['colossus', 'brood', 'necro', 'frost', 'abom', 'lich', 'warlord'], hp: 40, len: 150, tries: 3, unlock: 11,
+  fk: { colossus: 2.5, brood: 1.1, necro: 1.95, frost: 1.5, abom: 1.0, lich: 0.45, warlord: 2.2 },   // how much damage each boss takes in the race (sim)
+  tiers: [0.4, 0.9, 1.6, 2.6, 4.0],                 // x the boss's normal health at your stage
+  names: ['Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond'],
+  rewards: [{ gems: 60, gold: 3000 }, { gems: 100, stones: 120 }, { gems: 160, scrolls: 2 }, { gems: 250, scrolls: 2, souls: 40 }, { gems: 400, scrolls: 4, souls: 80 }],
+};
+export const weekNo = (now = Date.now()) => Math.floor((now / 86400000 + 3) / 7);           // weeks start on Monday (UTC)
+export const weekEnds = (now = Date.now()) => (weekNo(now) + 1) * 7 * 86400000 - 3 * 86400000;
+export const weeklyBoss = (now = Date.now()) => WEEKLY.bosses[weekNo(now) % WEEKLY.bosses.length];
+export const weeklyStage = (stage) => Math.max(5, Math.min(40, stage));
+export const weeklyBase = (boss, stage) => Math.round(ENEMIES[boss].hp * DIFFS.normal.hp * Math.pow(stageInfo(stage).hpK, 0.75));
+export const weeklyTiers = (boss, stage) => WEEKLY.tiers.map(t => Math.round(t * WEEKLY.fk[boss] * weeklyBase(boss, stage) / 10) * 10);

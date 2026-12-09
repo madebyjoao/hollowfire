@@ -98,6 +98,7 @@ export function makeChar(name, o = {}) {
     if (/Eyes/i.test(m.name) && o.eyes) { m.material = glow(o.eyes); return; }
     if (o.tint) m.material.color.multiply(new THREE.Color(o.tint));
     if (o.skin && m.material.map) { const t = skinTex(o.skin, m.material.map); if (t) m.material.map = t; }
+    if (o.skinMat) { m.material.userData.hfMat = o.skinMat; m.material.userData.hfMatKey = o.skinKey || 's'; }
     if (o.lit) m.material.userData.hfLit = true;
     if (UAL.has(name) && m.material.emissiveMap) { m.material.userData.hfGlow = true; m.material.emissive = new THREE.Color(1.6, 1.3, 1.0); m.material.emissiveIntensity = 1; }
     if (o.emissive) { m.material.emissive = new THREE.Color(o.emissive); m.material.emissiveIntensity = o.emissiveI || 0.4; }

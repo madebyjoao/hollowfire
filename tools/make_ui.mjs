@@ -12,7 +12,7 @@ const HERO = { bran: ['barbarian', [['handslotr', 'axe']]], wren: ['ranger', [['
   grub: ['orcraider', [['handslotr', 'orcaxe']]], tusk: ['orcbrute', [['handslotr', 'orcclub']]], hayate: ['ninja', [['handslotr', 'dagger'], ['handslotl', 'dagger']]], talon: ['avianswordsman', [['handslotr', 'sword']]],
   varn: ['vampire', [['handslotr', 'swordF']]], ulric: ['werewolf_man', []],
   shaman: ['druid', [['handslotr', 'druidstaff']]] };
-const LARGE = new Set(['blackknight', 'orcbrute']);
+const LARGE = new Set(['blackknight', 'orcbrute', 'monstrosity', 'barbarian_large', 'skeleton_golem']);
 const jobs = [];
 const FRAME = { tusk: { b: { dist: 2.7, up: 0.1 }, p: { dist: 1.6, focus: 0.25 } }, varn: { b: { dist: 1.55 }, p: { dist: 1.0 } } };
 for (const [id, [c, weapons]] of Object.entries(HERO)) {
@@ -38,8 +38,9 @@ const VBI = { keep: 'building_castle_blue.gltf', lumber: 'building_lumbermill_bl
   forge: 'building_blacksmith_blue.gltf', altar: 'shrine.gltf', tavern: 'building_tavern_blue.gltf', hearth: 'shrine_candles.gltf', workshop: 'building_watermill_blue.gltf', longhouse: 'building_home_B_blue.gltf', shrine: 'building_church_blue.gltf', warhall: 'building_barracks_blue.gltf', barracks: 'building_archeryrange_blue.gltf', tower: 'building_tower_A_blue.gltf', wall: 'wall_straight_gate.gltf' };
 for (const [k, f] of Object.entries(VBI)) jobs.push({ out: `v_${k}.png`, file: `/m/${f}`, w: 128, h: 128, yaw: 0.6, pitch: 0, dist: 2.2, up: 0.5, rim: '#ffd7a0' });
 // world map icons: lord castles / forts recoloured per lord (hexagons_medieval_<colour>.png made by hue-shifting the blue swatches), plots, lairs
-const WI = { forest: 'trees_A_large.gltf', quarry: 'mountain_C.gltf', farmland: 'building_grain.gltf', gems: 'Gems_Chest.gltf', lair: 'crypt.gltf' };
-for (const c of ['red', 'green', 'gold', 'violet']) { WI['castle_' + c] = `w_castle_${c}.gltf`; WI['fort_' + c] = `w_tower_B_${c}.gltf`; }
+const WI = { forest: 'trees_A_large.gltf', quarry: 'mountain_C.gltf', farmland: 'building_grain.gltf', gems: 'Gems_Chest.gltf', lair: 'crypt.gltf',
+  ruin: 'arch.gltf', shrine: 'shrine_candles.gltf', goldmine: 'building_mine_blue.gltf', ev_caravan: 'wagon.gltf', ev_treasure: 'Chest_Closed.glb', ev_boss: 'c_skeleton_golem.glb' };
+for (const c of ['red', 'green', 'gold', 'violet', 'teal', 'bone']) { WI['castle_' + c] = `w_castle_${c}.gltf`; WI['fort_' + c] = `w_tower_B_${c}.gltf`; }
 for (const [k, f] of Object.entries(WI)) jobs.push({ out: `w_${k}.png`, file: `/m/${f}`, w: 128, h: 128, yaw: 0.6, pitch: 0, dist: 2.2, up: 0.5, rim: '#ffd7a0' });
 for (const [k, [f, tint]] of Object.entries(ITEM)) jobs.push({ out: `i_${k}.png`, file: `/m/${f}`, tint, w: 128, h: 128, yaw: /^(w_|tr_)/.test(k) ? 0.8 : 0.5, pitch: 0, dist: /^(w_|tr_)/.test(k) ? 1.9 : 2.2, up: 0.5, rim: '#ffd7a0' });
 for (const j of jobs) if (j.out === 'i_tr_archer.png') Object.assign(j, { yaw: 1.57, dist: 1.5 });
