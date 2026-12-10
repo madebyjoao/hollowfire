@@ -5,7 +5,7 @@ import { AWAKEN, HEROES, HERO_IDS, SUMMON, MAX_LV, MAX_STARS, STAR_COST, DUPE_SH
   VB, VB_ORDER, VRES, vCost, vTime, vCapLv, storeCap, vRate, V_HOURS, SPEEDUP_GEMS, BUILDER2_GEMS, KEEP_STAGE,
   SHAMAN_MAX_LV, shamanLvCost, talentPoints, TALENTS, SKILL2, MASKS, STAFFS, RESPEC_GEMS,
   LORDS, PLOT_KIND, WORLD_UNLOCK_KEEP, worldReach, marchSlots, marchTime, LAIR_RESPAWN, RUIN_RESPAWN, genWorld, genIsle, ISLES, EVENTS, EVENT_GAP, EVENT_MAX, eventLv, nodeStage, nodePower, winChance, nodeReward, plotRate, fortGold, EMBLEM_BONUS,
-  DAILY, dailyTwist, dailyStage, dailyHero, dailyReward, WEEKLY, weekNo, weeklyBoss, weeklyStage, weeklyTiers, mythicNeed, MYTHIC_REWARD, medalsFor, BOSS_SHOP, weeklyRivals, RANK_REWARD, SKINS, TROOPS, TROOP_IDS, troopCap, troopK, WALL_PCT, towerDef, HERO_DEF, RAID_FIRST, RAID_GAP, raidWarn, raidLords, raidPower, RAID_LOSS, raidReward } from './data.js';
+  SEASON, seasonNo, seasonTheme, seasonEnds, seasonNeed, seasonStep, ARENA, arenaLeague, arenaPower, arenaDelta, xRng, xSeedOf, EXPED, expMission, expChance, TOWER, towerFloor, towerReward, DAILY, dailyTwist, dailyStage, dailyHero, dailyReward, WEEKLY, weekNo, weeklyBoss, weeklyStage, weeklyTiers, mythicNeed, MYTHIC_REWARD, medalsFor, BOSS_SHOP, weeklyRivals, RANK_REWARD, SKINS, TROOPS, TROOP_IDS, troopCap, troopK, WALL_PCT, towerDef, HERO_DEF, RAID_FIRST, RAID_GAP, raidWarn, raidLords, raidPower, RAID_LOSS, raidReward } from './data.js';
 
 export const META_KEY = 'hollowfire.meta.v1', RUN_KEY = 'hollowfire.run.v1';
 const today = (now = Date.now()) => { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -19,7 +19,7 @@ export function fresh(now = Date.now()) {
     settings: { sound: true, music: true, gfx: 'high' }, seenHow: false, newHeroes: [],
     stats: { wins: 0, kills: 0, summons: 0, levels: 0, chests: 0, afk: 0, buys: 0, gearUps: 0, stars: 0, nights: 0, bosses: 0, elites: 0, goblins: 0 },
     records: { endless: 0, rush: 0 }, starChests: 0, ach: {}, village: freshVillage(now), world: freshWorld(now), souls: 0, shaman: freshShaman(), army: freshArmy(),
-    daily: null, dung: null, login: { day: 0, last: '' }, pass: { xp: 0, prem: false, free: [], paid: [] },
+    daily: null, dung: null, tower: { best: 0 }, exped: null, arena: null, season: null, login: { day: 0, last: '' }, pass: { xp: 0, prem: false, free: [], paid: [] },
     shop: { day: '', bought: [], freeChest: 0 }, offers: { bought: [] }, afk: { since: now }, firstGear: false };
 }
 export const freshShaman = () => ({ lv: 1, tal: {}, s2: null, masks: ['spirit'], mask: 'spirit', staffs: ['oak'], staff: 'oak' });
@@ -258,8 +258,126 @@ export function finishDaily(m, info, won, nights, kills, run = {}, rnd = Math.ra
   giveShards(m, info.hero, R.shards); out.push({ k: 'shards', id: info.hero, n: R.shards });
   const rw = { gold: R.gold, gems: R.gems }; addRun(m, rw, run); m.gold += rw.gold; m.gems += rw.gems; out.push({ k: 'gold', n: rw.gold }, { k: 'gems', n: rw.gems });
   if (R.gear) { const g = addGear(m, SLOTS[Math.floor(rnd() * SLOTS.length)], rnd() < 0.25 ? 'L' : 'E'); out.push({ k: 'gear', g }); }
-  m.runs++; m.stats.kills += kills; m.stats.daily = (m.stats.daily || 0) + 1; const D = dailyState(m); D.best = Math.max(D.best, nights + (won ? 1 : 0));
+  m.runs++; m.stats.kills += kills; m.stats.daily = (m.stats.daily || 0) + 1; if (won) m.stats.wins = (m.stats.wins || 0) + 1; const D = dailyState(m); D.best = Math.max(D.best, nights + (won ? 1 : 0));
   return { won, nights, rw: out };
+}
+// ---------- expeditions: heroes outside the team go on timed missions (result rolled when sent, shown on return) ----------
+const EXP_MS = 3600e3;
+export const expBoard = (now = Date.now()) => Math.floor(now / (EXPED.refreshH * EXP_MS));
+export function expState(m, now = Date.now()) {
+  const X = m.exped = m.exped || { board: -1, taken: [], active: [] }, b = expBoard(now);
+  if (X.board !== b) { X.board = b; X.taken = []; X.st = Math.max(1, m.stage); }
+  return X;
+}
+export const expList = (m, now = Date.now()) => { const X = expState(m, now); return Array.from({ length: EXPED.board }, (_, i) => expMission(X.board, i, X.st)).filter(x => !X.taken.includes(x.id)); };
+export const expSlots = (m) => EXPED.slots(vLv(m, 'keep'));
+export const expBusy = (m) => new Set((m.exped ? m.exped.active : []).flatMap(a => a.heroes));
+export const expPick = (m, now = Date.now()) => HERO_IDS.filter(id => m.heroes[id] && !m.team.includes(id) && !expBusy(m).has(id));
+export function expOdds(m, mis, heroes) { const pw = heroes.reduce((a, id) => a + power(m, id), 0), hits = heroes.filter(id => HEROES[id].role === mis.role).length; return expChance(pw, mis.need, hits); }
+export function expSend(m, mid, heroes, now = Date.now(), rnd = Math.random) {
+  const X = expState(m, now), mis = expList(m, now).find(x => x.id === mid);
+  if (!mis || X.active.length >= expSlots(m) || heroes.length !== mis.n || heroes.some(id => !expPick(m, now).includes(id))) return false;
+  const chance = expOdds(m, mis, heroes); X.taken.push(mid); X.active.push({ mis, heroes: heroes.slice(), start: now, end: now + mis.dur * EXP_MS, chance, ok: rnd() < chance });
+  m.stats.exped = (m.stats.exped || 0) + 1; return true;
+}
+export const expDone = (a, now = Date.now()) => now >= a.end;
+export const expFinishGems = (a, now = Date.now()) => Math.max(1, Math.ceil((a.end - now) / 120e3));
+export function expFinishNow(m, i, now = Date.now()) { const a = m.exped && m.exped.active[i]; if (!a || expDone(a, now)) return false; const g = expFinishGems(a, now); if (m.gems < g) return false; m.gems -= g; a.end = now; return true; }
+export function expCollect(m, i, now = Date.now()) {
+  const X = m.exped, a = X && X.active[i]; if (!a || !expDone(a, now)) return null;
+  X.active.splice(i, 1); const R = a.mis.rew, k = a.ok ? 1 : 0.5, out = [], take = (key, n) => { n = Math.round(n * k); if (!n) return; out.push({ k: key, n }); };
+  take('gold', R.gold); m.gold += Math.round(R.gold * k);
+  if (R.gems) { take('gems', R.gems); m.gems += Math.round(R.gems * k); }
+  if (R.stones) { take('stones', R.stones); m.stones += Math.round(R.stones * k); }
+  if (R.scrolls) { const n = a.ok ? R.scrolls : 0; if (n) { m.scrolls += n; out.push({ k: 'scrolls', n }); } }
+  if (R.souls) { take('souls', R.souls); m.souls = (m.souls || 0) + Math.round(R.souls * k); }
+  if (R.shards) { const n = Math.round(R.shards * k); giveShards(m, R.hero, n); out.push({ k: 'shards', id: R.hero, n }); }
+  if (R.wood) { const V = m.village.res; for (const r of ['wood', 'stone', 'food']) { const n = Math.round(R[r] * k); V[r] = (V[r] || 0) + n; out.push({ k: r, n }); } }
+  const tk = seasonGain(m, 'exped', true, a.mis.dur, now); if (tk) out.push({ k: 'token', n: tk });
+  return { ok: a.ok, mis: a.mis, heroes: a.heroes, rw: out };
+}
+export const expReady = (m, now = Date.now()) => (m.exped ? m.exped.active : []).filter(a => expDone(a, now)).length;
+// ---------- season events: tokens from battles; 20-step track (by tokens earned), shop (spends tokens), quests ----------
+export function seasonState(m, now = Date.now()) {
+  const n = seasonNo(now), E = m.season = m.season || { n: -999 };
+  if (E.n !== n) { const base = {}; for (const q of SEASON.quests) base[q.id] = m.stats[q.stat] || 0; Object.assign(E, { n, earned: 0, tokens: 0, got: [], shop: {}, qbase: base, qdone: [] }); }
+  return E;
+}
+export const seasonInfo = (m, now = Date.now()) => { const E = seasonState(m, now), T = seasonTheme(E.n); return { E, T, ends: seasonEnds(E.n) }; };
+export function seasonGain(m, kind, won, n = 0, now = Date.now()) {
+  const g = SEASON.gain[kind]; let t = g ? g[won ? 0 : 1] : 0;
+  if (kind === 'endless') t = Math.round(n * 2); if (kind === 'rush') t = Math.round(n * 3); if (kind === 'exped') t = Math.round(n * 5);
+  if (kind === 'stage' && won) t += Math.floor((m.stage || 1) / 4);
+  if (!t) return 0; const E = seasonState(m, now); E.earned += t; E.tokens += t; return t;
+}
+export const seasonReady = (m, now = Date.now()) => { const E = seasonState(m, now); let k = 0; for (let i = 0; i < 20; i++) if (E.earned >= seasonNeed(i) && !E.got.includes(i)) k++; return k + seasonQuests(m, now).filter(q => q.ready).length; };
+function giveBag(m, g, hero, rnd = Math.random) {
+  const out = [];
+  for (const k of ['gems', 'gold', 'stones', 'scrolls', 'souls']) if (g[k]) { m[k] = (m[k] || 0) + g[k]; out.push({ k, n: g[k] }); }
+  if (g.shards) { giveShards(m, g.hero || hero, g.shards); out.push({ k: 'shards', id: g.hero || hero, n: g.shards }); }
+  if (g.skinTokens) { m.skinTokens = (m.skinTokens || 0) + g.skinTokens; out.push({ k: 'coupon', n: g.skinTokens }); }
+  if (g.gear) { const x = addGear(m, SLOTS[Math.floor(rnd() * SLOTS.length)], g.gear); out.push({ k: 'gear', g: x }); }
+  return out;
+}
+export function seasonClaim(m, i, now = Date.now()) { const { E, T } = seasonInfo(m, now); if (E.got.includes(i) || E.earned < seasonNeed(i)) return null; E.got.push(i); return giveBag(m, seasonStep(i, T.hero), T.hero); }
+export function seasonClaimAll(m, now = Date.now()) { const out = []; for (let i = 0; i < 20; i++) { const r = seasonClaim(m, i, now); if (r) out.push(...r); } for (const q of seasonQuests(m, now)) if (q.ready) { const r = seasonQuestClaim(m, q.id, now); if (r) out.push(...r); } return out; }
+export function seasonBuy(m, id, now = Date.now()) {
+  const { E, T } = seasonInfo(m, now), it = SEASON.shop.find(x => x.id === id); if (!it) return null;
+  if ((E.shop[id] || 0) >= it.max || E.tokens < it.cost) return null; E.tokens -= it.cost; E.shop[id] = (E.shop[id] || 0) + 1; return giveBag(m, it.give, T.hero);
+}
+export const seasonQuests = (m, now = Date.now()) => { const E = seasonState(m, now); return SEASON.quests.map(q => { const prog = Math.min(q.n, (m.stats[q.stat] || 0) - (E.qbase[q.id] || 0)); return { ...q, prog, done: E.qdone.includes(q.id), ready: prog >= q.n && !E.qdone.includes(q.id) }; }); };
+export function seasonQuestClaim(m, id, now = Date.now()) { const E = seasonState(m, now), q = seasonQuests(m, now).find(x => x.id === id); if (!q || !q.ready) return null; E.qdone.push(id); E.earned += q.tokens; E.tokens += q.tokens; return [{ k: 'token', n: q.tokens }]; }
+// ---------- arena: 5 tickets a day, three AI teams to pick from, league reward paid each day ----------
+export function arenaState(m, now = Date.now()) {
+  // first visit: start where the ladder matches your team, so the first rivals are not level-1 teams
+  if (!m.arena) { const r0 = Math.round(Math.min(1600, Math.max(ARENA.start, ARENA.start + Math.log(Math.max(1, teamPower(m)) * 0.85 / 1500) / Math.log(1.0035)))); m.arena = { r: r0, best: r0 }; }
+  const A = m.arena, d = dayNo(now); for (const [k, v] of Object.entries({ r: ARENA.start, best: ARENA.start, day: 0, used: 0, extra: 0, ref: 0, w: 0, l: 0, pay: null })) if (A[k] === undefined) A[k] = v; if (!A.log) A.log = [];
+  if (A.day !== d) { if (A.day && (A.used > 0 || A.w + A.l > 0)) { const L = arenaLeague(A.r); A.pay = { league: L.id, gems: L.gems + (A.pay ? A.pay.gems : 0), scrolls: L.scrolls + (A.pay ? A.pay.scrolls : 0) }; } A.day = d; A.used = 0; A.extra = 0; A.ref = 0; }
+  return A;
+}
+export const arenaLeft = (m, now = Date.now()) => { const A = arenaState(m, now); return Math.max(0, ARENA.tickets + A.extra - A.used); };
+export function arenaBuyTicket(m, now = Date.now()) { if (m.gems < ARENA.ticketGems) return false; m.gems -= ARENA.ticketGems; arenaState(m, now).extra++; return true; }
+// an AI team of 3 at the power its rating stands for
+function aiTeam(r, seedStr, P) {
+  const R = xRng(xSeedOf(seedStr)), ids = HERO_IDS.slice().sort(() => R() - 0.5).slice(0, 3);
+  const mk = (lv) => ids.map(id => { const stars = Math.min(6, 1 + Math.floor(lv / 10)), G = lv * 1.4; return { id, lv, stars, gm: { dmg: G, hp: G * 1.2, rate: G * 0.3, cd: 0 } }; });
+  let lv = 1; while (lv < 60 && mk(lv).reduce((a, h) => a + heroPower(h.id, h.lv, h.stars, h.gm), 0) < P) lv++;
+  const team = mk(lv); return { team, power: team.reduce((a, h) => a + heroPower(h.id, h.lv, h.stars, h.gm), 0) };
+}
+export function arenaOpps(m, now = Date.now()) {
+  const A = arenaState(m, now), R = xRng(xSeedOf(`ar${A.day}:${A.ref}:${A.w + A.l}`));
+  const names = ARENA.names.slice().sort(() => R() - 0.5);
+  return [-60, 20, 100].map((dr, i) => { const r = Math.max(800, Math.round(A.r + dr + (R() - 0.5) * 30)), name = names[i];
+    const T = aiTeam(r, `${A.day}:${A.ref}:${A.w + A.l}:${i}`, arenaPower(r) * (0.95 + R() * 0.1)); return { i, r, name, ...T }; });
+}
+export function arenaRefresh(m, now = Date.now()) { arenaState(m, now).ref++; }
+export function arenaReward(m, win) { const st = Math.max(1, m.stage); return win ? { gold: Math.round(600 * (1 + st / 6)), gems: 8 } : { gold: Math.round(150 * (1 + st / 6)), gems: 0 }; }
+// resolve a fight now (seeded) and pay; the UI replays the same seed
+export function arenaFight(m, i, runFight, now = Date.now()) {
+  if (!modeOpen(m, 'arena') || arenaLeft(m, now) <= 0) return null;
+  const A = arenaState(m, now), O = arenaOpps(m, now)[i]; if (!O) return null;
+  const mine = teamOpts(m), seed = xSeedOf(`fight${A.day}:${A.used}:${A.w + A.l}:${i}`), win = runFight(mine, O.team, seed) === 'a';
+  const d = arenaDelta(A.r, O.r, win), was = arenaLeague(A.r); A.used++; A.r = Math.max(800, A.r + d); A.best = Math.max(A.best, A.r); win ? A.w++ : A.l++;
+  const rw = arenaReward(m, win); m.gold += rw.gold; m.gems += rw.gems; m.stats.arenaWins = (m.stats.arenaWins || 0) + (win ? 1 : 0);
+  const tk = seasonGain(m, 'arena', win, 0, now); if (win) m.stats.wins = (m.stats.wins || 0) + 1;
+  A.log.unshift({ t: now, name: O.name, win, d }); A.log.length = Math.min(A.log.length, 8);
+  return { win, d, r: A.r, opp: O, mine, seed, rw: [{ k: 'gold', n: rw.gold }, ...(rw.gems ? [{ k: 'gems', n: rw.gems }] : []), ...(tk ? [{ k: 'token', n: tk }] : [])], up: arenaLeague(A.r).at > was.at };
+}
+export function arenaClaim(m) { const A = arenaState(m); if (!A.pay) return null; const p = A.pay; A.pay = null; m.gems += p.gems; const out = [{ k: 'gems', n: p.gems }]; if (p.scrolls) { m.scrolls += p.scrolls; out.push({ k: 'scrolls', n: p.scrolls }); } return out; }
+// ---------- the Hollow Spire: climb one floor at a time, any number of tries; first clears pay ----------
+export const towerState = (m) => (m.tower = m.tower || { best: 0 });
+export const towerNext = (m) => towerFloor(towerState(m).best + 1);
+export function towerStart(m) { if (!modeOpen(m, 'tower')) return null; return towerNext(m); }
+export function finishTower(m, info, won, nights, kills, run = {}, rnd = Math.random) {
+  const T = towerState(m), out = [], first = won && info.f === T.best + 1;
+  const rw = { gold: 0, gems: 0 }; addRun(m, rw, run);
+  if (first) { T.best = info.f; const R = towerReward(info.f); rw.gold += R.gold; rw.gems += R.gems; m.souls = (m.souls || 0) + R.souls; out.push({ k: 'souls', n: R.souls });
+    if (R.stones) { m.stones += R.stones; out.push({ k: 'stones', n: R.stones }); }
+    if (R.scrolls) { m.scrolls += R.scrolls; out.push({ k: 'scrolls', n: R.scrolls }); }
+    if (R.chest) out.push(...openChest(m, R.chest, rnd)); }
+  m.gold += rw.gold; m.gems += rw.gems; out.unshift({ k: 'gold', n: rw.gold }, { k: 'gems', n: rw.gems });
+  m.runs++; m.stats.kills += kills; if (won) { m.stats.tower = (m.stats.tower || 0) + 1; m.stats.wins = (m.stats.wins || 0) + 1; }
+  return { won, nights, first, floor: info.f, rw: out };
 }
 // ---------- weekly boss: 3 tries a day (more for gems), damage tiers paid once a week ----------
 export const WEEKLY_TRY_GEMS = 50;
@@ -506,7 +624,7 @@ export function buyPop(m, now = Date.now(), rnd = Math.random) {
 export function badges(m, now = Date.now()) {
   const q = questList(m, now);
   return {
-    heroes: Object.keys(m.heroes).some(id => canStar(m, id)) || m.newHeroes.length > 0,
+    heroes: Object.keys(m.heroes).some(id => canStar(m, id)) || m.newHeroes.length > 0 || expReady(m, now) > 0,
     summon: m.scrolls > 0 || m.gems >= SUMMON.gems,
     quests: q.some(x => x.ready) || (!m.daily.bonus && q.every(x => x.done)) || achList(m).some(a => a.ready),
     battle: canStarChest(m),

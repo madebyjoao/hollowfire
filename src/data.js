@@ -1,5 +1,5 @@
 // Hollowfire — all game data (pure, shared by the game and the balance sim).
-export const VERSION = '0.12.3';
+export const VERSION = '0.13.0';
 
 export const MAP_R = 21;            // forest edge where monsters appear
 export const FIRE_R0 = 4.2;         // light radius with an empty fire
@@ -109,7 +109,7 @@ export const RUSH = [
   { stage: 5, bosses: ['colossus'] }, { stage: 9, bosses: ['necro'] }, { stage: 13, bosses: ['brood'] }, { stage: 17, bosses: ['frost'] },
   { stage: 21, bosses: ['colossus', 'necro'] }, { stage: 24, bosses: ['brood', 'frost'] }, { stage: 27, bosses: ['necro', 'frost'] }, { stage: 30, bosses: ['colossus', 'brood', 'frost'] },
 ];
-export const MODE_UNLOCK = { endless: 6, rush: 11, weekly: 11, daily: 6 };   // campaign stage reached
+export const MODE_UNLOCK = { endless: 6, rush: 11, weekly: 11, daily: 6, tower: 10, arena: 12 };   // campaign stage reached
 
 // ---------- campaign: 3 chapters x 10 stages ----------
 export const CHAPTERS = [
@@ -538,6 +538,106 @@ export function weeklyRivals(week, T) {
 }
 export const RANK_REWARD = (rank) => rank === 1 ? { gems: 500, medals: 60 } : rank <= 3 ? { gems: 300, medals: 40 } : rank <= 10 ? { gems: 150, medals: 25 } : rank <= 25 ? { gems: 80, medals: 15 } : { gems: 30, medals: 8 };
 
+// ---------- the Hollow Spire (v0.13): endless floors of 2 nights; every 3rd floor has a twist, every 10th brings chapter bosses ----------
+export const TOWER = { nights: 2, twists: ['swarm', 'giants', 'dark', 'haste'] };
+export function towerFloor(f) {
+  const stage = Math.min(48, 3 + Math.floor((f - 1) * 0.75)), k = f > 61 ? Math.pow(1.05, f - 61) : 1;
+  const twist = f % 10 === 0 ? 'bosses' : f % 3 === 0 ? TOWER.twists[Math.floor(f / 3) % 4] : null;
+  return { f, stage, k: +k.toFixed(4), twist, nights: TOWER.nights, rec: Math.round(recPower(stage) * Math.pow(k, 1.6)) };
+}
+// first clear of a floor; boss floors pay a chest and scrolls
+export function towerReward(f) {
+  const boss = f % 10 === 0;
+  return { gems: 10 + Math.floor(f / 2) + (boss ? 90 : 0), gold: Math.round(500 * Math.pow(f, 1.15)), souls: 5 + f, stones: f % 5 === 0 ? 5 + Math.floor(f / 5) : 0,
+    scrolls: boss ? 1 + Math.floor(f / 30) : 0, chest: boss ? (f % 30 === 0 ? 'gold' : 'silver') : null };
+}
+// ---------- expeditions (v0.13): heroes outside the team go on timed missions ----------
+export const EXPED = {
+  board: 5, refreshH: 8, durs: [1, 2, 4, 8],
+  slots: (keep) => 2 + (keep >= 6 ? 1 : 0) + (keep >= 9 ? 1 : 0),
+  kinds: {
+    gold: ['Escort the Salt Caravan', 'Collect the Toll Bridge Dues', 'Guard the Market Fair', 'Recover the Lost Purse'],
+    stones: ['Clear the Old Quarry', 'Dig at the Fallen Tower', 'Mine the Glow Seam'],
+    shards: ['Answer a Hero\'s Call', 'Search the Ruined Shrine', 'Follow the Spirit Trail'],
+    gems: ['Raid the Goblin Hoard', 'Dive the Sunken Vault', 'Track the Crystal Stag'],
+    souls: ['Calm the Restless Graves', 'Light the Barrow Lamps', 'Bind the Wandering Shade'],
+    goods: ['Fell the Iron Pines', 'Hunt the Boar Woods', 'Haul Stone from the Cliffs'],
+    scrolls: ['Copy the Elder\'s Tomes', 'Find the Hermit\'s Library'],
+  },
+  roles: ['tank', 'melee', 'ranged', 'mage', 'healer', 'summoner'],
+};
+const xSeed = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+export const xRng = (seed) => () => { let t = (seed = (seed + 0x6D2B79F5) | 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+export const xSeedOf = xSeed;
+// one mission of the board: deterministic from the board number and slot
+export function expMission(board, i, stage) {
+  const r = xRng(xSeed(`exp${board}:${i}`)), keys = Object.keys(EXPED.kinds), kind = keys[Math.floor(r() * keys.length)], L = EXPED.kinds[kind];
+  const dur = EXPED.durs[Math.floor(r() * (kind === 'scrolls' ? 2 : EXPED.durs.length)) + (kind === 'scrolls' ? 2 : 0)], n = 1 + Math.floor(r() * 3), role = EXPED.roles[Math.floor(r() * EXPED.roles.length)];
+  const need = Math.round(recPower(Math.max(1, stage)) * 0.3 * n * (0.8 + r() * 0.5) * (0.85 + dur * 0.05)), k = 1 + stage / 8;
+  const rew = { gold: Math.round(500 * dur * k) };
+  if (kind === 'stones') rew.stones = Math.round(dur * 3 + stage / 4);
+  if (kind === 'shards') { const ids = HERO_IDS.filter(id => HEROES[id].rar !== 'R'); rew.shards = dur * 3; rew.hero = ids[Math.floor(r() * ids.length)]; }
+  if (kind === 'gems') rew.gems = dur * 10;
+  if (kind === 'souls') rew.souls = Math.round(dur * 5 + stage / 3);
+  if (kind === 'goods') { rew.wood = dur * 180; rew.stone = dur * 120; rew.food = dur * 180; }
+  if (kind === 'scrolls') rew.scrolls = dur >= 8 ? 2 : 1;
+  return { id: `${board}:${i}`, name: L[Math.floor(r() * L.length)], kind, dur, n, role, need, rew };
+}
+export const expChance = (pw, need, roleHits) => Math.max(0.05, Math.min(1, 0.25 + 0.75 * pw / Math.max(1, need) * 0.85 + 0.1 * roleHits));
+// ---------- season events (v0.13): 14-day seasons; tokens from every battle fill a 20-step track and buy from the event shop ----------
+export const SEASON = {
+  days: 14, epoch: Date.UTC(2026, 11, 7),   // a Monday
+  themes: [
+    { id: 'frost', name: 'Frost Festival', token: 'Snowflakes', hue: 200, color: '#8ad0ff', hero: 'sable' },
+    { id: 'ember', name: 'Ember Rite', token: 'Embers', hue: 25, color: '#ff8a4a', hero: 'ember' },
+    { id: 'lantern', name: 'Night of Lanterns', token: 'Lanterns', hue: 50, color: '#ffe06a', hero: 'hayate' },
+    { id: 'bloom', name: 'Wild Bloom', token: 'Petals', hue: 310, color: '#ff9ad8', hero: 'mira' },
+    { id: 'harvest', name: 'Harvest Moon', token: 'Moon Coins', hue: 35, color: '#ffb050', hero: 'thorne' },
+  ],
+  // tokens for a battle by mode: [won, lost]
+  gain: { stage: [10, 3], daily: [15, 5], tower: [12, 4], weekly: [15, 15], siege: [20, 6], raid: [15, 5], arena: [8, 3], endless: [0, 0], rush: [0, 0] },
+  shop: [
+    { id: 'shards', name: 'Featured hero x10', give: { shards: 10 }, cost: 120, max: 5 },
+    { id: 'scroll', name: 'Summon Scroll', give: { scrolls: 1 }, cost: 100, max: 5 },
+    { id: 'gems', name: '100 Gems', give: { gems: 100 }, cost: 150, max: 3 },
+    { id: 'stones', name: '50 Forge Stones', give: { stones: 50 }, cost: 60, max: 5 },
+    { id: 'souls', name: '40 Souls', give: { souls: 40 }, cost: 60, max: 5 },
+    { id: 'gold', name: '20K Gold', give: { gold: 20000 }, cost: 40, max: 10 },
+    { id: 'gearL', name: 'Legendary Gear', give: { gear: 'L' }, cost: 250, max: 1 },
+  ],
+  quests: [
+    { id: 'wins', stat: 'wins', n: 20, text: 'Win 20 battles', tokens: 120 },
+    { id: 'tower', stat: 'tower', n: 5, text: 'Clear 5 Spire floors', tokens: 100 },
+    { id: 'arena', stat: 'arenaWins', n: 10, text: 'Win 10 Arena fights', tokens: 100 },
+    { id: 'exped', stat: 'exped', n: 6, text: 'Send 6 expeditions', tokens: 80 },
+    { id: 'daily', stat: 'daily', n: 4, text: 'Run the Daily Dungeon 4 times', tokens: 80 },
+  ],
+};
+export const seasonNo = (now = Date.now()) => Math.floor((now - SEASON.epoch) / (SEASON.days * 864e5));
+export const seasonTheme = (n) => SEASON.themes[((n % SEASON.themes.length) + SEASON.themes.length) % SEASON.themes.length];
+export const seasonEnds = (n) => SEASON.epoch + (n + 1) * SEASON.days * 864e5;
+export const seasonNeed = (i) => Math.round(40 * Math.pow(i + 1, 1.35) / 10) * 10;   // cumulative tokens for step i (0-19)
+export function seasonStep(i, hero) {
+  if (i === 19) return { skinTokens: 1, shards: 50, hero, gems: 200 };
+  if (i === 9) return { gems: 300, shards: 30, hero };
+  return [{ gems: 50 }, { gold: 8000 }, { shards: 10, hero }, { stones: 20 }, { scrolls: 1 }, { souls: 30 }, { gems: 80 }, { shards: 15, hero }, { gold: 15000 }][i % 9];
+}
+// ---------- arena (v0.13): AI teams; a rating ladder where higher ratings bring stronger teams ----------
+export const ARENA = {
+  tickets: 5, ticketGems: 30, start: 1000, K: 32,
+  names: ['Ashcloak', 'Mirelord Vos', 'Kestrel', 'The Pale Duo', 'Brannoch', 'Ivy of the Fen', 'Old Hask', 'Sister Wren', 'Grimtusk', 'Lantern Guild', 'Morrow', 'Black Hart', 'Saffron', 'Tallow & Thorn', 'Duskwatch', 'Iron Pact', 'Hollow Choir', 'Rook', 'Emberkin', 'Vale Wardens', 'Cinder Twins', 'Gloamfang', 'Bracken', 'Owl Court', 'Moth Queen', 'Stonejaw', 'Riverkeep', 'Larkspur', 'Hexweaver', 'Barrow Kings'],
+  leagues: [
+    { id: 'bronze', name: 'Bronze', at: 0, color: '#d08a4a', gems: 30, scrolls: 0 },
+    { id: 'silver', name: 'Silver', at: 1200, color: '#c8d0e0', gems: 60, scrolls: 0 },
+    { id: 'gold', name: 'Gold', at: 1400, color: '#ffd257', gems: 100, scrolls: 0 },
+    { id: 'plat', name: 'Platinum', at: 1600, color: '#7dffea', gems: 150, scrolls: 1 },
+    { id: 'diamond', name: 'Diamond', at: 1800, color: '#8ab4ff', gems: 220, scrolls: 1 },
+    { id: 'champ', name: 'Champion', at: 2000, color: '#ff8ad8', gems: 300, scrolls: 2 },
+  ],
+};
+export const arenaLeague = (r) => { let L = ARENA.leagues[0]; for (const x of ARENA.leagues) if (r >= x.at) L = x; return L; };
+export const arenaPower = (r) => Math.round(1500 * Math.pow(1.0035, r - 1000));
+export const arenaDelta = (r, ro, win) => { const e = 1 / (1 + Math.pow(10, (ro - r) / 400)), d = Math.round(ARENA.K * ((win ? 1 : 0) - e)); return win ? Math.max(4, d) : Math.min(-4, d); };
 // ---------- daily dungeon (v0.12): 2 short nights with the day's twist; a featured hero's shards ----------
 export const DAILY = {
   unlock: 6, tries: 2, nights: 2,
