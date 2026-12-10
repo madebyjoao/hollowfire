@@ -497,6 +497,8 @@ img { -webkit-user-drag: none; pointer-events: none; }
 .hf-sq{flex:1;display:flex;flex-direction:column;gap:4px;min-width:0}.hf-sq .row{display:flex;gap:6px;align-items:center;padding:3px 8px;border-radius:9px;background:#0004}.hf-sq b{font-size:12px;color:#fff}.hf-sq .bar{height:6px;background:#000;border-radius:3px;overflow:hidden;margin-top:2px}.hf-sq .bar i{display:block;height:100%;background:#4ab0ff}
 .hf-sshop{flex:1.2;display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:5px;align-content:start;min-width:0}.hf-sshop .it{display:flex;flex-direction:column;align-items:center;gap:1px;padding:4px;border-radius:9px;background:#0004;border:2px solid #4a3a72;text-align:center}
 .hf-sshop .it img{width:30px;height:30px;object-fit:contain}.hf-sshop .it b{font-size:11px;color:#fff;line-height:1.1}.hf-sshop .it .sub{font-size:10px}
+:root.hf-fixh, :root.hf-fixh body { height: var(--apph); }
+:root.hf-fixh #hf-c, :root.hf-fixh .hf-scr, :root.hf-fixh #hf-rot, :root.hf-fixh .hf-loading, :root.hf-fixh .M { bottom: auto; height: var(--apph); }
 </style>
 </head>
 <body>
@@ -505,6 +507,19 @@ img { -webkit-user-drag: none; pointer-events: none; }
 <div id="hf-rot"><div class="ph"></div><div class="T" style="font-size:24px">Turn your phone sideways</div><div class="sub">Hollowfire plays in landscape</div></div>
 <div class="hf-loading" id="hf-load"><h1 class="T" style="color:#dff4ff;text-shadow:0 0 22px rgba(80,180,255,.9),0 4px 0 #0a1a33">Hollowfire</h1><div class="lb"><i id="hf-lbar"></i></div><div class="sub">Kindling the flame…</div></div>
 <script>
+// full-height fix (v0.14): iOS home-screen apps sometimes report a shorter window than the screen (a black bar at the bottom);
+// then size the game to the screen instead
+(function () {
+  function fix() { var r = document.documentElement, st = navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+    if (!st || !window.screen) { r.classList.remove('hf-fixh'); return; }
+    var land = innerWidth > innerHeight, full = land ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
+    if (innerHeight < full - 4) { r.style.setProperty('--apph', full + 'px'); r.classList.add('hf-fixh'); } else r.classList.remove('hf-fixh');
+    if (window.scrollY) window.scrollTo(0, 0); }
+  function later() { fix(); setTimeout(fix, 300); setTimeout(fix, 900); }
+  fix(); addEventListener('resize', later); addEventListener('orientationchange', later); addEventListener('pageshow', later);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) later(); });
+  window.__hfFixH = fix;
+})();
 // boot guard (v0.12.2): if the game file fails to download or start, say why on the loading screen and offer a retry
 (function () {
   function say(m) { if (window.__hfBooted) return; var l = document.getElementById('hf-load'); if (!l) return; var s = l.querySelector('.sub'); if (!s || s.getAttribute('data-err')) return; s.setAttribute('data-err', '1');
