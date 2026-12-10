@@ -16,7 +16,7 @@ await p.goto('http://localhost:8124/index.html'); await p.waitForFunction(() => 
 await p.waitForSelector('#hf-mdeal.on', { timeout: 8000 }).catch(() => { errors++; console.log('no flash pop-up on home'); });
 await p.screenshot({ path: `${OUT}/v08_flash_${SIZE}.png` });
 const chip = await p.$eval('.ib[data-go="shop"] .hf-flc', e => e.textContent).catch(() => ''); console.log('shop chip:', chip); if (!/FLASH/.test(chip)) errors++;
-const g0 = await p.evaluate(() => window.__hf.meta.gems); await p.tap('#hf-dealb'); await p.waitForTimeout(600);
+const g0 = await p.evaluate(() => window.__hf.meta.gems); await p.tap('#hf-dealb'); await p.waitForTimeout(300); if (!(await p.$('#hf-mconfirm.on'))) { errors++; console.log('flash buy: no confirm'); } await p.tap('#hf-cfy'); await p.waitForTimeout(600);
 const g1 = await p.evaluate(() => window.__hf.meta.gems); console.log('gems', g0, '->', g1); if (g1 >= g0) errors++;
 await p.evaluate(() => document.querySelectorAll('.M.on').forEach(m => m.classList.remove('on')));
 // a pop-up deal after losing
@@ -28,7 +28,7 @@ await p.evaluate(() => document.querySelectorAll('.M.on').forEach(m => m.classLi
 await p.tap('.ib[data-go="shop"]'); await p.waitForTimeout(400); await p.tap('#hf-stabs [data-t="offers"]'); await p.waitForTimeout(400);
 const cards = await p.$$eval('#hf-shopv .offer', a => a.map(e => e.querySelector('h4').textContent)); console.log('offers:', cards.join(' | ')); if (cards.length < 5) errors++;
 await p.screenshot({ path: `${OUT}/v08_offers_${SIZE}.png` });
-const k0 = await p.evaluate(() => window.__hf.meta.offers.slots[0].id); await p.tap(`[data-offer="${await p.evaluate(() => window.__hf.meta.offers.slots[0].key)}"]`); await p.waitForTimeout(500);
+const k0 = await p.evaluate(() => window.__hf.meta.offers.slots[0].id); await p.tap(`[data-offer="${await p.evaluate(() => window.__hf.meta.offers.slots[0].key)}"]`); await p.waitForTimeout(300); await p.tap('#hf-cfy'); await p.waitForTimeout(500);
 const k1 = await p.evaluate(() => window.__hf.meta.offers.slots[0].id); console.log('slot 0', k0, '->', k1); if (k0 === k1) errors++;
 await p.evaluate(() => document.querySelectorAll('.M.on').forEach(m => m.classList.remove('on')));
 // heroes page: new heroes listed

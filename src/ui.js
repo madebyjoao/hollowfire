@@ -89,7 +89,7 @@ export function init(a) {
     <div class="toast" id="hf-toast" style="opacity:0"></div><div id="hf-arrows"></div>
     <div class="P hf-sheet" id="hf-sheet"></div>
   </div>
-  ${modal('deal', '')}${modal('sites', '')}${modal('vb', '')}${modal('wnode', '')}${modal('wrep', '')}${modal('bless', 'Choose a blessing')}${modal('stage', '')}${modal('reward', 'Rewards')}${modal('end', '')}${modal('login', 'Daily Login')}${modal('set', 'Settings')}${modal('pause', 'Paused')}${modal('how', 'How to play')}${modal('pick', 'Equip')}${modal('item', '')}`;
+  ${modal('deal', '')}${modal('confirm', '')}${modal('sites', '')}${modal('vb', '')}${modal('wnode', '')}${modal('wrep', '')}${modal('bless', 'Choose a blessing')}${modal('stage', '')}${modal('reward', 'Rewards')}${modal('end', '')}${modal('login', 'Daily Login')}${modal('set', 'Settings')}${modal('pause', 'Paused')}${modal('how', 'How to play')}${modal('pick', 'Equip')}${modal('item', '')}`;
   $('#hf-map .hd .ribbon').outerHTML = '<div class="tabs" id="hf-mtabs"></div>'; $('#hf-quests .hd .ribbon').outerHTML = '<div class="tabs" id="hf-qtabs"></div>';
   $('#hf-hud .res').insertAdjacentHTML('beforeend', '<span class="pill nop" id="hf-loot" style="display:none"></span>');
   root.insertAdjacentHTML('beforeend', '<div id="hf-dn"></div>');
@@ -228,7 +228,7 @@ function weeklyPanel() {
     <div class="hf-wktiers">${WEEKLY.names.map((nm, i) => { const got = W.claimed > i, R = WEEKLY.rewards[i];
       return `<div class="hf-wkt ${got ? 'got' : ''}"><b>${nm}</b><span class="sub">${fmt(T[i])} dmg</span><span class="hf-wkr">${Object.entries(R).map(([k, n]) => `${I(k)}${fmt(n)}`).join(' ')}</span>${got ? '<span class="hf-wkok">Done</span>' : ''}</div>`; }).join('')}</div></div>`;
   const go = $('#hf-wkgo'); if (go) go.onclick = () => { app.sfx.tap(); app.startWeekly(); };
-  const buy = $('#hf-wkbuy'); if (buy) buy.onclick = () => { if (!M.weeklyBuyTry(m)) { app.sfx.deny(); toast(`Need ${M.WEEKLY_TRY_GEMS} gems`); return; } app.sfx.buy(); app.saveMeta(); curs(); weeklyPanel(); };
+  const buy = $('#hf-wkbuy'); if (buy) buy.onclick = () => gemCheck(M.WEEKLY_TRY_GEMS, 'Extra try?', 'Buy one more Weekly Boss try for today?', () => { if (!M.weeklyBuyTry(m)) { app.sfx.deny(); toast(`Need ${M.WEEKLY_TRY_GEMS} gems`); return; } app.sfx.buy(); app.saveMeta(); curs(); weeklyPanel(); });
 }
 export function endWeekly(S, res) {
   const T = res.tiers, next = T.find(t => res.dmg < t);
@@ -334,14 +334,22 @@ function heroDetail() {
   const skb = $('#hf-skins'); if (skb) skb.onclick = () => { app.sfx.tap(); skinPick(id); };
   $$('#hf-hdet [data-go2]').forEach(b => b.onclick = () => { app.sfx.tap(); show(b.dataset.go2); });
 }
+let skinSel = {};
 function skinPick(id) {
-  const m = app.meta, h = m.heroes[id], owned = h.skins || [];
-  const card = (k) => { const S = k ? SKINS[k] : null, own = !k || owned.includes(k), on = (h.skin || null) === (k || null);
-    return `<button class="hf-skc ${on ? 'on' : ''}" data-sk="${k || ''}"><img src="${BODY(id)}" style="${k ? `filter:${skinCss(k)}` : ''}"><b>${S ? S.name : 'Classic'}</b><span class="sub" style="font-size:11px">${S ? `+${S.bonus}% health & damage` : 'No bonus'}</span><span class="hf-skp">${on ? 'Worn' : own ? 'Wear' : `${I('gems')}${S.gems}`}</span></button>`; };
-  openModal('pick', `<div class="sub" style="text-align:center;margin-bottom:6px">Skins for ${HEROES[id].name}: the worn skin shows in battle and adds a little power.</div><div class="hf-skg">${[null, ...Object.keys(SKINS)].map(card).join('')}</div>`, 'Skins');
-  $$('#hf-mpick [data-sk]').forEach(b => b.onclick = () => { const k = b.dataset.sk || null;
-    if (k && !owned.includes(k)) { if (!M.buySkin(m, id, k)) { app.sfx.deny(); toast(`Need ${SKINS[k].gems} gems`); return; } app.sfx.ssr(); } else { M.wearSkin(m, id, k); app.sfx.tap(); }
-    app.saveMeta(); curs(); skinPick(id); heroes(); });
+  const m = app.meta, h = m.heroes[id], owned = h.skins || [], now = Date.now(), sel = id in skinSel ? skinSel[id] : (h.skin || null), S = sel ? SKINS[sel] : null, own = !sel || owned.includes(sel);
+  const card = (k) => { const K = k ? SKINS[k] : null, o = !k || owned.includes(k), worn = (h.skin || null) === (k || null);
+    return `<button class="hf-skc ${sel === (k || null) ? 'on' : ''}" data-sk="${k || ''}"><img src="${BODY(id)}" style="${k ? `filter:${skinCss(k)}` : ''}"><b>${K ? K.name : 'Classic'}</b><span class="hf-skp">${worn ? 'Worn' : o ? 'Owned' : `${I('gems')}${K.gems}`}</span></button>`; };
+  const ret = sel && own && M.skinReturnable(m, id, sel, now);
+  openModal('pick', `<div class="hf-skw"><div class="hf-skprev"><img src="${BODY(id)}" style="${sel ? `filter:${skinCss(sel)}` : ''}"><b class="T">${S ? S.name : 'Classic'}</b><span class="sub">${S ? `+${S.bonus}% health & damage` : 'No bonus'}</span>
+      ${(h.skin || null) === sel ? '<span class="hf-skp">Worn</span>' : own ? '<button class="B g sm" id="hf-skwear">Wear</button>' : `<button class="B p sm" id="hf-skbuy">Buy ${I('gems')}${S.gems}</button>`}
+      ${ret ? `<button class="B x sm" id="hf-skret">Return (+${S.gems})</button><span class="sub" style="font-size:10px">Refund for ${dur(ret / 1000)}</span>` : ''}</div>
+    <div class="hf-skg">${[null, ...Object.keys(SKINS)].map(card).join('')}</div></div>`, `Skins: ${HEROES[id].name}`);
+  $$('#hf-mpick [data-sk]').forEach(b => b.onclick = () => { app.sfx.tap(); skinSel[id] = b.dataset.sk || null; skinPick(id); });
+  const wear = $('#hf-skwear'); if (wear) wear.onclick = () => { M.wearSkin(m, id, sel); app.sfx.tap(); app.saveMeta(); skinPick(id); heroes(); };
+  const buy = $('#hf-skbuy'); if (buy) buy.onclick = () => confirmIt('Buy skin?', `Buy the <b>${S.name}</b> skin for <b>${HEROES[id].name}</b>? You can return it within 24 hours.`, { gems: S.gems }, () => {
+    if (!M.buySkin(m, id, sel, Date.now())) { app.sfx.deny(); toast(`Need ${S.gems} gems`); return; } app.sfx.ssr(); app.saveMeta(); curs(); skinPick(id); heroes(); });
+  const rt = $('#hf-skret'); if (rt) rt.onclick = () => confirmIt('Return skin?', `Return the <b>${S.name}</b> skin of ${HEROES[id].name} and get your gems back?`, null, () => {
+    const g = M.returnSkin(m, id, sel, Date.now()); if (!g) { app.sfx.deny(); toast('Too late to return it'); return; } app.sfx.buy(); app.saveMeta(); curs(); toast(`Returned: +${g} gems`); skinPick(id); heroes(); }, { yes: 'Return' });
 }
 function flash(sel) { const e = $(sel); if (!e) return; e.animate([{ filter: 'brightness(2.2)', transform: 'scale(1.06)' }, { filter: 'none', transform: 'none' }], { duration: 450 }); }
 function pickGear(id, slot) {
@@ -372,7 +380,8 @@ function armory() {
     $('#hf-gup').onclick = () => { if (M.gearUp(m, g.uid)) { app.sfx.buy(); app.saveMeta(); armory(); curs(); } else { app.sfx.deny(); toast(g.lv >= GEAR_MAXLV[g.rar] ? 'Max level: merge 3 to raise the rarity' : 'Not enough gold or stones'); } };
   } else side.innerHTML = `<div class="T" style="font-size:17px">Forge</div><div class="sub">Merge 3 items of the same kind and rarity into one of the next rarity: Common, Rare, Epic, Legendary, Mythic.</div><div class="pill nop" style="height:30px"><img src="${IMG('stones')}">${fmt(m.stones)} stones</div>`;
   side.appendChild(h(`<button class="B ${groups.length ? 'p' : 'off'} sm" id="hf-merge" style="margin-top:auto">Merge all${groups.length ? ` (${groups.length})` : ''}</button>`));
-  $('#hf-merge').onclick = () => { const out = M.mergeAll(m); if (!out.length) { app.sfx.deny(); toast('Nothing to merge yet'); return; } app.sfx.ssr(); app.saveMeta(); rewards(out.map(g2 => ({ k: 'gear', g: g2 })), 'Merged!'); armory(); };
+  $('#hf-merge').onclick = () => { if (!M.mergeGroups(m).length) { app.sfx.deny(); toast('Nothing to merge yet'); return; } confirmIt('Merge gear?', 'Merge every set of 3 matching items into 1 of the next rarity? This cannot be undone. Equipped items are kept.', null, () => doMerge(), { yes: 'Merge' }); };
+  const doMerge = () => { const out = M.mergeAll(m); if (!out.length) { app.sfx.deny(); toast('Nothing to merge yet'); return; } app.sfx.ssr(); app.saveMeta(); rewards(out.map(g2 => ({ k: 'gear', g: g2 })), 'Merged!'); armory(); };
 }
 
 // ---------- summon ----------
@@ -383,7 +392,8 @@ function summonPage(reveal) {
     : `<div style="display:flex;gap:4px;align-items:flex-end">${feat.slice(0, 5).map((id, i) => `<img src="${BODY(id)}" style="height:${i === 2 ? 170 : 130}px;filter:drop-shadow(0 0 10px rgba(255,200,80,.5))">`).join('')}</div><div class="T" style="font-size:20px;margin-top:-6px">Summon legendary heroes!</div>`) +
     `<div style="display:flex;gap:12px"><button class="B ${m.scrolls >= 1 || m.gems >= SUMMON.gems ? 'o' : 'off'}" id="hf-s1">Summon x1 ${m.scrolls >= 1 ? `${I('scrolls')}1` : `${I('gems')}${SUMMON.gems}`}</button><button class="B ${m.scrolls >= 10 || m.gems >= SUMMON.gems10 ? 'p' : 'off'}" id="hf-s10">Summon x10 ${m.scrolls >= 10 ? `${I('scrolls')}10` : `${I('gems')}${fmt(SUMMON.gems10)}`}</button></div>
     <div class="sub" style="${reveal ? 'display:none' : ''}">You have ${m.scrolls} scroll${m.scrolls === 1 ? '' : 's'} · R ${Math.round(r.R * 100)}% · SR ${Math.round(r.SR * 100)}% · SSR ${Math.round(r.SSR * 100)}% · <span style="color:#ffd257">SSR guaranteed in ${left}</span></div>`;
-  const go = (n) => { const o = M.summon(m, n); if (!o) { app.sfx.deny(); toast('Not enough gems or scrolls'); return; } o.some(x => x.rar === 'SSR') ? app.sfx.ssr() : app.sfx.summon(); app.saveMeta(); curs(); summonPage(o); };
+  const go = (n) => { if (m.scrolls < n) { const g = n >= 10 ? SUMMON.gems10 : SUMMON.gems * n; return gemCheck(g, 'Summon?', `Summon ${n} hero${n > 1 ? 'es' : ''} for gems?`, () => go2(n)); } go2(n); };
+  const go2 = (n) => { const o = M.summon(m, n); if (!o) { app.sfx.deny(); toast('Not enough gems or scrolls'); return; } o.some(x => x.rar === 'SSR') ? app.sfx.ssr() : app.sfx.summon(); app.saveMeta(); curs(); summonPage(o); };
   $('#hf-s1').onclick = () => go(1); $('#hf-s10').onclick = () => go(10);
 }
 
@@ -399,18 +409,21 @@ function shop() {
     el.innerHTML = M.deals(m, now).map(d => { const sold = m.shop.bought.includes(d.id), k = d.give.gold ? 'gold' : d.give.gems ? 'gems' : d.give.scrolls ? 'scrolls' : d.give.stones ? 'stones' : d.give.gear ? 'w_' + d.give.gear : null;
       return `<div class="P2 deal ${sold ? 'sold' : ''}">${d.tag ? `<span class="tag">${d.tag}</span>` : ''}${k ? `<img class="big" src="${IMG(k)}">` : `<img class="big" src="${PORT(d.hero)}" style="border-radius:14px">`}<div class="dn">${d.name}${d.hero ? `<br>${HEROES[d.hero].name}` : ''}</div><div style="font-size:12px">${giveHtml(d.give, d)}</div>
         <button class="B ${sold ? 'x' : d.free ? 'g' : d.gold ? 'o' : 'p'} sm" data-deal="${d.id}" style="width:100%">${sold ? 'Sold' : d.free ? 'Free' : d.gold ? `${I('gold')}${fmt(d.gold)}` : `${I('gems')}${fmt(d.gems)}`}</button></div>`; }).join('') + `<div class="timer" style="flex:none;width:90px;text-align:center" id="hf-dtime"></div>`;
-    $$('[data-deal]').forEach(b => b.onclick = () => { const out = M.buyDeal(m, b.dataset.deal, Date.now()); if (!out) { app.sfx.deny(); toast('Not enough gems or gold'); return; } app.sfx.buy(); app.saveMeta(); rewards(out); shop(); curs(); });
+    $$('[data-deal]').forEach(b => b.onclick = () => { const D = M.deals(m, Date.now()).find(x => x.id === b.dataset.deal); if (D && D.gems >= CONFIRM_GEMS && !m.shop.bought.includes(D.id)) return confirmIt('Buy deal?', `Buy <b>${D.name}</b>${D.hero ? ` (${HEROES[D.hero].name})` : ''}?`, { gems: D.gems }, () => buyD(b)); buyD(b); });
+    const buyD = (b) => { const out = M.buyDeal(m, b.dataset.deal, Date.now()); if (!out) { app.sfx.deny(); toast('Not enough gems or gold'); return; } app.sfx.buy(); app.saveMeta(); rewards(out); shop(); curs(); };
   } else if (shopTab === 'chests') {
     const fin = M.freeChestIn(m, now);
     el.innerHTML = Object.entries(M.CHESTS).map(([k, C]) => `<div class="P2 deal" style="width:170px"><img class="big" src="${IMG('chest_' + k)}" style="width:96px;height:96px"><div class="dn T" style="font-size:17px">${C.name}</div><div class="sub" style="text-align:center;font-size:11px">${C.gear[0]} gear${C.shards ? `, ${C.shards} hero shards` : ''}${C.scroll ? ', 1 scroll' : ''}, gold, stones${k === 'gold' ? '<br>Legendary chance 14%' : ''}</div>
       <button class="B ${k === 'wood' && fin === 0 ? 'g' : 'p'} sm" data-chest="${k}" style="width:100%" id="hf-ch-${k}">${k === 'wood' && fin === 0 ? 'Open free' : `${I('gems')}${C.gems}`}</button>${k === 'wood' && fin > 0 ? `<div class="timer" id="hf-ftime"></div>` : ''}</div>`).join('');
-    $$('[data-chest]').forEach(b => b.onclick = () => { const out = M.buyChest(m, b.dataset.chest, Date.now()); if (!out) { app.sfx.deny(); toast('Not enough gems'); return; } app.sfx.ssr(); app.saveMeta(); rewards(out, M.CHESTS[b.dataset.chest].name); shop(); curs(); });
+    $$('[data-chest]').forEach(b => b.onclick = () => { const k = b.dataset.chest, C = M.CHESTS[k]; if (!(k === 'wood' && M.freeChestIn(m, Date.now()) === 0)) return gemCheck(C.gems, 'Open chest?', `Buy and open a <b>${C.name}</b>?`, () => buyC(b)); buyC(b); });
+    const buyC = (b) => { const out = M.buyChest(m, b.dataset.chest, Date.now()); if (!out) { app.sfx.deny(); toast('Not enough gems'); return; } app.sfx.ssr(); app.saveMeta(); rewards(out, M.CHESTS[b.dataset.chest].name); shop(); curs(); };
   } else if (shopTab === 'offers') {
     const F = M.flash(m, now), P = M.popDeal(m, now);
     const hot = (D, kind) => `<div class="P offer hf-hot ${kind}"><span class="val">-${D.off}%</span><h4 class="T">${kind === 'flash' ? 'FLASH DEAL' : D.name}</h4><div class="sub" style="text-align:center">${kind === 'flash' ? D.name : 'Special offer'}</div><div class="items">${giveHtml(D.give, D)}</div><div class="timer hf-hott" data-hot="${D.ends}"></div><div class="hf-was">${I('gems')}${fmt(D.was)}</div><button class="B g" data-hot="${kind}">${I('gems')}${fmt(D.gems)}</button></div>`;
     el.innerHTML = (F ? hot(F, 'flash') : '') + (P ? hot(P, 'pop') : '') + M.offers(m, now).map(o => { const sold = false;
       return `<div class="P offer ${sold ? 'deal sold' : ''}"><span class="val">${o.value}</span><h4 class="T">${o.name}</h4><div class="items">${giveHtml(o.give, o)}</div><div class="timer" data-ends="${o.ends}">${o.once ? 'One time only' : ''}</div><button class="B ${sold ? 'x' : 'o'}" data-offer="${o.key}">${sold ? 'Bought' : `${I('gems')}${fmt(o.gems)}`}</button></div>`; }).join('');
-    $$('[data-offer]').forEach(b => b.onclick = () => { const out = M.buyOffer(m, b.dataset.offer, Date.now()); if (!out) { app.sfx.deny(); toast('Not enough gems'); return; } app.sfx.ssr(); app.saveMeta(); rewards(out, 'Bundle unlocked! A new offer is in its place.'); shop(); curs(); });
+    $$('[data-offer]').forEach(b => b.onclick = () => { const O = M.offers(m, Date.now()).find(o => o.key === b.dataset.offer); confirmIt('Buy bundle?', `Buy <b>${O.name}</b>?`, { gems: O.gems }, () => buyO(b)); });
+    const buyO = (b) => { const out = M.buyOffer(m, b.dataset.offer, Date.now()); if (!out) { app.sfx.deny(); toast('Not enough gems'); return; } app.sfx.ssr(); app.saveMeta(); rewards(out, 'Bundle unlocked! A new offer is in its place.'); shop(); curs(); };
     $$('button[data-hot]').forEach(b => b.onclick = () => buyHot(b.dataset.hot, () => shop()));
   } else {
     const packs = [[100, 6000], [450, 30000], [1200, 90000]];
@@ -420,7 +433,21 @@ function shop() {
   shopTick();
 }
 const mmss = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-function buyHot(kind, after) { const m = app.meta, out = kind === 'flash' ? M.buyFlash(m, Date.now()) : M.buyPop(m, Date.now()); if (!out) { app.sfx.deny(); toast('Not enough gems'); return; } app.sfx.ssr(); app.saveMeta(); closeModal('deal'); rewards(out, kind === 'flash' ? 'Flash deal!' : 'Deal unlocked!'); curs(); if (after) after(); }
+// ask before anything that costs real effort to earn back: gem spends of 50+, merges, ending a run
+export const CONFIRM_GEMS = 50;
+function confirmIt(title, what, cost, yes, opts = {}) {
+  const m = app.meta, short = cost && cost.gems && m.gems < cost.gems;
+  openModal('confirm', `<div class="hf-cfm"><div class="sub" style="font-size:14px">${what}</div>
+    ${cost ? `<div class="hf-cfc">${cost.gems ? `${I('gems')}<b>${fmt(cost.gems)}</b>` : ''}${cost.gold ? `${I('gold')}<b>${fmt(cost.gold)}</b>` : ''}${cost.gems ? `<span class="sub">You have ${fmt(m.gems)}</span>` : ''}</div>` : ''}
+    ${opts.note ? `<div class="sub" style="font-size:11px">${opts.note}</div>` : ''}
+    <div style="display:flex;gap:10px;justify-content:center;margin-top:6px"><button class="B x" id="hf-cfn">Cancel</button><button class="B ${short ? 'off' : opts.danger ? 'r' : 'g'}" id="hf-cfy">${opts.yes || 'Buy'}</button></div></div>`, title);
+  $('#hf-cfn').onclick = () => { app.sfx.tap(); closeModal('confirm'); };
+  $('#hf-cfy').onclick = () => { if (short) { app.sfx.deny(); toast('Not enough gems'); return; } closeModal('confirm'); yes(); };
+}
+// run fn now if it is cheap, else confirm first
+const gemCheck = (gems, title, what, fn, opts) => gems >= CONFIRM_GEMS ? confirmIt(title, what, { gems }, fn, opts) : fn();
+function buyHot(kind, after) { const m = app.meta, D = kind === 'flash' ? M.flash(m) : M.popDeal(m); if (!D) return; confirmIt('Buy deal?', `Buy <b>${D.name}</b>?`, { gems: D.gems }, () => buyHot2(kind, after)); }
+function buyHot2(kind, after) { const m = app.meta, out = kind === 'flash' ? M.buyFlash(m, Date.now()) : M.buyPop(m, Date.now()); if (!out) { app.sfx.deny(); toast('Not enough gems'); return; } app.sfx.ssr(); app.saveMeta(); closeModal('deal'); rewards(out, kind === 'flash' ? 'Flash deal!' : 'Deal unlocked!'); curs(); if (after) after(); }
 // a pop-up deal (once, the first time you are home after it starts), else a new flash deal (once)
 function maybeDeal() {
   const m = app.meta, now = Date.now(); if ($('.M.on') || app.busy || cur !== 'home') return;
@@ -488,7 +515,7 @@ function tribe() {
       ${j ? `<span class="pill nop tmr">${dur((j.until - now) / 1000)}</span>` : c.ok ? `<span class="pill nop go">${lv ? 'Upgrade' : 'Build'}</span>` : ''}</button>`; }).join('');
   $$('#hf-tribev [data-vb]').forEach(b => b.onclick = () => { app.sfx.tap(); openVB(b.dataset.vb); });
   $('#hf-vall').onclick = () => { const got = M.vCollect(m); const list = Object.entries(got).map(([k, n]) => ({ k, n })); if (!list.length) { app.sfx.deny(); toast(M.vFullAny(m) ? 'The Storehouse is full' : 'Nothing to collect yet'); return; } app.sfx.buy(); app.saveMeta(); rewards(list, 'Collected'); tribe(); curs(); };
-  const b2b = $('#hf-b2'); if (b2b) b2b.onclick = () => { if (M.buyBuilder(m)) { app.sfx.ssr(); app.saveMeta(); tribe(); curs(); toast('A second builder joined the village'); } else { app.sfx.deny(); toast('Not enough gems'); } };
+  const b2b = $('#hf-b2'); if (b2b) b2b.onclick = () => confirmIt('Hire a builder?', 'Hire a second builder so two buildings can upgrade at once?', { gems: BUILDER2_GEMS }, () => { if (M.buyBuilder(m)) { app.sfx.ssr(); app.saveMeta(); tribe(); curs(); toast('A second builder joined the village'); } else { app.sfx.deny(); toast('Not enough gems'); } });
 }
 function vEffect(id, lv, m) {
   const st = m.stage;
@@ -540,7 +567,7 @@ export function openVB(id) {
       : `<div class="sub">Max level</div>${B.open ? `<button class="B sm" id="hf-vop">Open</button>` : ''}`}
     </div></div>`, '');
   const up = $('#hf-vup'); if (up) up.onclick = () => { if (M.vUpgrade(m, id)) { app.sfx.build(); app.saveMeta(); app.syncVillage(); openVB(id); curs(); if (cur === 'home') home(); } else { app.sfx.deny(); toast(c.why || 'Not possible yet'); } };
-  const sp = $('#hf-vsp'); if (sp) sp.onclick = () => { const was = v.b[id]; if (M.vSpeed(m, id)) { app.sfx.ssr(); app.saveMeta(); app.syncVillage(); toast(`${B.name} reached level ${v.b[id] || was + 1}!`); openVB(id); curs(); if (cur === 'home') home(); } else { app.sfx.deny(); toast('Not enough gems'); } };
+  const sp = $('#hf-vsp'); if (sp) sp.onclick = () => gemCheck(M.vSpeedCost(m, id, Date.now()), 'Finish now?', `Finish the ${B.name} upgrade right away?`, () => vsp2()); const vsp2 = () => { const was = v.b[id]; if (M.vSpeed(m, id)) { app.sfx.ssr(); app.saveMeta(); app.syncVillage(); toast(`${B.name} reached level ${v.b[id] || was + 1}!`); openVB(id); curs(); if (cur === 'home') home(); } else { app.sfx.deny(); toast('Not enough gems'); } };
   const op = $('#hf-vop'); if (op) op.onclick = () => { app.sfx.tap(); $('#hf-mvb').classList.remove('on'); vbOpen = null; show(B.open); };
   const cl = $('#hf-vcol'); if (cl) cl.onclick = () => { const got = M.vCollect(m, Date.now(), id); const list = Object.entries(got).map(([k, n]) => ({ k, n })); if (!list.length) { app.sfx.deny(); toast(M.vFull(m, id) ? 'The Storehouse is full' : 'Nothing yet'); return; } app.sfx.buy(); app.saveMeta(); rewards(list, 'Collected'); openVB(id); curs(); if (cur === 'home') home(); };
 }
@@ -592,7 +619,7 @@ export function openPause() {
     <div style="display:flex;gap:10px;justify-content:center;margin-top:8px"><button class="B sm" id="hf-phow">How to play</button><button class="B r sm" id="hf-quit">${app.runMode && app.runMode() !== 'stage' ? 'End run' : 'Give up'}</button><button class="B g" id="hf-res">Resume</button></div>`, 'Paused');
   $$('#hf-mpause [data-k]').forEach(b => b.onclick = () => { const k = b.dataset.k; if (k === 'gfx') s.gfx = s.gfx === 'high' ? 'low' : 'high'; else s[k] = !s[k]; app.applySettings(); app.saveMeta(); openPause(); });
   $('#hf-res').onclick = () => { app.sfx.tap(); closeModal('pause'); };
-  $('#hf-quit').onclick = () => { app.sfx.tap(); $('#hf-mpause').classList.remove('on'); app.giveUp(); };
+  $('#hf-quit').onclick = () => { app.sfx.tap(); const endless = app.runMode && app.runMode() !== 'stage'; confirmIt(endless ? 'End the run?' : 'Give up?', endless ? 'End this run now? You keep the rewards for every night you finished; the night you are in does not count.' : 'Give up this battle? It counts as a loss.', null, () => { $('#hf-mpause').classList.remove('on'); app.giveUp(); }, { yes: endless ? 'End run' : 'Give up', danger: true }); };
   $('#hf-phow').onclick = () => { app.sfx.tap(); showHow(); };
 }
 export function showHow() {
@@ -647,7 +674,8 @@ function shamanPage() {
         const r = S.tal[id] || 0, why = M.talentCan(m, id), locked = M.talentSpent(m, br) < (T.tier - 1) * 3;
         return `<button class="hf-tal ${r ? 'got' : ''} ${locked ? 'lock' : ''} ${!why ? 'can' : ''}" data-id="${id}"><div class="tn">${T.name}<span class="tr">${'<i class="on"></i>'.repeat(r)}${'<i></i>'.repeat(T.max - r)}</span></div><div class="td">${T.desc(Math.max(1, r))}</div></button>`; }).join('')}</div>`).join('')}</div>`;
     $$('#hf-shb .hf-tal').forEach(b => b.onclick = () => { const why = M.talentCan(m, b.dataset.id); if (why) { app.sfx.deny(); toast(why); return; } M.talentAdd(m, b.dataset.id); app.sfx.buy(); app.saveMeta(); shamanPage(); });
-    $('#hf-respec').onclick = () => { if (!M.talentReset(m)) { app.sfx.deny(); toast(M.talentSpent(m) ? `Need ${RESPEC_GEMS} gems` : 'No points spent yet'); return; } app.sfx.buy(); app.saveMeta(); curs(); shamanPage(); };
+    $('#hf-respec').onclick = () => { if (!M.talentSpent(m)) { app.sfx.deny(); toast('No points spent yet'); return; } confirmIt('Reset talents?', 'Take back every talent point so you can spend them again?', { gems: RESPEC_GEMS }, () => respec2()); };
+    const respec2 = () => { if (!M.talentReset(m)) { app.sfx.deny(); toast(M.talentSpent(m) ? `Need ${RESPEC_GEMS} gems` : 'No points spent yet'); return; } app.sfx.buy(); app.saveMeta(); curs(); shamanPage(); };
   } else if (shTab === 's2') {
     box.innerHTML = `<div class="sub" style="margin-bottom:6px">Pick one second skill. It gets its own button next to the Spirit Ring.</div><div class="hf-s2g">${Object.entries(SKILL2).map(([id, K]) => { const open = M.skill2Open(m, id), on = S.s2 === id;
       return `<button class="hf-s2c ${on ? 'on' : ''} ${open ? '' : 'lock'}" data-id="${id}"><div class="nova hf-s2 ${id}"><span>${K.name.replace(' ', '<br>')}</span></div><div style="flex:1;text-align:left"><div class="T" style="font-size:16px">${K.name}</div><div class="sub">${K.desc}</div><div class="sub">Cooldown ${K.cd}s</div></div><b class="hf-s2s">${on ? 'Equipped' : open ? 'Equip' : `Level ${K.lv}`}</b></button>`; }).join('')}</div>`;
@@ -658,7 +686,8 @@ function shamanPage() {
     box.innerHTML = `<div class="T hf-talh">Masks</div><div class="hf-lookg">${Object.entries(MASKS).map(([id, L]) => card('mask', id, L)).join('')}</div>
       <div class="T hf-talh" style="margin-top:8px">Staffs</div><div class="hf-lookg">${Object.entries(STAFFS).map(([id, L]) => card('staff', id, L)).join('')}</div>`;
     $$('#hf-shb .hf-look').forEach(b => b.onclick = () => { const k = b.dataset.k, id = b.dataset.id, T = k === 'mask' ? MASKS : STAFFS, own = (k === 'mask' ? S.masks : S.staffs).includes(id);
-      if (S[k] === id) return; if (!M.buyLook(m, k, id)) { app.sfx.deny(); toast(`Need ${T[id].gems} gems`); return; } own ? app.sfx.tap() : app.sfx.buy(); app.saveMeta(); curs(); shamanPage(); });
+      if (S[k] === id) return; if (!own) return confirmIt(k === 'mask' ? 'Buy mask?' : 'Buy staff?', `Buy the <b>${T[id].name}</b> for the shaman?`, { gems: T[id].gems }, () => { if (!M.buyLook(m, k, id)) { app.sfx.deny(); toast(`Need ${T[id].gems} gems`); return; } app.sfx.buy(); app.saveMeta(); curs(); shamanPage(); });
+      if (!M.buyLook(m, k, id)) { app.sfx.deny(); toast(`Need ${T[id].gems} gems`); return; } own ? app.sfx.tap() : app.sfx.buy(); app.saveMeta(); curs(); shamanPage(); });
   }
 }
 
@@ -682,7 +711,7 @@ function armyPage() {
         ${locked ? `<span class="sub">Barracks ${T.lv}</span>` : [1, 5, 10].map(q => `<button class="B ${M.trainCan(m, k, q) ? 'off' : 'g'} sm" data-tr="${k}" data-n="${q}">+${q}</button>`).join('')}</div>`; }).join('')}
     ${room <= 0 && bl ? '<div class="sub">The Barracks is full: raise it to hold more troops.</div>' : ''}`;
   $$('#hf-arr [data-tr]').forEach(b => b.onclick = () => { const k = b.dataset.tr, q = +b.dataset.n, why = M.trainCan(m, k, q); if (why) { app.sfx.deny(); toast(why); return; } M.train(m, k, q); app.sfx.build(); app.saveMeta(); curs(); armyPage(); });
-  const sp = $('#hf-arsp'); if (sp) sp.onclick = () => { if (!M.trainSpeed(m)) { app.sfx.deny(); toast('Not enough gems'); return; } app.sfx.ssr(); app.saveMeta(); curs(); armyPage(); };
+  const sp = $('#hf-arsp'); if (sp) sp.onclick = () => gemCheck(M.trainSpeedCost(m), 'Finish training?', 'Finish training every troop in the queue now?', () => arsp2()); const arsp2 = () => { if (!M.trainSpeed(m)) { app.sfx.deny(); toast('Not enough gems'); return; } app.sfx.ssr(); app.saveMeta(); curs(); armyPage(); };
 }
 // a raid is on its way: shown once when you are on a menu
 export function raidAlert() {
@@ -885,7 +914,8 @@ function world() {
     <div class="sub" style="margin-top:6px">Armies ${w.marches.length}/${slots}</div>${w.marches.map((x, i) => { const n = M.wNode(m, x.node), g = M.wSpeedCost(m, x.node, now); return `<div class="wmar"><img src="${wIcon(n)}"><span>${wName(n)} <small id="hf-wtm${i}">${dur((x.until - now) / 1000)}</small></span><button class="B p sm" data-wsp="${n.id}">${g ? `${I('gems')}${g}` : 'Now'}</button></div>`; }).join('') || '<div class="sub" style="font-size:11px">Tap a place on the map to send your heroes.</div>'}
     <div class="sub" style="margin-top:6px">Lords</div>${LORDS.filter(L => (L.isl || 1) === isl).map(L => { const left = M.lordLeft(m, L.id), dead = w.lords[L.id]; return `<button class="wlord" data-lord="${L.id}" style="--c:${L.color}"><b>${L.name}</b><small>${dead ? `Defeated · heroes +${EMBLEM_BONUS}%` : left ? `${left} fort${left > 1 ? 's' : ''} left` : 'Castle open to siege'}</small></button>`; }).join('')}
     <button class="B sm ${unseen ? 'o' : 'x'}" id="hf-wreps" style="margin-top:6px">Reports${unseen ? ` (${unseen})` : ''}</button>`;
-  $$('#hf-wside [data-wsp]').forEach(b => b.onclick = () => { const reps = M.wSpeed(m, b.dataset.wsp); if (!reps) { app.sfx.deny(); toast('Not enough gems'); return; } app.saveMeta(); curs(); showReports(); world(); });
+  $$('#hf-wside [data-wsp]').forEach(b => b.onclick = () => gemCheck(M.wSpeedCost(m, b.dataset.wsp, Date.now()), 'Arrive now?', 'Make this army arrive right away?', () => wsp2(b)));
+  const wsp2 = (b) => { const reps = M.wSpeed(m, b.dataset.wsp); if (!reps) { app.sfx.deny(); toast('Not enough gems'); return; } app.saveMeta(); curs(); showReports(); world(); };
   $$('#hf-wside [data-lord]').forEach(b => b.onclick = () => { app.sfx.tap(); const cap = M.worldNodes(m).find(n => n.t === 'capital' && n.lord === b.dataset.lord); app.worldFocus && app.worldFocus(cap.id); });
   $('#hf-wreps').onclick = () => { app.sfx.tap(); reportList(); };
   $('#hf-wsites').onclick = () => { app.sfx.tap(); siteList(); };

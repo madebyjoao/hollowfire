@@ -1,5 +1,5 @@
 // Hollowfire — all game data (pure, shared by the game and the balance sim).
-export const VERSION = '0.11.0';
+export const VERSION = '0.11.1';
 
 export const MAP_R = 21;            // forest edge where monsters appear
 export const FIRE_R0 = 4.2;         // light radius with an empty fire

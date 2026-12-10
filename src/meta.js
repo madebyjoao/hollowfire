@@ -66,6 +66,7 @@ export function load(store = globalThis.localStorage, now = Date.now()) {
   m.settings = Object.assign({}, f.settings, m.settings || {}); m.stats = Object.assign({}, f.stats, m.stats || {});
   for (const k of ['login', 'pass', 'shop', 'offers', 'afk', 'records', 'ach']) m[k] = Object.assign({}, f[k], m[k] || {});
   m.world = Object.assign(freshWorld(now), m.world || {}); m.world.raid = Object.assign(freshRaid(), m.world.raid || {});
+  if (!m.skinRefund) { m.skinRefund = 1; for (const h of Object.values(m.heroes)) if (h.skins && h.skins.length) { h.skinAt = h.skinAt || {}; for (const k of h.skins) if (!h.skinAt[k]) h.skinAt[k] = now; } }   // v0.11.1: skins bought before the confirm step can be returned for 24 h
   m.army = Object.assign(freshArmy(), m.army || {}); m.army.home = Object.assign(freshArmy().home, m.army.home);
   m.shaman = Object.assign(freshShaman(), m.shaman || {}); if (m.souls === undefined) m.souls = 0;
   for (const id of Object.keys(m.heroes)) { if (!HEROES[id]) { delete m.heroes[id]; continue; } const h = m.heroes[id]; h.lv = Math.max(1, Math.min(MAX_LV, h.lv | 0 || 1)); h.stars = Math.max(1, Math.min(MAX_STARS, h.stars | 0 || 1)); h.shards = h.shards | 0; }
@@ -117,7 +118,11 @@ export const heroLvCost = (m, lv) => Math.round(lvCost(lv) * (1 - 0.03 * vLv(m, 
 export function power(m, id) { const h = m.heroes[id]; return h ? heroPower(id, h.lv, h.stars, gearMods(m, id)) : 0; }
 export function teamPower(m) { return m.team.slice(0, teamSize(m)).reduce((a, id) => a + power(m, id), 0); }
 export function teamOpts(m) { return m.team.slice(0, teamSize(m)).filter(id => m.heroes[id]).map(id => ({ id, lv: m.heroes[id].lv, stars: m.heroes[id].stars, gm: gearMods(m, id), skin: m.heroes[id].skin || undefined })); }
-export function buySkin(m, id, k) { const h = m.heroes[id], S = SKINS[k]; if (!h || !S) return false; h.skins = h.skins || []; if (!h.skins.includes(k)) { if (m.gems < S.gems) return false; m.gems -= S.gems; h.skins.push(k); m.stats.buys++; } h.skin = k; return true; }
+export const SKIN_RETURN = 24 * 3600e3;
+export function buySkin(m, id, k, now = Date.now()) { const h = m.heroes[id], S = SKINS[k]; if (!h || !S) return false; h.skins = h.skins || []; if (!h.skins.includes(k)) { if (m.gems < S.gems) return false; m.gems -= S.gems; h.skins.push(k); h.skinAt = h.skinAt || {}; h.skinAt[k] = now; m.stats.buys++; } h.skin = k; return true; }
+// a skin can be returned for all its gems within 24 h of buying it
+export const skinReturnable = (m, id, k, now = Date.now()) => { const h = m.heroes[id], t = h && h.skinAt && h.skinAt[k]; return h && SKINS[k] && (h.skins || []).includes(k) && t && now - t < SKIN_RETURN ? SKIN_RETURN - (now - t) : 0; };
+export function returnSkin(m, id, k, now = Date.now()) { if (!skinReturnable(m, id, k, now)) return 0; const h = m.heroes[id], g = SKINS[k].gems; h.skins = h.skins.filter(x => x !== k); delete h.skinAt[k]; if (h.skin === k) h.skin = null; m.gems += g; return g; }
 export function wearSkin(m, id, k) { const h = m.heroes[id]; if (!h) return false; if (k && !(h.skins || []).includes(k)) return false; h.skin = k || null; return true; }
 export function canLevel(m, id) { const h = m.heroes[id]; return !!h && h.lv < MAX_LV && m.gold >= heroLvCost(m, h.lv); }
 export function levelUp(m, id) { if (!canLevel(m, id)) return false; const h = m.heroes[id]; m.gold -= heroLvCost(m, h.lv); h.lv++; m.stats.levels++; return true; }

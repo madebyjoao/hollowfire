@@ -21,7 +21,7 @@ for (const vp of [{ width: 844, height: 390 }, { width: 956, height: 440 }]) {
   await p.tap('#hf-shtabs [data-t="s2"]'); await p.waitForTimeout(200); await p.tap('.hf-s2c[data-id="wolves"]'); await p.waitForTimeout(200);
   if (await p.evaluate(() => window.__hf.meta.shaman.s2) !== 'wolves') { errors++; console.log('skill not equipped'); }
   await p.screenshot({ path: `${OUT}/sh_s2_${tag}.png` });
-  await p.tap('#hf-shtabs [data-t="look"]'); await p.waitForTimeout(200); await p.tap('.hf-look[data-k="mask"][data-id="ember"]'); await p.waitForTimeout(150); await p.tap('.hf-look[data-k="staff"][data-id="sun"]'); await p.waitForTimeout(200);
+  await p.tap('#hf-shtabs [data-t="look"]'); await p.waitForTimeout(200); await p.tap('.hf-look[data-k="mask"][data-id="ember"]'); await p.waitForTimeout(250); await p.tap('#hf-cfy'); await p.waitForTimeout(250); await p.tap('.hf-look[data-k="staff"][data-id="sun"]'); await p.waitForTimeout(250); await p.tap('#hf-cfy'); await p.waitForTimeout(250);
   const look = await p.evaluate(() => [window.__hf.meta.shaman.mask, window.__hf.meta.shaman.staff, window.__hf.meta.gems]); console.log('look', look); if (look[0] !== 'ember' || look[1] !== 'sun') errors++;
   await p.screenshot({ path: `${OUT}/sh_look_${tag}.png` });
   if (tag === 844) {
