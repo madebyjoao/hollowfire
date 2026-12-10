@@ -1,6 +1,6 @@
 // Hollowfire — all game data (pure, shared by the game and the balance sim).
 import { NEW_HEROES, OLD_TAGS, FACTIONS, ELEMENTS, FACTION_BONUS, MONSTER_EL, EL_WEAK, EL_RESIST } from './heroes2.js';
-export const VERSION = '0.14.0';
+export const VERSION = '0.14.1';
 
 export const MAP_R = 21;            // forest edge where monsters appear
 export const FIRE_R0 = 4.2;         // light radius with an empty fire

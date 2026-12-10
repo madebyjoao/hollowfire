@@ -632,7 +632,8 @@ let shopTab = 'deals';
 const giveHtml = (give, extra = {}) => Object.entries(give).map(([k, v]) => k === 'chests' ? Object.entries(v).map(([t, n]) => `<span>${I('chest_' + t)}x${n}</span>`).join('') : k === 'gear' ? `<span>${I('w_' + v)}${GEAR_RNAME[v]}</span>` : k === 'shards' ? `<span><img class="ic" src="${PORT(extra.hero)}" style="border-radius:6px">x${give.n}</span>` : k === 'n' ? '' : `<span>${I(RW_IMG[k] || k)}${fmt(v)}</span>`).join('');
 function shop() {
   const m = app.meta;
-  $('#hf-stabs').innerHTML = [['deals', 'Daily Deals'], ['chests', 'Chests'], ['offers', 'Offers'], ['gold', 'Gold']].map(([k, n]) => `<button class="${shopTab === k ? 'on' : ''}" data-t="${k}">${n}</button>`).join('') + (shopTab === 'deals' ? `<button class="B p sm" id="hf-dref" style="margin-left:auto">New deals ${I('gems')}${M.DEAL_REFRESH}</button>` : '');
+  $('#hf-stabs').innerHTML = [['deals', 'Daily Deals'], ['chests', 'Chests'], ['offers', 'Offers'], ['gold', 'Gold']].map(([k, n]) => `<button class="${shopTab === k ? 'on' : ''}" data-t="${k}">${n}</button>`).join('') + (shopTab === 'deals' ? `<button class="B p sm" id="hf-dref" style="margin-left:auto">New deals ${I('gems')}${M.DEAL_REFRESH}</button>` : shopTab === 'offers' ? `<button class="B p sm" id="hf-oref" style="margin-left:auto">New offers ${I('gems')}${M.OFFER_REFRESH}</button>` : '');
+  { const ob = $('#hf-oref'); if (ob) ob.onclick = () => confirmIt('New offers?', 'Swap the 3 limited offers for new ones? Their timers start again.', { gems: M.OFFER_REFRESH }, () => { if (!M.refreshOffers(app.meta)) { app.sfx.deny(); toast(`Need ${M.OFFER_REFRESH} gems`); return; } app.sfx.buy(); app.saveMeta(); curs(); shop(); }, { yes: 'Refresh' }); }
   $$('#hf-stabs button[data-t]').forEach(b => b.onclick = () => { app.sfx.tap(); shopTab = b.dataset.t; shop(); });
   const el = $('#hf-shopv'); const now = Date.now();
   if (shopTab === 'deals') {

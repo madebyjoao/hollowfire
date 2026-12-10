@@ -580,6 +580,9 @@ export function offers(m, now = Date.now(), rnd = Math.random) {
   const list = O.bought.includes('starter') ? [] : [{ ...OF.starter, key: 'starter', ends: 0 }];
   return list.concat(O.slots.map((sl, i) => ({ ...OF[sl.id], key: sl.key, ends: sl.ends, hero: sl.hero, slot: i })));
 }
+// v0.14: swap the 3 rotating offers for new ones (the Starter Pack stays)
+export const OFFER_REFRESH = 50;
+export function refreshOffers(m, now = Date.now(), rnd = Math.random) { offers(m, now, rnd); if (m.gems < OFFER_REFRESH) return false; m.gems -= OFFER_REFRESH; m.stats.buys++; const old = m.offers.slots.map(x => x.id); for (let i = 0; i < 3; i++) m.offers.slots[i] = newSlot(m, now, rnd, [...old, ...m.offers.slots.slice(0, i).map(x => x.id)]); return true; }
 export function buyOffer(m, key, now = Date.now(), rnd = Math.random) {
   const O = offers(m, now, rnd).find(o => o.key === key); if (!O || m.gems < O.gems) return null;
   m.gems -= O.gems; m.stats.buys++;
