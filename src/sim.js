@@ -1,8 +1,8 @@
 // Hollowfire — pure simulation. The whole run is one plain JSON object (saved at dawn), no DOM, no Three.js.
 import { MAP_R, FIRE_R0, FIRE_RK, FUEL_MAX, WOOD_FUEL, FEED, DIFFS, dayLen, nightLen, SHAMAN, BUILDINGS, PLOTS,
   VILLAGER, TREE_WOOD, TREE_REGROW, ENEMIES, LIGHT_DPS, LIGHT_SLOW, wavePlan, stageInfo, HEROES, HERO_RESPAWN, heroMul, UNDEAD,
-  shamanMul, MASKS, STAFFS, SKILL2,
-  ELITE, GOBLIN, eliteCount, BLESSINGS, RUSH, endlessStage, endlessK, endlessBoss, RUSH_K, WEEKLY } from './data.js';
+  shamanMul, MASKS, STAFFS, SKILL2, ROLE_TRAIT, RAR_BATTLE, AWAKEN, awakenK,
+  ELITE, GOBLIN, eliteCount, BLESSINGS, RUSH, endlessStage, endlessK, endlessBoss, RUSH_K, WEEKLY, DAILY, TROOPS } from './data.js';
 
 const TAU = Math.PI * 2;
 const d2 = (ax, az, bx, bz) => (ax - bx) * (ax - bx) + (az - bz) * (az - bz);
@@ -13,9 +13,9 @@ function rnd(S) { let t = (S.rng = (S.rng + 0x6D2B79F5) | 0); t = Math.imul(t ^ 
 // ---------- new run ----------
 // opts: { stage, diff, heroes: [{id, lv, stars, gm:{dmg,hp,rate,cd}}], ups: {roots, kindle, kin, mastery, axes, wards}, seed }
 export function newRun(opts) {
-  const mode = opts.mode || 'stage', ups = opts.ups || {}, sg = opts.siege, stage = mode === 'endless' ? 1 : mode === 'rush' ? RUSH[0].stage : mode === 'siege' ? sg.stage : mode === 'weekly' ? opts.weekly.stage : (opts.stage || 1), I = stageInfo(stage);
+  const mode = opts.mode || 'stage', ups = opts.ups || {}, sg = opts.siege, stage = mode === 'endless' ? 1 : mode === 'rush' ? RUSH[0].stage : mode === 'siege' ? sg.stage : mode === 'weekly' ? opts.weekly.stage : mode === 'daily' ? opts.daily.stage : (opts.stage || 1), I = stageInfo(stage);
   const S = {
-    v: 2, rng: (opts.seed ?? (Math.random() * 1e9)) | 0, t: 0, mode, diff: mode === 'stage' ? (opts.diff || 'normal') : 'normal', stage, nights: mode === 'endless' ? 999 : mode === 'rush' ? RUSH.length : mode === 'weekly' ? 1 : mode === 'siege' ? (sg.raid ? 3 : Math.min(6, 3 + Math.floor(sg.lv / 3))) : I.nights,
+    v: 2, rng: (opts.seed ?? (Math.random() * 1e9)) | 0, t: 0, mode, diff: mode === 'stage' ? (opts.diff || 'normal') : 'normal', stage, nights: mode === 'endless' ? 999 : mode === 'rush' ? RUSH.length : mode === 'weekly' ? 1 : mode === 'daily' ? DAILY.nights : mode === 'siege' ? (sg.raid ? 3 : Math.min(6, 3 + Math.floor(sg.lv / 3))) : I.nights,
     siege: sg || null,
     theme: opts.theme || I.theme, extraK: 1,
     night: 1, phase: 'day', pt: 0, plen: dayLen(1),
@@ -29,16 +29,17 @@ export function newRun(opts) {
   };
   S.fuel = Math.min(S.fuelMax, 85);
   if (mode === 'weekly') { S.wk = { boss: opts.weekly.boss, dmg: 0, spawned: 0 }; S.plen = 3; }
+  if (mode === 'daily') { S.twist = opts.daily.twist; if (S.twist === 'dark') S.mods.lightR *= 0.6; if (S.twist === 'treasure') S.goldK = (S.goldK || 1) * 3; }
   offerBlessings(S);
   // the heroes' levels empower the shaman and the camp
   const avgLv = (opts.heroes || []).reduce((a, h) => a + (h.lv || 1), 0) / Math.max(1, (opts.heroes || []).length) || 1;
   S.campK = 1 + 0.05 * (avgLv - 1); S.mods.sdmg *= S.campK; S.sh.max = S.sh.hp = SHAMAN.hp * S.campK; S.mods.bhp *= 1 + 0.03 * (avgLv - 1);
   (opts.heroes || []).forEach((h, i) => {
-    const D = HEROES[h.id], m = heroMul(h.lv, h.stars), gm = h.gm || { dmg: 0, hp: 0, rate: 0, cd: 0 };
+    const D = HEROES[h.id], m = heroMul(h.lv, h.stars) * RAR_BATTLE[D.rar] * awakenK(h.aw), gm = h.gm || { dmg: 0, hp: 0, rate: 0, cd: 0 };
     const a = (i / Math.max(1, opts.heroes.length)) * TAU + 0.6;
     const hp = D.hp * m * (1 + gm.hp / 100);
     S.heroes.push({ id: h.id, lv: h.lv || 1, stars: h.stars || 1, dm: m * (1 + gm.dmg / 100), rk: 1 + gm.rate / 100, ck: 1 - gm.cd / 100,
-      x: Math.cos(a) * 2.2, z: Math.sin(a) * 2.2, hp, max: hp, at: 0, cd: D.skill.cd * 0.5, ht: 0, dead: 0, follow: false, taunt: 0, face: a, st: 'idle', slot: i, chill: 0, skin: h.skin });
+      x: Math.cos(a) * 2.2, z: Math.sin(a) * 2.2, hp, max: hp, at: 0, cd: D.skill.cd * 0.5, ht: 0, dead: 0, follow: false, taunt: 0, face: a, st: 'idle', slot: i, chill: 0, skin: h.skin, aw: h.aw || 0 });
   });
   if (opts.shaman) applyShaman(S, opts.shaman);
   for (let i = 0; i < S.baseCap; i++) addVillager(S, Math.cos(i * 2.1) * 1.8, Math.sin(i * 2.1) * 1.8);
@@ -49,7 +50,17 @@ export function newRun(opts) {
     if (S.trees.some(t => d2(t.x, t.z, x, z) < 1.3 * 1.3)) continue;
     S.trees.push({ x, z, wood: TREE_WOOD, regrow: 0, s: 0.8 + rnd(S) * 0.5, v: Math.floor(rnd(S) * 6) });
   }
+  if (sg && sg.raid && opts.troops) addTroops(S, opts.troops, opts.troopK || 1);
   return S;
+}
+// v0.12: village troops stand guard in raid battles. Up to 6 soldiers share the army's strength; they hold posts near the fire.
+const TROOP_FIGHT = { spear: { hp: 3, dmg: 0.13, range: 0 }, archer: { hp: 2, dmg: 0.15, range: 5.5 }, knight: { hp: 3, dmg: 0.16, range: 0 } };
+function addTroops(S, troops, k) {
+  const tot = Object.values(troops).reduce((a, n) => a + (n || 0), 0); if (!tot) return;
+  const slots = Math.min(6, Math.max(1, Math.ceil(tot / 8))), list = [];
+  for (const [id, n] of Object.entries(troops)) { if (!n || !TROOPS[id]) continue; const c = Math.max(1, Math.round(slots * n / tot)); for (let j = 0; j < c; j++) list.push({ id, n: n / c }); }
+  list.slice(0, 6).forEach((t, j, L) => { const T = TROOPS[t.id], F = TROOP_FIGHT[t.id], a = (j + 0.5) / L.length * Math.PI * 2 + 0.4, r = F.range ? 1.8 : 3.2;
+    const hp = T.def * t.n * k * F.hp; S.allies.push({ id: S.nextId++, kind: 'troop', sub: t.id, x: Math.cos(a) * r, z: Math.sin(a) * r, px: Math.cos(a) * r, pz: Math.sin(a) * r, hp, max: hp, dmg: T.atk * t.n * k * F.dmg, range: F.range, t: 1e9, at: 0, face: a, owner: -1 }); });
 }
 function addVillager(S, x, z) { S.vill.push({ id: S.nextId++, x, z, hp: VILLAGER.hp, st: 'idle', tree: -1, carry: 0, t: 0, home: -1, face: 0, look: Math.floor(rnd(S) * 3) }); }
 
@@ -166,13 +177,14 @@ function hurt(S, e, dmg, src, by) {
     S.souls += souls; S.kills++;
     S.ev.push({ t: 'die', id: e.id, type: e.type, x: e.x, z: e.z, boss: !!D.boss, souls, elite: !!e.elite });
     if (D.boss) S.bossKills++;
-    if (e.elite) { const g = ELITE.gems + stageInfo(S.stage).c - 1; S.loot.gems += g; S.elites++; S.ev.push({ t: 'loot', x: e.x, z: e.z, gems: g }); }
+    if (D.blast) { slamAt(S, e.x, e.z, D.blast, D.dmg * D_(S).dmg * e.dk * 2.5); S.ev.push({ t: 'blast', x: e.x, z: e.z, r: D.blast }); }
+    if (e.elite) { const g = (ELITE.gems + stageInfo(S.stage).c - 1) * (S.twist === 'treasure' ? 2 : 1); S.loot.gems += g; S.elites++; S.ev.push({ t: 'loot', x: e.x, z: e.z, gems: g }); }
     if (D.thief) { const g = GOBLIN.gems + 5 * (stageInfo(S.stage).c - 1), gold = Math.round(GOBLIN.gold * (1 + S.stage * 0.1)); S.loot.gems += g; S.loot.gold += gold; S.goblins++; S.ev.push({ t: 'loot', x: e.x, z: e.z, gems: g, gold, goblin: true }); }
   }
 }
 function hurtRef(S, ref, dmg, chill) {
   if (ref.k === 's') { const sh = S.sh; if (sh.dead > 0 || sh.inv > 0) return; sh.hp -= dmg; sh.hurtT = 2; if (chill) sh.chill = 2.5; S.ev.push({ t: 'hurt', k: 's' }); if (sh.hp <= 0) { sh.hp = 0; sh.dead = SHAMAN.respawn; S.ev.push({ t: 'down', k: 's' }); } }
-  else if (ref.k === 'h') { const h = S.heroes[ref.i]; if (!h || h.dead > 0) return; if (h.taunt > 0) dmg *= 1 - (HEROES[h.id].skill.cut || 0); h.hp -= dmg; if (chill) h.chill = 2.5; S.ev.push({ t: 'hhurt', i: ref.i }); if (h.hp <= 0) { h.hp = 0; h.dead = HERO_RESPAWN; S.ev.push({ t: 'down', k: 'h', i: ref.i }); } }
+  else if (ref.k === 'h') { const h = S.heroes[ref.i]; if (!h || h.dead > 0) return; if (h.taunt > 0) dmg *= 1 - (HEROES[h.id].skill.cut || 0); dmg *= 1 - (ROLE_TRAIT[HEROES[h.id].role].cut || 0); h.hp -= dmg; if (chill) h.chill = 2.5; S.ev.push({ t: 'hhurt', i: ref.i }); if (h.hp <= 0) { h.hp = 0; h.dead = HERO_RESPAWN; S.ev.push({ t: 'down', k: 'h', i: ref.i }); } }
   else if (ref.k === 'a') { const a = S.allies.find(a => a.id === ref.id); if (!a) return; a.hp -= dmg; }
   else if (ref.k === 'v') { const v = S.vill.find(v => v.id === ref.id); if (!v) return; v.hp -= dmg; if (v.hp <= 0) { S.vill.splice(S.vill.indexOf(v), 1); S.ev.push({ t: 'vdie', id: v.id, x: v.x, z: v.z }); } }
   else if (ref.k === 'b') { const p = S.plots[ref.p]; if (!p.b) return; p.b.hp -= dmg; p.b.hitT = 0.15; if (p.b.hp <= 0) { kickOut(S, ref.p); S.ruins++; S.ev.push({ t: 'ruin', i: ref.p, type: p.b.type }); p.b = null; } }
@@ -196,6 +208,10 @@ function nightPlan(S) {
   if (S.mode === 'siege') { const last = S.night === S.nights; return wavePlan(S.stage, Math.min(S.night, stageInfo(S.stage).nights)).filter(g => !ENEMIES[g.type].boss).concat(last ? [{ type: 'warlord', n: 1, t0: 0.3, t1: 0.3 }] : []); }
   if (S.mode === 'weekly') { const w = wavePlan(S.stage, 3).map(g => ({ ...g, n: Math.max(1, Math.round(g.n * 0.8)) })); return [{ type: S.wk.boss, n: 1, t0: 0.03, t1: 0.03 }, ...w.map(g => ({ ...g, t0: g.t0 * 0.45, t1: g.t1 * 0.45 })), ...w.map(g => ({ ...g, t0: 0.5 + g.t0 * 0.45, t1: 0.5 + g.t1 * 0.45 }))]; }
   if (S.mode === 'rush') { const Rd = RUSH[S.night - 1]; S.stage = Rd.stage; S.extraK = RUSH_K; return wavePlan(Rd.stage, 1).map(g => ({ ...g, n: Math.max(1, Math.round(g.n * 0.7)) })).concat(Rd.bosses.map((b, i) => ({ type: b, n: 1, t0: 0.12 + i * 0.12, t1: 0.12 + i * 0.12 }))); }
+  if (S.mode === 'daily') { const I = stageInfo(S.stage), nn = Math.min(I.nights, S.night + Math.floor(I.nights / 2)); let w = wavePlan(S.stage, nn).filter(g => !ENEMIES[g.type].boss);
+    if (S.twist === 'swarm') w = w.map(g => ({ ...g, n: g.n * 2 }));
+    if (S.twist === 'bosses') { const C = I.chapter.bosses, b = (S.night === 1 ? C[5] : C[10])[0]; w = w.concat([{ type: b, n: 1, t0: 0.4, t1: 0.4 }]); }
+    return w; }
   return wavePlan(S.stage, S.night);
 }
 export const bossNight = (S) => S.mode === 'weekly' ? [S.wk.boss] : S.mode === 'siege' ? (S.night === S.nights ? ['warlord'] : null) : S.mode === 'rush' ? RUSH[S.night - 1].bosses : S.mode === 'endless' ? endlessBoss(S.night) : (stageInfo(S.stage).boss && S.night === S.nights ? stageInfo(S.stage).boss : null);
@@ -214,8 +230,9 @@ function startNight(S) {
   }
   // elites: the toughest kinds in the queue get promoted
   const cand = S.spawnQ.filter(q => !ENEMIES[q.type].boss && q.type !== 'spider');
-  for (let k = eliteCount(S.mode, S.night, S.diff); k > 0 && cand.length; k--) cand.splice(Math.floor(rnd(S) * cand.length), 1)[0].elite = true;
-  if (S.mode !== 'rush' && S.mode !== 'weekly' && S.night >= 2 && rnd(S) < 0.55) S.spawnQ.push({ type: 'goblin', at: (0.15 + rnd(S) * 0.35) * S.plen, p: Math.floor(rnd(S) * S.paths.length) });
+  for (let k = S.twist === 'giants' ? Math.ceil(cand.length * 0.3) : eliteCount(S.mode, S.night, S.diff); k > 0 && cand.length; k--) cand.splice(Math.floor(rnd(S) * cand.length), 1)[0].elite = true;
+  if (S.twist === 'thieves') for (let g = 0; g < 2; g++) S.spawnQ.push({ type: 'goblin', at: (0.15 + g * 0.35) * S.plen, p: Math.floor(rnd(S) * S.paths.length) });
+  else if (S.mode !== 'rush' && S.mode !== 'weekly' && S.night >= 2 && rnd(S) < 0.55) S.spawnQ.push({ type: 'goblin', at: (0.15 + rnd(S) * 0.35) * S.plen, p: Math.floor(rnd(S) * S.paths.length) });
   S.spawnQ.sort((a, b) => a.at - b.at);
   S.ev.push({ t: 'night', n: S.night, of: S.nights, mode: S.mode, paths: S.paths.slice(), boss: bossNight(S) });
 }
@@ -224,6 +241,7 @@ function spawn(S, type, x, z, elite) {
   const hp = E.hp * D.hp * (E.boss ? Math.pow(I.hpK, 0.75) : E.thief ? Math.pow(I.hpK, 0.6) : I.hpK) * xk * (elite ? ELITE.hp : 1);
   const e = { id: S.nextId++, type, x, z, r: E.r * (elite ? ELITE.r : 1), hp, max: hp, dk: I.dmgK * Math.sqrt(xk) * (elite ? ELITE.dmg : 1), at: rnd(S), tgt: null, rt: rnd(S) * 0.5, slow: 0, hex: 0, burn: 0, taunt: 0, tauntBy: -1, sp: 0, face: Math.atan2(-z, -x), flash: 0, act: 0 };
   if (elite) e.elite = 1;
+  if (S.twist === 'swarm' && !ENEMIES[type].boss) { e.hp = e.max = e.max * 0.5; }
   if (S.mode === 'weekly' && type === S.wk.boss && !S.wk.spawned) { S.wk.spawned = 1; e.hp = e.max = hp * WEEKLY.hp; e.wk = 1; }
   if (E.thief) { e.life = GOBLIN.life; e.ang = Math.atan2(z, x); e.dir = rnd(S) < 0.5 ? 1 : -1; }
   S.en.push(e);
@@ -342,16 +360,16 @@ function stepHeroes(S, dt, L, FR) {
         if (best) { best.hp = Math.min(best.max, best.hp + D.heal * h.dm); h.ht = 3; S.ev.push({ t: 'heal', x: best.x, z: best.z }); h.act = 0.4; }
       }
     }
-    h.at -= dt * h.rk * (S.haste > 0 ? 1.4 : 1) * (h.rage > 0 ? 1 + D.skill.k : 1) * (h.fury > 0 ? 1 + D.skill.rate : 1);
+    h.at -= dt * h.rk * (S.haste > 0 ? 1.4 : 1) * (S.twist === 'haste' ? 1.25 : 1) * (h.rage > 0 ? 1 + D.skill.k : 1) * (h.fury > 0 ? 1 + D.skill.rate : 1);
     if (e && h.at <= 0) {
       const de = dist(h.x, h.z, e.x, e.z);
       if (de <= D.range + e.r + 0.1) {
         h.at = 1 / D.rate; h.face = Math.atan2(e.z - h.z, e.x - h.x);
-        let dmg = D.dmg * h.dm * (h.fury > 0 ? 1 + D.skill.k : 1); if (D.crit && rnd(S) < D.crit) dmg *= 2;
+        let dmg = D.dmg * h.dm * (h.fury > 0 ? 1 + D.skill.k : 1) * (1 + (ROLE_TRAIT[D.role].dmg || 0)); if (D.crit && rnd(S) < D.crit) dmg *= 2;
         if (isMeleeRole(D.role)) {
           let dealt = 0;
           for (const o of S.en) if (o === e || (!THIEF(o) && dist(e.x, e.z, o.x, o.z) < (D.cleave || 0) + o.r)) { const d = o === e ? dmg : dmg * 0.6; hurt(S, o, d, h.id); dealt += d; if (D.poison) { o.poison = 3; o.poisonDps = D.poison * h.dm; } }
-          const stl = (D.steal || 0) + (h.fury > 0 ? D.skill.steal : 0); if (stl) h.hp = Math.min(h.max, h.hp + dealt * stl);
+          const stl = (D.steal || 0) + (h.fury > 0 ? D.skill.steal : 0) + (ROLE_TRAIT[D.role].steal || 0); if (stl) h.hp = Math.min(h.max, h.hp + dealt * stl);
           S.ev.push({ t: 'swing', i, x: e.x, z: e.z });
         } else if (D.role === 'mage') shoot(S, h, e, dmg, h.id === 'ember' || h.id === 'vex' ? 'fire' : h.id === 'elder' ? 'arcane' : 'hex', { splash: D.splash, burn: D.burn || 0, bounce: D.bounce || 0 });
         else if (D.role === 'healer') shoot(S, h, e, dmg, 'holy');
@@ -361,18 +379,18 @@ function stepHeroes(S, dt, L, FR) {
       }
     }
     h.cd -= dt;
-    if (h.cd <= 0) { if (heroSkill(S, h, i, e, L)) { h.cd = D.skill.cd * h.ck; S.ev.push({ t: 'skill', i, id: h.id, name: D.skill.name }); } else h.cd = 0.5; }
+    if (h.cd <= 0) { if (heroSkill(S, h, i, e, L)) { h.cd = D.skill.cd * h.ck * AWAKEN.cd[h.aw || 0]; S.ev.push({ t: 'skill', i, id: h.id, name: D.skill.name }); } else h.cd = 0.5; }
   });
 }
 function heroSkill(S, h, i, e, L) {
-  const D = HEROES[h.id], K = D.skill, m = h.dm;
+  const D = HEROES[h.id], K = D.skill, m = h.dm * AWAKEN.skill[h.aw || 0];
   const near = (x, z, r) => S.en.filter(o => o.hp > 0 && !THIEF(o) && dist(x, z, o.x, o.z) < r + o.r);
   const isBoss = (o) => o && ENEMIES[o.type].boss;
   switch (K.id) {
     case 'whirl': { const t = near(h.x, h.z, K.r); if (t.length < 2 && !isBoss(t[0])) return false; for (const o of t) hurt(S, o, D.dmg * m * K.k, h.id); S.ev.push({ t: 'whirl', i, x: h.x, z: h.z, r: K.r }); return true; }
     case 'volley': { if (!e || dist(h.x, h.z, e.x, e.z) > D.range + 1) return false; const t = near(h.x, h.z, D.range + 1).sort((a, b) => d2(h.x, h.z, a.x, a.z) - d2(h.x, h.z, b.x, b.z)); for (let k = 0; k < K.n; k++) shoot(S, h, t[k % t.length], D.dmg * m, 'arrow', { spd: 18 }); return true; }
     case 'step': { const t = near(h.x, h.z, 5); if (!t.length) return false; const o = t.sort((a, b) => a.hp - b.hp)[0]; h.x = o.x - Math.cos(h.face) * 0.6; h.z = o.z - Math.sin(h.face) * 0.6; hurt(S, o, D.dmg * m * K.k, h.id); S.ev.push({ t: 'blink', i, x: o.x, z: o.z }); return true; }
-    case 'wall': case 'oath': { const t = near(h.x, h.z, K.r); if (t.length < 2 && !isBoss(t[0])) return false; h.taunt = K.dur; for (const o of t) { o.taunt = K.dur; o.tauntBy = i; } S.ev.push({ t: 'oath', i, x: h.x, z: h.z, r: K.r }); return true; }
+    case 'wall': case 'oath': { const t = near(h.x, h.z, K.r); if (t.length < 2 && !isBoss(t[0])) return false; h.taunt = K.dur; for (const o of t) { o.taunt = K.dur; o.tauntBy = i; if (K.k) hurt(S, o, D.dmg * m * K.k, h.id); o.slow = Math.max(o.slow, 1.5); } S.ev.push({ t: 'oath', i, x: h.x, z: h.z, r: K.r }); return true; }
     case 'bless': { const need = S.heroes.some(o => o.dead <= 0 && o.hp < o.max * 0.8) || S.sh.hp < S.sh.max * 0.8 || S.fuel < S.fuelMax - 8; if (!need) return false;
       for (const o of [...S.heroes, S.sh]) if (o.dead <= 0 && dist(h.x, h.z, o.x, o.z) < K.r) o.hp = Math.min(o.max, o.hp + K.heal * m);
       for (const v of S.vill) if (dist(h.x, h.z, v.x, v.z) < K.r) v.hp = Math.min(VILLAGER.hp, v.hp + K.heal);
@@ -383,10 +401,10 @@ function heroSkill(S, h, i, e, L) {
     case 'lore': { if (!e) return false; S.haste = K.dur; S.ev.push({ t: 'lore', i, x: h.x, z: h.z }); return true; }
     case 'meteor': { let best = null, bn = 0; for (const o of S.en) { if (o.hp <= 0 || THIEF(o) || lightAt(L, o.x, o.z) === 0 && dist(h.x, h.z, o.x, o.z) > D.range + 2) continue; const n = near(o.x, o.z, K.r).length + (isBoss(o) ? 4 : 0); if (n > bn) { bn = n; best = o; } } if (!best || bn < 3) return false;
       S.zones.push({ k: 'meteor', x: best.x, z: best.z, r: K.r, t: 0.7, dmg: D.dmg * m * K.k }); S.ev.push({ t: 'meteor', i, x: best.x, z: best.z, r: K.r }); return true; }
-    case 'holy': { const hurtAny = S.heroes.some(o => o.dead <= 0 && o.hp < o.max * 0.75) || S.sh.hp < S.sh.max * 0.75; const und = near(h.x, h.z, K.r).filter(o => UNDEAD.has(o.type)); if (!hurtAny && und.length < 3) return false;
+    case 'holy': { const hurtAny = S.heroes.some(o => o.dead <= 0 && o.hp < o.max * 0.75) || S.sh.hp < S.sh.max * 0.75; const all = near(h.x, h.z, K.r), und = all.filter(o => UNDEAD.has(o.type)); if (!hurtAny && all.length < 3) return false;
       for (const o of [...S.heroes, S.sh]) if (o.dead <= 0) o.hp = Math.min(o.max, o.hp + o.max * K.heal);
-      for (const o of und) hurt(S, o, D.dmg * m * K.k, h.id); S.ev.push({ t: 'holy', i, x: h.x, z: h.z, r: K.r }); return true; }
-    case 'leap': { const t = near(h.x, h.z, 8); if (!t.length) return false; const o = t.sort((a, b) => d2(h.x, h.z, b.x, b.z) - d2(h.x, h.z, a.x, a.z))[0]; h.x = o.x; h.z = o.z;
+      for (const o of all) hurt(S, o, D.dmg * m * (UNDEAD.has(o.type) ? K.k : K.k * 0.5), h.id); S.ev.push({ t: 'holy', i, x: h.x, z: h.z, r: K.r }); return true; }
+    case 'leap': { const t = near(h.x, h.z, 8); if (!t.length) return false; const o = t.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0]; h.x = o.x; h.z = o.z;
       for (const q of near(o.x, o.z, K.r)) hurt(S, q, D.dmg * m * K.k, h.id); S.ev.push({ t: 'leap', i, x: o.x, z: o.z, r: K.r }); return true; }
     case 'raise': { if (!e) return false; for (let k = 0; k < K.n; k++) { const a = h.face + (k - 1) * 0.9; S.allies.push({ id: S.nextId++, x: h.x + Math.cos(a) * 1.2, z: h.z + Math.sin(a) * 1.2, hp: K.hp * m, max: K.hp * m, dmg: K.dmg * m, t: K.dur, at: 0, face: a, owner: i }); } S.ev.push({ t: 'raise', i, x: h.x, z: h.z }); return true; }
     case 'rage': { if (!e || dist(h.x, h.z, e.x, e.z) > 3) return false; h.rage = K.dur; S.ev.push({ t: 'rage', i, x: h.x, z: h.z }); return true; }
@@ -403,9 +421,18 @@ function heroSkill(S, h, i, e, L) {
   }
   return false;
 }
+function stepTroop(S, a, dt) {
+  a.moving = false; const e = nearestEnemy(S, a.x, a.z, a.range ? a.range : 7), hold = e && Math.hypot(e.x, e.z) < 7.5;
+  let tx = a.px, tz = a.pz;
+  if (hold) { a.face = Math.atan2(e.z - a.z, e.x - a.x); const dd = dist(a.x, a.z, e.x, e.z), want = a.range || 0.8 + e.r * 0.5;
+    if (dd <= want) { a.at -= dt; if (a.at <= 0) { a.at = 1; if (a.range) shoot(S, a, e, a.dmg, 'arrow', { spd: 16 }); else hurt(S, e, a.dmg, 'ally'); S.ev.push({ t: 'aattack', id: a.id }); } return; }
+    tx = e.x; tz = e.z; }
+  const dd = dist(a.x, a.z, tx, tz); if (dd > 0.15) { const k = Math.min(2.6 * dt, dd) / dd; a.x += (tx - a.x) * k; a.z += (tz - a.z) * k; a.moving = true; if (!hold) a.face = Math.atan2(tz - a.z, tx - a.x); }
+}
 function stepAllies(S, dt) {
   for (const a of S.allies) {
     a.t -= dt; if (a.t <= 0 || a.hp <= 0) { a.hp = 0; S.ev.push({ t: 'adie', id: a.id, x: a.x, z: a.z }); continue; }
+    if (a.kind === 'troop') { stepTroop(S, a, dt); continue; }
     const e = nearestEnemy(S, a.x, a.z, 9);
     a.moving = false;
     if (e) { const dd = dist(a.x, a.z, e.x, e.z), want = 0.8 + e.r * 0.5; a.face = Math.atan2(e.z - a.z, e.x - a.x);
@@ -479,7 +506,7 @@ function pickTarget(S, e, E) {
   const ag = E.boss ? 3.5 : E.ranged ? E.ranged : 3.0; let best = null, bd = ag * ag;
   const consider = (ref, x, z, bias) => { const dd = d2(e.x, e.z, x, z) * bias; if (dd < bd) { bd = dd; best = ref; } };
   if (S.sh.dead <= 0) consider({ k: 's' }, S.sh.x, S.sh.z, 1);
-  S.heroes.forEach((h, i) => { if (h.dead <= 0) consider({ k: 'h', i }, h.x, h.z, h.taunt > 0 ? 0.4 : 1); });
+  S.heroes.forEach((h, i) => { if (h.dead <= 0) consider({ k: 'h', i }, h.x, h.z, h.taunt > 0 ? 0.4 : ROLE_TRAIT[HEROES[h.id].role].guard || 1); });
   for (const a of S.allies) consider({ k: 'a', id: a.id }, a.x, a.z, 0.9);
   for (const v of S.vill) if (v.st !== 'home') consider({ k: 'v', id: v.id }, v.x, v.z, 0.8);
   S.plots.forEach((p, i) => { if (p.b) consider({ k: 'b', p: i }, PLOTS[i].x, PLOTS[i].z, E.wreck ? 0.35 : 1.1); });
@@ -509,7 +536,7 @@ function stepEnemies(S, dt, L) {
     const T = refPos(S, e.tgt) || { x: 0, z: 0, r: 1.1 };
     const reach = E.ranged && e.tgt.k !== 'f' ? E.ranged : (e.r + T.r + 0.25);
     const dd = dist(e.x, e.z, T.x, T.z);
-    const spd = E.speed * (e.rage ? 1.45 : 1) * (lk > 0 ? (E.boss ? 0.85 : LIGHT_SLOW) : 1) * (e.slow > 0 ? 0.6 : 1) * (e.hex ? 0.55 : 1) * (bram ? 0.6 : 1);
+    const spd = E.speed * (e.rage ? 1.45 : 1) * (S.twist === 'haste' ? 1.35 : 1) * (lk > 0 ? (E.boss ? 0.85 : LIGHT_SLOW) : 1) * (e.slow > 0 ? 0.6 : 1) * (e.hex ? 0.55 : 1) * (bram ? 0.6 : 1);
     e.moving = false;
     if (dd > reach) { const k = Math.min(spd * dt, dd - reach) / dd; e.x += (T.x - e.x) * k; e.z += (T.z - e.z) * k; e.face = Math.atan2(T.z - e.z, T.x - e.x); e.moving = true; }
     else {
@@ -519,9 +546,9 @@ function stepEnemies(S, dt, L) {
       if (E.rate > 0 && e.at <= 0 && e.tgt.k !== 'f') {
         e.at = 1 / (E.rate * (e.rage ? 1.45 : 1)); e.act = 0.4;
         const dmg = E.dmg * D.dmg * e.dk;
-        if (E.ranged) S.shots.push({ x: e.x, z: e.z, tx: T.x, tz: T.z, ref: e.tgt, dmg, k: e.type === 'necro' || e.type === 'caster' ? 'esoul' : 'efire', team: 'e', spd: 9, id: S.nextId++ });
+        if (E.ranged) S.shots.push({ x: e.x, z: e.z, tx: T.x, tz: T.z, ref: e.tgt, dmg, k: e.type === 'necro' || e.type === 'caster' ? 'esoul' : 'efire', team: 'e', spd: 9, id: S.nextId++, splash: E.splash || 0 });
         else if (E.slam) { S.ev.push({ t: 'slam', x: T.x, z: T.z, r: E.slam, chill: !!E.chill }); slamAt(S, T.x, T.z, E.slam, dmg, E.chill); }
-        else hurtRef(S, e.tgt, dmg);
+        else { hurtRef(S, e.tgt, dmg); if (e.tgt.k === 'h') { const th = ROLE_TRAIT[HEROES[S.heroes[e.tgt.i].id].role].thorns; if (th) hurt(S, e, dmg * th, 'thorns', e.tgt.i); } }
         S.ev.push({ t: 'eattack', id: e.id });
       }
     }
@@ -556,7 +583,7 @@ function stepShots(S, dt) {
     const dd = dist(s.x, s.z, s.tx, s.tz), st = s.spd * dt;
     if (dd > st + 0.05) { s.x += (s.tx - s.x) / dd * st; s.z += (s.tz - s.z) / dd * st; keep.push(s); continue; }
     s.x = s.tx; s.z = s.tz;
-    if (s.team === 'e') { hurtRef(S, s.ref, s.dmg); S.ev.push({ t: 'ehit', x: s.x, z: s.z, k: s.k }); continue; }
+    if (s.team === 'e') { if (s.splash) slamAt(S, s.x, s.z, s.splash, s.dmg); else hurtRef(S, s.ref, s.dmg); S.ev.push({ t: 'ehit', x: s.x, z: s.z, k: s.k }); continue; }
     const e = S.en.find(o => o.id === s.tid && o.hp > 0);
     if (s.splash) { for (const o of S.en) if (o.hp > 0 && dist(s.x, s.z, o.x, o.z) < s.splash + o.r) { hurt(S, o, o === e ? s.dmg : s.dmg * 0.6, s.k); if (s.burn) { o.burn = 3; o.burnDps = s.burn; } } }
     else if (e) {

@@ -1,9 +1,9 @@
 // Hollowfire — HTML interface: home hub, campaign, heroes, armory, summon, shop, quests, pass, tribe, HUD and build sheet.
-import { VERSION, HEROES, HERO_IDS, BUILDINGS, BUILD_ORDER, DIFFS, SHAMAN, FEED, SUMMON, UPGRADES, upCost, MAX_LV, MAX_STARS, STAR_COST, heroMul, lvCost, ENEMIES,
-  GEAR_SLOTS, GEAR_RNAME, GEAR_RCOL, GEAR_MAXLV, gearLvCost, gearStats, CHAPTERS, STAGES, stageInfo, recPower, BLESSINGS, RUSH, MODE_UNLOCK, endlessReward, rushReward, WIN_GEMS,
+import { VERSION, HEROES, HERO_IDS, BUILDINGS, BUILD_ORDER, DIFFS, SHAMAN, FEED, SUMMON, UPGRADES, upCost, MAX_LV, MAX_STARS, STAR_COST, heroMul, AWAKEN, awakenK, lvCost, ENEMIES,
+  RARITY, GEAR_SLOTS, GEAR_RNAME, GEAR_RCOL, GEAR_MAXLV, gearLvCost, gearStats, CHAPTERS, STAGES, stageInfo, recPower, BLESSINGS, RUSH, MODE_UNLOCK, endlessReward, rushReward, WIN_GEMS,
   VB, VB_ORDER, VRES, vRate, storeCap, vCapLv, KEEP_STAGE, BUILDER2_GEMS, V_HOURS,
   LORDS, PLOT_KIND, nodePower, nodeReward, WORLD_UNLOCK_KEEP, EMBLEM_BONUS, EVENTS, ISLES,
-  WEEKLY, weeklyBoss, weekEnds, weeklyStage, weeklyTiers,
+  DAILY, dailyReward, WEEKLY, weeklyBoss, weekEnds, weeklyStage, weeklyTiers, BOSS_SHOP, weeklyRivals, RANK_REWARD,
   TROOPS, TROOP_IDS, troopCap, troopK, WALL_PCT, towerDef, HERO_DEF, raidReward, RAID_LOSS,
   SKINS, skinCss,
   SHAMAN_MAX_LV, shamanLvCost, shamanMul, talentPoints, TALENTS, BRANCHES, SKILL2, MASKS, STAFFS, RESPEC_GEMS } from './data.js';
@@ -33,7 +33,7 @@ const SOUL = svgImg(SVG.soul), VILL = svgImg(SVG.vill);
 const BICON = { hut: 'i_chest_wood', torch: 'i_heart', tower: 'i_w_R', totem: 'i_shards', lodge: 'i_wood', well: 'i_gem' };
 const SLOTL = { weapon: 'w', armor: 'a', helm: 'h', charm: 'c' };
 const gearImg = (g) => IMG(`${SLOTL[g.slot]}_${g.rar}`);
-const RW_IMG = { souls: 'souls', gold: 'gold', gems: 'gems', scrolls: 'scrolls', stones: 'stones', xp: 'xp', wood: 'wood', stone: 'stone', food: 'food' };
+const RW_IMG = { medals: 'medals', souls: 'souls', gold: 'gold', gems: 'gems', scrolls: 'scrolls', stones: 'stones', xp: 'xp', wood: 'wood', stone: 'stone', food: 'food' };
 const VIMG = (id) => `assets/ui/v_${id}.png`;
 
 let app = null;
@@ -193,9 +193,10 @@ export function setLoad(p) { const b = $('#hf-lbar'); if (b) b.style.width = Mat
 let chap = 0, mapMode = 'stage';
 function map() {
   const m = app.meta; if (chap === 0) chap = stageInfo(m.stage).c;
-  $('#hf-mtabs').innerHTML = [['stage', 'Campaign'], ['endless', 'Endless'], ['rush', 'Boss Rush'], ['weekly', 'Weekly Boss']].map(([k, n]) => `<button class="${mapMode === k ? 'on' : ''}" data-mm="${k}">${n}${k !== 'stage' && !M.modeOpen(m, k) ? ' ' + SVG.lock.replace('width="22" height="22"', 'width="14" height="14"') : ''}</button>`).join('');
+  $('#hf-mtabs').innerHTML = [['stage', 'Campaign'], ['daily', 'Daily'], ['endless', 'Endless'], ['rush', 'Boss Rush'], ['weekly', 'Weekly Boss']].map(([k, n]) => `<button class="${mapMode === k ? 'on' : ''}" data-mm="${k}">${n}${k !== 'stage' && !M.modeOpen(m, k) ? ' ' + SVG.lock.replace('width="22" height="22"', 'width="14" height="14"') : ''}</button>`).join('');
   $$('#hf-mtabs [data-mm]').forEach(b => b.onclick = () => { const k = b.dataset.mm; if (k !== 'stage' && !M.modeOpen(m, k)) { app.sfx.deny(); toast(`Reach stage ${stageInfo(MODE_UNLOCK[k]).name} to unlock`); return; } app.sfx.tap(); mapMode = k; map(); });
   if (mapMode === 'weekly') return weeklyPanel();
+  if (mapMode === 'daily') return dailyPanel();
   if (mapMode !== 'stage') return modePanel(mapMode);
   $('#hf-chaps').innerHTML = CHAPTERS.map((C, i) => { const n0 = i * 10 + 1, open = m.stage >= n0, st = Array.from({ length: 10 }, (_, k) => M.bestStars(m, n0 + k)).reduce((a, b) => a + b, 0);
     return `<button class="P2 hf-chb" data-c="${i + 1}" style="${chap === i + 1 ? 'border-color:#ffd257;box-shadow:0 0 12px rgba(255,210,90,.5)' : ''};${open ? '' : 'opacity:.5'}"><div class="T" style="font-size:14px">${i + 1}. ${C.name}</div><div class="sub" style="font-size:11px">${open ? `${st}/30 stars` : 'Locked'}</div></button>`; }).join('') +
@@ -214,28 +215,76 @@ function starChestBox(m) {
   return `<button class="P2" id="hf-schest" style="padding:6px 8px;margin-top:auto;display:flex;align-items:center;gap:6px;text-align:left;${ready ? 'border-color:#ffd257;box-shadow:0 0 14px rgba(255,210,90,.6)' : ''}"><img src="${IMG(ready ? 'chest_gold' : 'chest_silver')}" style="width:38px;height:38px;${ready ? 'animation:hfbob 1s infinite' : ''}"><div style="flex:1"><div class="T" style="font-size:13px">${ready ? 'Open chest!' : 'Star chest'}</div><div class="sbar" style="height:12px;margin-top:3px"><i style="width:${Math.min(100, into / M.STAR_CHEST * 100)}%"></i><span style="font-size:9px">${Math.min(tot, need)}/${need}</span></div></div></button>`;
 }
 // ---------- endless nights / boss rush ----------
+function dailyPanel() {
+  const m = app.meta, now = Date.now(), DI = M.dailyInfo(m, now), left = M.dailyLeft(m, now), D = M.dailyState(m, now), R = dailyReward(DI.stage, DAILY.nights, true), H = HEROES[DI.hero];
+  $('#hf-chaps').style.display = 'none';
+  const el = $('#hf-mapv'); el.className = 'map marsh'; const tom = new Date(now); tom.setUTCHours(24, 0, 0, 0);
+  el.innerHTML = `<div class="P" style="position:absolute;inset:6px;padding:8px 12px;display:flex;gap:12px;background:rgba(20,14,40,.9)">
+    <div style="flex:1;display:flex;flex-direction:column;gap:5px;min-width:0">
+      <div class="T" style="font-size:20px">Daily Dungeon: <span style="color:#7dffea">${DI.twist.name}</span></div>
+      <div class="sub" style="font-size:12px">${DI.twist.desc} Survive ${DAILY.nights} nights at stage ${stageInfo(DI.stage).name} strength. A new twist and featured hero in <b>${dur((tom - now) / 1000)}</b>.</div>
+      <div class="hf-wkstats"><div><div class="sub">Tries</div><b>${left}/${DAILY.tries + D.extra}</b></div><div><div class="sub">Team power</div><b>${fmt(M.teamPower(m))}</b></div><div><div class="sub">Rec</div><b>${fmt(recPower(DI.stage))}</b></div></div>
+      <div class="sub">Win: ${I('shards')}${R.shards} ${H.name} shards, ${I('gold')}${fmt(R.gold)}, ${I('gems')}${R.gems}${R.gear ? ', gear' : ''} (less if you fall)</div>
+      <div style="display:flex;gap:6px;align-items:center;margin-top:auto">${left > 0 ? '<button class="B r" id="hf-dygo">Enter</button>' : `<button class="B p sm" id="hf-dybuy">Extra try ${I('gems')}${M.DAILY_TRY_GEMS}</button>`}</div>
+    </div>
+    <div class="hf-dyhero"><div class="sub">Today's hero</div><img src="${BODY(DI.hero)}"><b class="T">${H.name}</b><span class="rar" style="color:${RARITY[H.rar].color}">${H.rar}</span><span class="sub" style="font-size:11px">${m.heroes[DI.hero] ? `You have ${m.heroes[DI.hero].shards} shards` : 'Collect shards to unlock'}</span></div></div>`;
+  const go = $('#hf-dygo'); if (go) go.onclick = () => { app.sfx.tap(); app.startDaily(); };
+  const buy = $('#hf-dybuy'); if (buy) buy.onclick = () => confirmIt('Extra try?', 'Buy one more Daily Dungeon try for today?', { gems: M.DAILY_TRY_GEMS }, () => { if (!M.dailyBuyTry(m)) { app.sfx.deny(); toast(`Need ${M.DAILY_TRY_GEMS} gems`); return; } app.sfx.buy(); app.saveMeta(); curs(); dailyPanel(); });
+}
+export function endDaily(S, res) {
+  openModal('end', `${res.won ? '<div class="rays" style="inset:-30%"></div>' : ''}<div style="text-align:center;min-width:min(520px,80vw)">
+    <div class="sub">Daily Dungeon: ${DAILY.twists.find(t => t.id === S.twist).name}</div>
+    <div class="T" style="font-size:30px;color:${res.won ? '#ffd257' : '#b9b2d6'}">${res.won ? 'Dungeon cleared!' : `Fell on night ${res.nights + 1}`}</div>
+    <div class="rw" style="margin:10px 0">${res.rw.map((x, i) => `<div class="rwi" style="animation-delay:${i * 0.08}s">${x.k === 'gear' ? `<img src="${gearImg(x.g)}">` : x.k === 'shards' ? `<img src="${PORT(x.id)}" style="border-radius:10px">` : `<img src="${IMG(RW_IMG[x.k] || x.k)}">`}<b>${x.k === 'gear' ? GEAR_RNAME[x.g.rar] : (x.k === 'shards' ? 'x' : '') + fmt(x.n)}</b></div>`).join('')}</div>
+    <div style="display:flex;gap:10px;justify-content:center"><button class="B x sm" id="hf-eh">Home</button><button class="B sm" id="hf-edy">Daily</button></div></div>`, '');
+  $('#hf-mend .xb').style.display = 'none';
+  const close = () => $('#hf-mend').classList.remove('on');
+  $('#hf-eh').onclick = () => { app.sfx.tap(); close(); app.toHome(); };
+  $('#hf-edy').onclick = () => { app.sfx.tap(); close(); app.toHome(); mapMode = 'daily'; show('map'); };
+}
+const MYTH = (i) => i < 5 ? WEEKLY.names[i] : `Mythic ${['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][i - 5] || i - 4}`;
 function weeklyPanel() {
-  const m = app.meta, now = Date.now(), boss = weeklyBoss(now), st = weeklyStage(m.stage), T = weeklyTiers(boss, st), W = M.weeklyState(m, now), left = M.weeklyTriesLeft(m, now);
+  const m = app.meta, now = Date.now(), boss = weeklyBoss(now), W = M.weeklyState(m, now), st = weeklyStage(m.stage), T = W.T || weeklyTiers(boss, st), left = M.weeklyTriesLeft(m, now);
+  const rank = W.best > 0 ? M.weeklyRank(W.week, T, W.best) : 0, show = Math.max(5, W.claimed + 1);
   $('#hf-chaps').style.display = 'none';
   const el = $('#hf-mapv'); el.className = 'map grave';
-  el.innerHTML = `<div class="P" style="position:absolute;inset:6px;padding:10px 12px;display:flex;gap:12px;background:rgba(20,14,40,.9)">
-    <div style="flex:1;display:flex;flex-direction:column;gap:6px;min-width:0">
-      <div class="T" style="font-size:22px">Weekly Boss: <span style="color:#ff8a7a">${ENEMIES[boss].name}</span></div>
-      <div class="sub" style="font-size:12px">One long night against a giant ${ENEMIES[boss].name} (${WEEKLY.hp}x health) and its army. Deal as much damage as you can in ${Math.round(WEEKLY.len / 60 * 10) / 10} minutes. Each damage tier pays once a week. New boss in <b id="hf-wkt">${dur((weekEnds(now) - now) / 1000)}</b>.</div>
-      <div style="display:flex;gap:14px;align-items:center"><div><div class="sub">Best this week</div><div class="T" style="font-size:20px;color:#ffd257">${fmt(Math.round(W.best))}</div></div><div><div class="sub">Tries today</div><div class="T" style="font-size:20px">${left} / ${WEEKLY.tries + W.extra}</div></div><div><div class="sub">Team power</div><div class="pow">${fmt(M.teamPower(m))}</div></div></div>
-      <div style="display:flex;gap:8px;align-items:center;margin-top:auto">${left > 0 ? `<button class="B r" id="hf-wkgo">Fight</button>` : `<button class="B p" id="hf-wkbuy">Extra try ${I('gems')}${M.WEEKLY_TRY_GEMS}</button>`}<span class="sub" style="font-size:11px">Stage ${stageInfo(st).name} strength</span></div>
+  el.innerHTML = `<div class="P" style="position:absolute;inset:6px;padding:8px 12px;display:flex;gap:12px;background:rgba(20,14,40,.9)">
+    <div style="flex:1;display:flex;flex-direction:column;gap:5px;min-width:0">
+      <div class="T" style="font-size:20px">Weekly Boss: <span style="color:#ff8a7a">${ENEMIES[boss].name}</span></div>
+      <div class="sub" style="font-size:11px">One long night vs a giant ${ENEMIES[boss].name} (${WEEKLY.hp}x health) and its army: deal as much damage as you can in ${Math.round(WEEKLY.len / 60 * 10) / 10} min. Every try pays Boss Medals; tiers pay once a week; your best sets your rank. New boss in <b id="hf-wkt">${dur((weekEnds(now) - now) / 1000)}</b>.</div>
+      ${W.last && !W.last.seen ? `<div class="hf-wklast">Last week: rank <b>#${W.last.rank}</b> of 51 · paid ${I('gems')}${W.last.rw.gems} ${I('medals')}${W.last.rw.medals}</div>` : ''}
+      <div class="hf-wkstats"><div><div class="sub">Best</div><b>${fmt(Math.round(W.best))}</b></div><div><div class="sub">Rank</div><b>${rank ? '#' + rank : '-'}</b></div><div><div class="sub">Tries</div><b>${left}/${WEEKLY.tries + W.extra}</b></div><div><div class="sub">Medals</div><b>${I('medals')}${fmt(m.medals || 0)}</b></div></div>
+      <div style="display:flex;gap:6px;align-items:center;margin-top:auto;flex-wrap:wrap">${left > 0 ? `<button class="B r" id="hf-wkgo">Fight</button>` : `<button class="B p sm" id="hf-wkbuy">Extra try ${I('gems')}${M.WEEKLY_TRY_GEMS}</button>`}<button class="B o sm" id="hf-wkshop">Boss Shop</button><button class="B sm" id="hf-wkriv">Rivals</button></div>
     </div>
-    <div class="hf-wktiers">${WEEKLY.names.map((nm, i) => { const got = W.claimed > i, R = WEEKLY.rewards[i];
-      return `<div class="hf-wkt ${got ? 'got' : ''}"><b>${nm}</b><span class="sub">${fmt(T[i])} dmg</span><span class="hf-wkr">${Object.entries(R).map(([k, n]) => `${I(k)}${fmt(n)}`).join(' ')}</span>${got ? '<span class="hf-wkok">Done</span>' : ''}</div>`; }).join('')}</div></div>`;
+    <div class="hf-wktiers">${Array.from({ length: show }, (_, i) => { const got = W.claimed > i, need = M.tierNeed(T, i), R = i < 5 ? WEEKLY.rewards[i] : { gems: 80, medals: 15 };
+      return `<div class="hf-wkt ${got ? 'got' : ''} ${i >= 5 ? 'myth' : ''}"><b>${MYTH(i)}</b><span class="sub">${fmt(need)} dmg</span><span class="hf-wkr">${Object.entries(R).map(([k, n]) => `${I(k)}${fmt(n)}`).join(' ')}</span>${got ? '<span class="hf-wkok">Done</span>' : ''}</div>`; }).join('')}</div></div>`;
+  if (W.last && !W.last.seen) { W.last.seen = true; app.saveMeta(); }
   const go = $('#hf-wkgo'); if (go) go.onclick = () => { app.sfx.tap(); app.startWeekly(); };
   const buy = $('#hf-wkbuy'); if (buy) buy.onclick = () => gemCheck(M.WEEKLY_TRY_GEMS, 'Extra try?', 'Buy one more Weekly Boss try for today?', () => { if (!M.weeklyBuyTry(m)) { app.sfx.deny(); toast(`Need ${M.WEEKLY_TRY_GEMS} gems`); return; } app.sfx.buy(); app.saveMeta(); curs(); weeklyPanel(); });
+  $('#hf-wkshop').onclick = () => { app.sfx.tap(); bossShop(); };
+  $('#hf-wkriv').onclick = () => { app.sfx.tap(); rivals(T, W); };
+}
+function bossShop() {
+  const m = app.meta, W = M.weeklyState(m);
+  openModal('sites', `<div class="hf-sitesw"><div style="display:flex;justify-content:space-between;align-items:center"><span class="sub">Spend Boss Medals. Limits reset every Monday.</span><span class="pill"><img src="${IMG('medals')}">${fmt(m.medals || 0)}</span></div>
+    <div class="hf-bshop">${BOSS_SHOP.map(it => { const n = W.shop[it.id] || 0, out = n >= it.limit, k = Object.keys(it.give)[0];
+      return `<div class="hf-bsi ${out ? 'out' : ''}"><img src="${IMG(k === 'skinTokens' ? 'gems' : k === 'gear' ? 'chest_gold' : RW_IMG[k] || k)}"><b>${it.name}</b><span class="sub" style="font-size:10px">${it.desc || `${it.limit - n} left this week`}</span><button class="B ${out ? 'x' : (m.medals || 0) >= it.cost ? 'g' : 'off'} sm" data-bs="${it.id}">${out ? 'Sold out' : `${I('medals')}${it.cost}`}</button></div>`; }).join('')}</div></div>`, 'Boss Shop');
+  $$('#hf-msites [data-bs]').forEach(b => b.onclick = () => { const it = BOSS_SHOP.find(x => x.id === b.dataset.bs);
+    if ((W.shop[it.id] || 0) >= it.limit) return; if ((m.medals || 0) < it.cost) { app.sfx.deny(); toast('Not enough medals: fight the weekly boss to earn more'); return; }
+    confirmIt('Buy?', `Buy <b>${it.name}</b> for ${it.cost} Boss Medals?`, null, () => { const out = M.bossShopBuy(m, it.id); if (!out) { app.sfx.deny(); return; } app.sfx.buy(); app.saveMeta(); curs(); closeModal('sites'); if (out[0] && out[0].k === 'skin') toast('Skin Coupon: your next hero skin is free'); else rewards(out, it.name); if (cur === 'map') weeklyPanel(); }); });
+}
+function rivals(T, W) {
+  const L = weeklyRivals(W.week, T), me = { name: 'You', dmg: Math.round(W.best), me: true }, all = [...L, me].sort((a, b) => b.dmg - a.dmg), myI = all.indexOf(me);
+  const row = (r, i) => `<div class="hf-rv ${r.me ? 'me' : ''}"><b>#${i + 1}</b><span>${r.name}</span><span class="sub">${fmt(r.dmg)}</span></div>`;
+  const top = all.slice(0, 10).map(row).join(''), near = myI >= 10 ? '<div class="sub" style="text-align:center">…</div>' + all.slice(Math.max(10, myI - 2), myI + 3).map((r, k) => row(r, Math.max(10, myI - 2) + k)).join('') : '';
+  openModal('sites', `<div class="hf-sitesw"><div class="sub">This week's best damage vs 50 rivals. Ranks pay out on Monday: #1 ${I('gems')}${RANK_REWARD(1).gems}, top 3 ${I('gems')}${RANK_REWARD(2).gems}, top 10 ${I('gems')}${RANK_REWARD(5).gems}, top 25 ${I('gems')}${RANK_REWARD(20).gems}, others ${I('gems')}${RANK_REWARD(40).gems} (plus medals).</div><div class="hf-slist">${top}${near}</div></div>`, 'Rivals');
 }
 export function endWeekly(S, res) {
-  const T = res.tiers, next = T.find(t => res.dmg < t);
+  const T = res.tiers;
   openModal('end', `${res.newTiers ? '<div class="rays" style="inset:-30%"></div>' : ''}<div style="text-align:center;min-width:min(520px,80vw)">
     <div class="sub">Weekly Boss: ${ENEMIES[S.wk.boss].name}</div>
     <div class="T" style="font-size:30px;color:#ffd257">${fmt(Math.round(res.dmg))} damage</div>
-    <div class="sub">${res.tier ? `${WEEKLY.names[res.tier - 1]} tier reached` : 'No tier yet'}${res.newTiers ? ` · ${res.newTiers} new tier${res.newTiers > 1 ? 's' : ''} paid out!` : ''}${next ? ` · next tier at ${fmt(next)}` : ' · all tiers done this week'}${res.record ? ' · best this week!' : ''}</div>
+    <div class="sub">Rank <b>#${res.rank}</b> · ${res.tier ? `${MYTH(res.tier - 1)} tier reached` : 'No tier yet'}${res.newTiers ? ` · ${res.newTiers} new tier${res.newTiers > 1 ? 's' : ''} paid out!` : ''} · next tier at ${fmt(M.tierNeed(T, res.tier))}${res.record ? ' · best this week!' : ''}</div>
     <div class="rw" style="margin:10px 0">${res.rw.map((x, i) => `<div class="rwi" style="animation-delay:${i * 0.08}s">${x.k === 'gear' ? `<img src="${gearImg(x.g)}">` : `<img src="${IMG(RW_IMG[x.k] || x.k)}">`}<b>${x.k === 'gear' ? GEAR_RNAME[x.g.rar] : fmt(x.n)}</b></div>`).join('')}</div>
     <div style="display:flex;gap:10px;justify-content:center"><button class="B x sm" id="hf-eh">Home</button><button class="B sm" id="hf-ewk">Weekly Boss</button></div></div>`, '');
   $('#hf-mend .xb').style.display = 'none';
@@ -302,7 +351,7 @@ function pickTeam(n, back) {
 // ---------- heroes ----------
 const heroCard = (id, o = {}) => { const D = HEROES[id], own = app.meta.heroes[id];
   return `<button class="card ${D.rar} ${own ? '' : 'lock'} ${o.sel ? 'sel' : ''}" data-id="${id}"><img src="${PORT(id)}" style="${SKF(id)}"><span class="rr" style="color:${D.rar === 'SSR' ? '#ffd257' : D.rar === 'SR' ? '#e0a8ff' : '#a8d4ff'}">${D.rar}</span>${own ? `<span class="lv">Lv ${own.lv}</span>` : ''}${o.pick ? `<span class="pick">${o.pick}</span>` : ''}${o.badge ? '<span class="badge">!</span>' : ''}
-  <div class="nb"><div class="nm">${D.name}</div>${own ? `<div class="stars">${Array.from({ length: MAX_STARS }, (_, i) => `<i class="star ${i < own.stars ? 'on' : ''}"></i>`).join('')}</div>${own.stars < MAX_STARS ? `<div class="hf-csh ${own.shards >= STAR_COST[own.stars] ? 'ok' : ''}">${own.shards}/${STAR_COST[own.stars]}</div>` : ''}` : '<div class="sub" style="font-size:10px">Not found</div>'}${o.power && own ? `<div style="font-size:11px;color:#ffd257">${fmt(M.power(app.meta, id))}</div>` : ''}</div></button>`; };
+  <div class="nb"><div class="nm">${D.name}</div>${own ? `<div class="stars">${Array.from({ length: MAX_STARS }, (_, i) => `<i class="star ${i < own.stars ? 'on' : ''}"></i>`).join('')}</div>${own.aw ? `<div class="hf-cawk">${'I'.repeat(own.aw)}</div>` : ''}${own.stars < MAX_STARS ? `<div class="hf-csh ${own.shards >= STAR_COST[own.stars] ? 'ok' : ''}">${own.shards}/${STAR_COST[own.stars]}</div>` : ''}` : '<div class="sub" style="font-size:10px">Not found</div>'}${o.power && own ? `<div style="font-size:11px;color:#ffd257">${fmt(M.power(app.meta, id))}</div>` : ''}</div></button>`; };
 let selHero = 'bran';
 function heroes() {
   const m = app.meta; if (!m.heroes[selHero]) selHero = Object.keys(m.heroes)[0];
@@ -314,7 +363,8 @@ function heroes() {
 function heroDetail() {
   const m = app.meta, id = selHero, D = HEROES[id], own = m.heroes[id], gm = M.gearMods(m, id);
   if (own && m.newHeroes.includes(id)) { m.newHeroes = m.newHeroes.filter(x => x !== id); app.saveMeta(); }
-  const mul = own ? heroMul(own.lv, own.stars) : 1, nmul = own ? heroMul(Math.min(MAX_LV, own.lv + 1), own.stars) : 1;
+  const awk = own ? awakenK(own.aw) : 1, mul = own ? heroMul(own.lv, own.stars) * awk : 1, nmul = own ? heroMul(Math.min(MAX_LV, own.lv + 1), own.stars) * awk : 1;
+  const aw = own ? own.aw || 0 : 0, maxS = own && own.stars >= MAX_STARS, awNeed = maxS && aw < AWAKEN.max ? AWAKEN.shards[aw] : 0;
   const role = { melee: 'Melee', ranged: 'Ranged', healer: 'Healer', mage: 'Mage', tank: 'Tank', summoner: 'Summoner' }[D.role];
   const need = own && own.stars < MAX_STARS ? STAR_COST[own.stars] : 0;
   $('#hf-hdet').innerHTML = `<div class="art"><img src="${BODY(id)}" style="${own ? SKF(id) : 'filter:brightness(0) opacity(.55)'}">${own ? `<button class="B sm p hf-skb" id="hf-skins">Skins${own.skin ? ': ' + SKINS[own.skin].name : ''}</button>` : ''}</div><div class="info">
@@ -324,11 +374,14 @@ function heroDetail() {
     <div class="stat"><span>Health</span><b>${fmt(D.hp * mul * (1 + gm.hp / 100))}${own.lv < MAX_LV ? ` <span style="color:#8cf05a">+${fmt(D.hp * (nmul - mul) * (1 + gm.hp / 100))}</span>` : ''}</b></div>
     <div class="stat"><span>Damage</span><b>${fmt(D.dmg * mul * (1 + gm.dmg / 100))}${own.lv < MAX_LV ? ` <span style="color:#8cf05a">+${fmt(D.dmg * (nmul - mul) * (1 + gm.dmg / 100))}</span>` : ''}</b></div>
     <div class="slots">${Object.keys(GEAR_SLOTS).map(s => { const g = m.gear.find(x => x.eq === id && x.slot === s); return `<button class="gslot ${g ? 'gt g' + g.rar : ''}" data-slot="${s}" style="${g ? 'border-style:solid' : ''}">${g ? `<img src="${gearImg(g)}"><span class="gl">${g.lv}</span>` : `<img src="${IMG(SLOTL[s] + '_C')}" style="opacity:.25">`}</button>`; }).join('')}</div>
-    <div class="hf-shrow"><img src="${IMG('shards')}"><div class="sbar"><i style="width:${need ? Math.min(100, own.shards / need * 100) : 100}%;${need && own.shards >= need ? 'background:linear-gradient(#c8ff8a,#5ac83a)' : ''}"></i><span>${own.stars >= MAX_STARS ? `Max stars · ${own.shards} shards` : `${own.shards} / ${need} shards`}</span></div></div>
-    <div class="hf-hbtns"><button class="B ${M.canLevel(m, id) ? 'g' : 'off'} sm" id="hf-lv">${own.lv >= MAX_LV ? 'Max level' : `Level ${I('gold')}${fmt(lvCost(own.lv))}`}</button><button class="B ${M.canStar(m, id) ? 'p' : 'off'} sm" id="hf-st">${own.stars >= MAX_STARS ? 'Max stars' : 'Star up'}</button></div>
-    <div class="skill"><b>${D.skill.name}</b> (${D.skill.cd} s): ${D.skill.desc}</div>` : `<div class="skill"><b>${D.skill.name}</b>: ${D.skill.desc}</div><div class="sub">Summon this hero at the Spirit Altar, or collect shards from chests and deals.</div><button class="B o sm" data-go2="summon">Go to the Altar</button>`}</div>`;
+    <div class="hf-shrow"><img src="${IMG('shards')}"><div class="sbar ${maxS ? 'aw' : ''}"><i style="width:${need || awNeed ? Math.min(100, own.shards / (need || awNeed) * 100) : 100}%;${(need && own.shards >= need) || (awNeed && own.shards >= awNeed) ? 'background:linear-gradient(#c8ff8a,#5ac83a)' : ''}"></i><span>${!maxS ? `${own.shards} / ${need} shards` : awNeed ? `Awaken ${aw + 1}: ${own.shards} / ${awNeed} shards` : `Fully awakened · ${own.shards} shards`}</span></div></div>
+    <div class="hf-hbtns"><button class="B ${M.canLevel(m, id) ? 'g' : 'off'} sm" id="hf-lv">${own.lv >= MAX_LV ? 'Max level' : `Level ${I('gold')}${fmt(lvCost(own.lv))}`}</button>${maxS ? `<button class="B ${!M.awakenCan(m, id) ? 'p' : 'off'} sm" id="hf-aw">${aw >= AWAKEN.max ? 'Awakened' : 'Awaken'}</button>` : `<button class="B ${M.canStar(m, id) ? 'p' : 'off'} sm" id="hf-st">Star up</button>`}</div>
+    <div class="skill"><b>${D.skill.name}${aw ? ` <span class="hf-awk">Awakened ${'I'.repeat(aw)}</span>` : ''}</b> (${+(D.skill.cd * AWAKEN.cd[aw]).toFixed(1)} s): ${D.skill.desc}${aw ? ` <span style="color:#8cf05a">Skill effect +${Math.round((AWAKEN.skill[aw] - 1) * 100)}%.</span>` : maxS ? ` <span class="sub">Awaken for a stronger skill.</span>` : ''}</div>` : `<div class="skill"><b>${D.skill.name}</b>: ${D.skill.desc}</div><div class="sub">Summon this hero at the Spirit Altar, or collect shards from chests and deals.</div><button class="B o sm" data-go2="summon">Go to the Altar</button>`}</div>`;
   const lv = $('#hf-lv'), st = $('#hf-st');
   if (lv) lv.onclick = () => { if (M.levelUp(m, id)) { app.sfx.buy(); app.saveMeta(); heroes(); curs(); flash('#hf-hdet .art'); } else { app.sfx.deny(); toast(own.lv >= MAX_LV ? 'Max level' : 'Not enough gold'); } };
+  const awb = $('#hf-aw');
+  if (awb) awb.onclick = () => { const why = M.awakenCan(m, id); if (why) { app.sfx.deny(); toast(why); return; }
+    confirmIt(`Awaken ${D.name}?`, `Level ${aw + 1} of ${AWAKEN.max}: +8% health and damage${aw === 0 ? ', skill +30% and 20% shorter cooldown' : aw === 2 ? ', skill +20% more' : ''}. This cannot be undone.`, { gold: AWAKEN.gold[aw] }, () => { if (M.awaken(m, id)) { app.sfx.ssr(); app.saveMeta(); heroes(); curs(); flash('#hf-hdet .art'); } }, { yes: 'Awaken', note: `Uses ${AWAKEN.shards[aw]} ${D.name} shards.` }); };
   if (st) st.onclick = () => { if (M.starUp(m, id)) { app.sfx.ssr(); app.saveMeta(); heroes(); flash('#hf-hdet .art'); } else { app.sfx.deny(); toast('Not enough shards'); } };
   $$('#hf-hdet [data-slot]').forEach(b => b.onclick = () => { app.sfx.tap(); pickGear(id, b.dataset.slot); });
   const skb = $('#hf-skins'); if (skb) skb.onclick = () => { app.sfx.tap(); skinPick(id); };
@@ -341,13 +394,14 @@ function skinPick(id) {
     return `<button class="hf-skc ${sel === (k || null) ? 'on' : ''}" data-sk="${k || ''}"><img src="${BODY(id)}" style="${k ? `filter:${skinCss(k)}` : ''}"><b>${K ? K.name : 'Classic'}</b><span class="hf-skp">${worn ? 'Worn' : o ? 'Owned' : `${I('gems')}${K.gems}`}</span></button>`; };
   const ret = sel && own && M.skinReturnable(m, id, sel, now);
   openModal('pick', `<div class="hf-skw"><div class="hf-skprev"><img src="${BODY(id)}" style="${sel ? `filter:${skinCss(sel)}` : ''}"><b class="T">${S ? S.name : 'Classic'}</b><span class="sub">${S ? `+${S.bonus}% health & damage` : 'No bonus'}</span>
-      ${(h.skin || null) === sel ? '<span class="hf-skp">Worn</span>' : own ? '<button class="B g sm" id="hf-skwear">Wear</button>' : `<button class="B p sm" id="hf-skbuy">Buy ${I('gems')}${S.gems}</button>`}
+      ${(h.skin || null) === sel ? '<span class="hf-skp">Worn</span>' : own ? '<button class="B g sm" id="hf-skwear">Wear</button>' : `<button class="B p sm" id="hf-skbuy">Buy ${I('gems')}${S.gems}</button>${m.skinTokens > 0 ? `<button class="B o sm" id="hf-skcp">Use coupon (${m.skinTokens})</button>` : ''}`}
       ${ret ? `<button class="B x sm" id="hf-skret">Return (+${S.gems})</button><span class="sub" style="font-size:10px">Refund for ${dur(ret / 1000)}</span>` : ''}</div>
     <div class="hf-skg">${[null, ...Object.keys(SKINS)].map(card).join('')}</div></div>`, `Skins: ${HEROES[id].name}`);
   $$('#hf-mpick [data-sk]').forEach(b => b.onclick = () => { app.sfx.tap(); skinSel[id] = b.dataset.sk || null; skinPick(id); });
   const wear = $('#hf-skwear'); if (wear) wear.onclick = () => { M.wearSkin(m, id, sel); app.sfx.tap(); app.saveMeta(); skinPick(id); heroes(); };
   const buy = $('#hf-skbuy'); if (buy) buy.onclick = () => confirmIt('Buy skin?', `Buy the <b>${S.name}</b> skin for <b>${HEROES[id].name}</b>? You can return it within 24 hours.`, { gems: S.gems }, () => {
     if (!M.buySkin(m, id, sel, Date.now())) { app.sfx.deny(); toast(`Need ${S.gems} gems`); return; } app.sfx.ssr(); app.saveMeta(); curs(); skinPick(id); heroes(); });
+  const cp = $('#hf-skcp'); if (cp) cp.onclick = () => confirmIt('Use coupon?', `Use a Skin Coupon on the <b>${S.name}</b> skin for <b>${HEROES[id].name}</b>? Coupons can't be returned.`, null, () => { if (!M.buySkin(m, id, sel, Date.now(), true)) { app.sfx.deny(); return; } app.sfx.ssr(); app.saveMeta(); skinPick(id); heroes(); }, { yes: 'Use coupon' });
   const rt = $('#hf-skret'); if (rt) rt.onclick = () => confirmIt('Return skin?', `Return the <b>${S.name}</b> skin of ${HEROES[id].name} and get your gems back?`, null, () => {
     const g = M.returnSkin(m, id, sel, Date.now()); if (!g) { app.sfx.deny(); toast('Too late to return it'); return; } app.sfx.buy(); app.saveMeta(); curs(); toast(`Returned: +${g} gems`); skinPick(id); heroes(); }, { yes: 'Return' });
 }

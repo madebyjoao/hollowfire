@@ -14,7 +14,7 @@ await p.goto('http://localhost:8124/index.html'); await p.waitForFunction(() => 
 await p.waitForSelector('#hf-mlogin.on', { timeout: 15000 }).catch(() => {}); await p.waitForTimeout(400);
 await p.evaluate(() => { document.querySelectorAll('.M.on').forEach(x => x.classList.remove('on')); window.__hf.UI.show('map'); }); await p.waitForTimeout(500);
 const tabs = await p.$$eval('#hf-chaps [data-c]', a => a.map(e => { const r = e.getBoundingClientRect(); return [e.textContent.slice(0, 12), Math.round(r.bottom)]; })); console.log('chapters', JSON.stringify(tabs), 'height', vp.height);
-if (tabs.length !== 4 || tabs.some(t => t[1] > vp.height)) { errors++; console.log('chapter tabs do not fit'); }
+if (tabs.length !== 5 || tabs.some(t => t[1] > vp.height)) { errors++; console.log('chapter tabs do not fit'); }
 await p.tap('#hf-chaps [data-c="4"]'); await p.waitForTimeout(400); await p.screenshot({ path: `${OUT}/ch4_map_${SIZE}.png` });
 for (const st of [35, 40]) {
   await p.evaluate((st) => window.__hf.app.startStage(st, 'normal'), st); await p.waitForTimeout(7000);

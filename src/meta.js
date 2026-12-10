@@ -1,11 +1,11 @@
 // Hollowfire — the player's lasting progress (pure logic + localStorage). Saves must survive every update:
 // only add fields, and migrate older saves in load(). Everything is bought with in-game currency only.
-import { HEROES, HERO_IDS, SUMMON, MAX_LV, MAX_STARS, STAR_COST, DUPE_SHARDS, lvCost, UPGRADES, upCost, heroPower, GEAR_SLOTS, GEAR_RAR, GEAR_MAXLV, gearLvCost, gearStats,
+import { AWAKEN, HEROES, HERO_IDS, SUMMON, MAX_LV, MAX_STARS, STAR_COST, DUPE_SHARDS, lvCost, UPGRADES, upCost, heroPower, GEAR_SLOTS, GEAR_RAR, GEAR_MAXLV, gearLvCost, gearStats,
   STAGES, stageInfo, stageReward, recPower, endlessReward, rushReward, MODE_UNLOCK, runResources, DIFFS,
   VB, VB_ORDER, VRES, vCost, vTime, vCapLv, storeCap, vRate, V_HOURS, SPEEDUP_GEMS, BUILDER2_GEMS, KEEP_STAGE,
   SHAMAN_MAX_LV, shamanLvCost, talentPoints, TALENTS, SKILL2, MASKS, STAFFS, RESPEC_GEMS,
   LORDS, PLOT_KIND, WORLD_UNLOCK_KEEP, worldReach, marchSlots, marchTime, LAIR_RESPAWN, RUIN_RESPAWN, genWorld, genIsle, ISLES, EVENTS, EVENT_GAP, EVENT_MAX, eventLv, nodeStage, nodePower, winChance, nodeReward, plotRate, fortGold, EMBLEM_BONUS,
-  WEEKLY, weekNo, weeklyBoss, weeklyStage, weeklyTiers, SKINS, TROOPS, TROOP_IDS, troopCap, troopK, WALL_PCT, towerDef, HERO_DEF, RAID_FIRST, RAID_GAP, raidWarn, raidLords, raidPower, RAID_LOSS, raidReward } from './data.js';
+  DAILY, dailyTwist, dailyStage, dailyHero, dailyReward, WEEKLY, weekNo, weeklyBoss, weeklyStage, weeklyTiers, mythicNeed, MYTHIC_REWARD, medalsFor, BOSS_SHOP, weeklyRivals, RANK_REWARD, SKINS, TROOPS, TROOP_IDS, troopCap, troopK, WALL_PCT, towerDef, HERO_DEF, RAID_FIRST, RAID_GAP, raidWarn, raidLords, raidPower, RAID_LOSS, raidReward } from './data.js';
 
 export const META_KEY = 'hollowfire.meta.v1', RUN_KEY = 'hollowfire.run.v1';
 const today = (now = Date.now()) => { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -115,11 +115,13 @@ export function heroGear(m, id) { return m.gear.filter(g => g.eq === id); }
 export function gearMods(m, id) { const o = { dmg: 0, hp: 0, rate: 0, cd: 0 }; for (const g of heroGear(m, id)) { const s = gearStats(g); for (const k in o) o[k] += s[k]; } const kb = 2 * (vLv(m, 'keep') - 1) + EMBLEM_BONUS * Object.values((m.world && m.world.lords) || {}).filter(Boolean).length; o.dmg += kb; o.hp += kb; const sk = m.heroes[id] && SKINS[m.heroes[id].skin]; if (sk) { o.dmg += sk.bonus; o.hp += sk.bonus; } return o; }
 export const vLv = (m, id) => (m.village && m.village.b[id]) || 0;
 export const heroLvCost = (m, lv) => Math.round(lvCost(lv) * (1 - 0.03 * vLv(m, 'tavern')));
-export function power(m, id) { const h = m.heroes[id]; return h ? heroPower(id, h.lv, h.stars, gearMods(m, id)) : 0; }
+export function power(m, id) { const h = m.heroes[id]; return h ? heroPower(id, h.lv, h.stars, gearMods(m, id), h.aw || 0) : 0; }
+export function awakenCan(m, id) { const h = m.heroes[id]; if (!h) return 'Not owned'; if (h.stars < MAX_STARS) return `Reach ${MAX_STARS} stars first`; const a = h.aw || 0; if (a >= AWAKEN.max) return 'Fully awakened'; if (h.shards < AWAKEN.shards[a]) return `Need ${AWAKEN.shards[a]} shards`; if (m.gold < AWAKEN.gold[a]) return 'Not enough gold'; return ''; }
+export function awaken(m, id) { if (awakenCan(m, id)) return false; const h = m.heroes[id], a = h.aw || 0; h.shards -= AWAKEN.shards[a]; m.gold -= AWAKEN.gold[a]; h.aw = a + 1; m.stats.awaken = (m.stats.awaken || 0) + 1; return true; }
 export function teamPower(m) { return m.team.slice(0, teamSize(m)).reduce((a, id) => a + power(m, id), 0); }
-export function teamOpts(m) { return m.team.slice(0, teamSize(m)).filter(id => m.heroes[id]).map(id => ({ id, lv: m.heroes[id].lv, stars: m.heroes[id].stars, gm: gearMods(m, id), skin: m.heroes[id].skin || undefined })); }
+export function teamOpts(m) { return m.team.slice(0, teamSize(m)).filter(id => m.heroes[id]).map(id => ({ id, lv: m.heroes[id].lv, stars: m.heroes[id].stars, gm: gearMods(m, id), skin: m.heroes[id].skin || undefined, aw: m.heroes[id].aw || 0 })); }
 export const SKIN_RETURN = 24 * 3600e3;
-export function buySkin(m, id, k, now = Date.now()) { const h = m.heroes[id], S = SKINS[k]; if (!h || !S) return false; h.skins = h.skins || []; if (!h.skins.includes(k)) { if (m.gems < S.gems) return false; m.gems -= S.gems; h.skins.push(k); h.skinAt = h.skinAt || {}; h.skinAt[k] = now; m.stats.buys++; } h.skin = k; return true; }
+export function buySkin(m, id, k, now = Date.now(), coupon = false) { const h = m.heroes[id], S = SKINS[k]; if (!h || !S) return false; h.skins = h.skins || []; if (!h.skins.includes(k)) { if (coupon) { if (!(m.skinTokens > 0)) return false; m.skinTokens--; h.skins.push(k); h.skin = k; return true; } if (m.gems < S.gems) return false; m.gems -= S.gems; h.skins.push(k); h.skinAt = h.skinAt || {}; h.skinAt[k] = now; m.stats.buys++; } h.skin = k; return true; }
 // a skin can be returned for all its gems within 24 h of buying it
 export const skinReturnable = (m, id, k, now = Date.now()) => { const h = m.heroes[id], t = h && h.skinAt && h.skinAt[k]; return h && SKINS[k] && (h.skins || []).includes(k) && t && now - t < SKIN_RETURN ? SKIN_RETURN - (now - t) : 0; };
 export function returnSkin(m, id, k, now = Date.now()) { if (!skinReturnable(m, id, k, now)) return 0; const h = m.heroes[id], g = SKINS[k].gems; h.skins = h.skins.filter(x => x !== k); delete h.skinAt[k]; if (h.skin === k) h.skin = null; m.gems += g; return g; }
@@ -242,22 +244,56 @@ export function finishMode(m, mode, done, kills, rnd = Math.random, run = {}) {
   return { rw, items, record, best: Math.max(best, done), prev: best };
 }
 
+// ---------- daily dungeon: 2 tries a day (+1 for gems), the day's twist, a featured hero's shards ----------
+export const DAILY_TRY_GEMS = 40;
+const dayNo = (now) => Math.floor(now / 86400000);
+export function dailyState(m, now = Date.now()) { const D = m.daily = m.daily || { day: 0, tries: 0, extra: 0, best: 0 }, d = dayNo(now); if (D.day !== d) { D.day = d; D.tries = 0; D.extra = 0; D.best = 0; } return D; }
+export const dailyLeft = (m, now = Date.now()) => { const D = dailyState(m, now); return Math.max(0, DAILY.tries + D.extra - D.tries); };
+export const dailyInfo = (m, now = Date.now()) => ({ twist: dailyTwist(now), stage: dailyStage(m.stage), hero: dailyHero(dayNo(now)) });
+export function dailyBuyTry(m, now = Date.now()) { if (m.gems < DAILY_TRY_GEMS) return false; m.gems -= DAILY_TRY_GEMS; dailyState(m, now).extra++; return true; }
+export function dailyStart(m, now = Date.now()) { if (!modeOpen(m, 'daily') || dailyLeft(m, now) <= 0) return null; dailyState(m, now).tries++; const I = dailyInfo(m, now); return { twist: I.twist.id, stage: I.stage, hero: I.hero }; }
+export function finishDaily(m, info, won, nights, kills, run = {}, rnd = Math.random) {
+  const R = dailyReward(info.stage, nights, won), out = [];
+  giveShards(m, info.hero, R.shards); out.push({ k: 'shards', id: info.hero, n: R.shards });
+  const rw = { gold: R.gold, gems: R.gems }; addRun(m, rw, run); m.gold += rw.gold; m.gems += rw.gems; out.push({ k: 'gold', n: rw.gold }, { k: 'gems', n: rw.gems });
+  if (R.gear) { const g = addGear(m, SLOTS[Math.floor(rnd() * SLOTS.length)], rnd() < 0.25 ? 'L' : 'E'); out.push({ k: 'gear', g }); }
+  m.runs++; m.stats.kills += kills; m.stats.daily = (m.stats.daily || 0) + 1; const D = dailyState(m); D.best = Math.max(D.best, nights + (won ? 1 : 0));
+  return { won, nights, rw: out };
+}
 // ---------- weekly boss: 3 tries a day (more for gems), damage tiers paid once a week ----------
 export const WEEKLY_TRY_GEMS = 50;
 export function weeklyState(m, now = Date.now()) {
   const W = m.weekly = m.weekly || { week: 0, best: 0, claimed: 0, tries: 0, day: '', extra: 0 }, wk = weekNo(now), d = new Date(now).toISOString().slice(0, 10);
-  if (W.week !== wk) { W.week = wk; W.best = 0; W.claimed = 0; } if (W.day !== d) { W.day = d; W.tries = 0; W.extra = 0; } return W;
+  if (W.week !== wk) {
+    // pay last week's rank against the rivals (if you fought), then start the new week
+    if (W.week && W.best > 0 && W.T) { const rank = weeklyRank(W.week, W.T, W.best), R = RANK_REWARD(rank); m.gems += R.gems; m.medals = (m.medals || 0) + R.medals; W.last = { week: W.week, rank, rw: R, seen: false }; }
+    W.week = wk; W.best = 0; W.claimed = 0; W.shop = {}; W.T = null;
+  }
+  if (W.day !== d) { W.day = d; W.tries = 0; W.extra = 0; } W.shop = W.shop || {}; return W;
+}
+export const weeklyRank = (week, T, best) => 1 + weeklyRivals(week, T).filter(r => r.dmg > best).length;
+// tier i (0-based): 0-4 Bronze..Diamond, 5+ Mythic I, II...
+export const tierNeed = (T, i) => i < 5 ? T[i] : mythicNeed(T, i - 4);
+export const tierCount = (T, dmg) => { let i = 0; while (dmg >= tierNeed(T, i) && i < 99) i++; return i; };
+export function bossShopBuy(m, id, now = Date.now(), rnd = Math.random) {
+  const W = weeklyState(m, now), it = BOSS_SHOP.find(x => x.id === id); if (!it) return null;
+  if ((W.shop[id] || 0) >= it.limit || (m.medals || 0) < it.cost) return null;
+  m.medals -= it.cost; W.shop[id] = (W.shop[id] || 0) + 1;
+  if (it.give.skinTokens) { m.skinTokens = (m.skinTokens || 0) + it.give.skinTokens; return [{ k: 'skin', n: 1 }]; }
+  const extra = it.give.shards ? { hero: (() => { const ids = HERO_IDS.filter(h => HEROES[h].rar === it.give.shards); return ids[Math.floor(rnd() * ids.length)]; })() } : null;
+  return grant(m, it.give, extra, rnd);
 }
 export const weeklyTriesLeft = (m, now = Date.now()) => { const W = weeklyState(m, now); return Math.max(0, WEEKLY.tries + W.extra - W.tries); };
 export function weeklyBuyTry(m, now = Date.now()) { if (m.gems < WEEKLY_TRY_GEMS) return false; m.gems -= WEEKLY_TRY_GEMS; weeklyState(m, now).extra++; return true; }
 export function weeklyStart(m, now = Date.now()) { if (!modeOpen(m, 'weekly') || weeklyTriesLeft(m, now) <= 0) return null; weeklyState(m, now).tries++; return { boss: weeklyBoss(now), stage: weeklyStage(m.stage) }; }
 export function finishWeekly(m, boss, stage, dmg, kills, run = {}, now = Date.now(), rnd = Math.random) {
-  const W = weeklyState(m, now), T = weeklyTiers(boss, stage), tier = T.filter(t => dmg >= t).length, from = W.claimed, out = [];
-  for (let i = from; i < tier; i++) out.push(...grant(m, WEEKLY.rewards[i], null, rnd));
+  const W = weeklyState(m, now), T = W.T || weeklyTiers(boss, stage), tier = tierCount(T, dmg), from = W.claimed, out = []; W.T = T;
+  for (let i = from; i < tier; i++) { if (i < 5) out.push(...grant(m, WEEKLY.rewards[i], null, rnd)); else { m.gems += MYTHIC_REWARD.gems; m.medals = (m.medals || 0) + MYTHIC_REWARD.medals; out.push({ k: 'gems', n: MYTHIC_REWARD.gems }, { k: 'medals', n: MYTHIC_REWARD.medals }); } }
+  const md = medalsFor(dmg, T); m.medals = (m.medals || 0) + md; out.push({ k: 'medals', n: md });
   W.claimed = Math.max(W.claimed, tier); const record = dmg > W.best; W.best = Math.max(W.best, dmg);
   const rw = { souls: Math.min(60, Math.round(dmg / 3000) + 3), gold: 0, gems: 0 }; addRun(m, rw, run); m.gold += rw.gold; m.gems += rw.gems; out.push({ k: 'souls', n: rw.souls }); if (rw.gold) out.push({ k: 'gold', n: rw.gold }); if (rw.gems) out.push({ k: 'gems', n: rw.gems });
   m.runs++; m.stats.kills += kills; m.stats.weekly = (m.stats.weekly || 0) + 1;
-  return { dmg, tier, newTiers: Math.max(0, tier - from), rw: out, record, best: W.best, tiers: T };
+  return { dmg, tier, newTiers: Math.max(0, tier - from), rw: out, record, best: W.best, tiers: T, rank: weeklyRank(W.week, T, W.best), medals: md };
 }
 // ---------- star chests: every 15 stars on the campaign map (all difficulties count) ----------
 export const STAR_CHEST = 15;
@@ -268,7 +304,7 @@ export function claimStarChest(m, rnd = Math.random) { if (!canStarChest(m)) ret
 
 // ---------- achievements: tiers of one-time gem rewards ----------
 export const ACH = [
-  { id: 'stage', name: 'Pathfinder', text: 'Clear campaign stages', tiers: [5, 10, 20, 30, 40], gems: [50, 100, 150, 300, 400], val: (m) => m.stage - 1 + (m.stars[STAGES] && bestStars(m, STAGES) ? 1 : 0) },
+  { id: 'stage', name: 'Pathfinder', text: 'Clear campaign stages', tiers: [5, 10, 20, 30, 40, 50], gems: [50, 100, 150, 300, 400, 500], val: (m) => m.stage - 1 + (m.stars[STAGES] && bestStars(m, STAGES) ? 1 : 0) },
   { id: 'kills', name: 'Monster Bane', text: 'Defeat monsters', tiers: [500, 2000, 8000, 25000], gems: [50, 100, 200, 300], val: (m) => m.stats.kills },
   { id: 'heroes', name: 'Gathering', text: 'Own different heroes', tiers: [4, 8, 12, 15], gems: [50, 100, 200, 400], val: (m) => Object.keys(m.heroes).length },
   { id: 'bosses', name: 'Giant Slayer', text: 'Defeat bosses', tiers: [3, 10, 30, 80], gems: [50, 100, 200, 300], val: (m) => m.stats.bosses },
@@ -629,6 +665,7 @@ export const troopsQueued = (m) => m.army.q.reduce((a, b) => a + b.n, 0);
 export const armyCap = (m) => troopCap(vLv(m, 'barracks'));
 export const armyRoom = (m) => armyCap(m) - troopsHome(m) - troopsAway(m) - troopsQueued(m);
 export const armyAtk = (m) => Math.round(TROOP_IDS.reduce((a, k) => a + m.army.home[k] * TROOPS[k].atk, 0) * troopK(vLv(m, 'barracks')));
+export const troopsK = (m) => troopK(vLv(m, 'barracks'));
 export const armyDef = (m) => Math.round(TROOP_IDS.reduce((a, k) => a + m.army.home[k] * TROOPS[k].def, 0) * troopK(vLv(m, 'barracks')));
 export const defPower = (m) => Math.round((armyDef(m) + towerDef(vLv(m, 'tower'))) * (1 + WALL_PCT * vLv(m, 'wall') / 100) + HERO_DEF * teamPower(m));
 export const trainCost = (k, n) => { const o = {}; for (const [r, c] of Object.entries(TROOPS[k].c)) o[r] = c * n; return o; };

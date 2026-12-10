@@ -1,5 +1,5 @@
 // Hollowfire — all game data (pure, shared by the game and the balance sim).
-export const VERSION = '0.11.1';
+export const VERSION = '0.12.0';
 
 export const MAP_R = 21;            // forest edge where monsters appear
 export const FIRE_R0 = 4.2;         // light radius with an empty fire
@@ -63,6 +63,12 @@ export const ENEMIES = {
   abom:    { name: 'The Abomination', hp: 5200, speed: 1.0, dmg: 65, rate: 0.55, drain: 14, souls: 160, r: 1.3, burn: 0.3, boss: true, slam: 2.6, wreck: true, enrage: 0.5 },
   lich:    { name: 'The Lich King', hp: 4600, speed: 1.05, dmg: 30, rate: 0.7, drain: 12, souls: 180, r: 0.9, burn: 0.3, boss: true, ranged: 6, raise: 8, raiseType: 'knight' },
   goblin:  { name: 'Treasure Goblin', hp: 230, speed: 3.6, dmg: 0, rate: 0, drain: 0, souls: 10, r: 0.45, burn: 0.5, thief: true },
+  // chapter 5 (v0.12): fire monsters. blast: explodes on death; splash: its fireballs hit everyone close by
+  cinder:  { name: 'Cinder Imp', hp: 70, speed: 3.4, dmg: 8, rate: 1.3, drain: 1.4, souls: 2, r: 0.4, burn: 0.5, blast: 1.7 },
+  pyro:    { name: 'Ember Witch', hp: 130, speed: 1.8, dmg: 14, rate: 0.6, drain: 1.8, souls: 5, r: 0.45, burn: 0.8, ranged: 5, splash: 1.3 },
+  magma:   { name: 'Magma Brute', hp: 560, speed: 1.2, dmg: 30, rate: 0.75, drain: 4.5, souls: 9, r: 0.75, burn: 0.5, wreck: true, armor: 0.25 },
+  titan:   { name: 'The Magma Titan', hp: 6000, speed: 0.95, dmg: 70, rate: 0.5, drain: 15, souls: 200, r: 1.4, burn: 0.25, boss: true, slam: 2.8, wreck: true, enrage: 0.4 },
+  cking:   { name: 'The Cinder King', hp: 5400, speed: 1.1, dmg: 55, rate: 0.65, drain: 14, souls: 220, r: 1.0, burn: 0.25, boss: true, slam: 2.2, raise: 6, raiseType: 'cinder', enrage: 0.5 },
   brood:   { name: 'Brood Mother', hp: 4200, speed: 1.05, dmg: 45, rate: 0.6, drain: 14, souls: 150, r: 1.5, burn: 0.3, boss: true, spawn: 6 },
 };
 export const LIGHT_DPS = 3, LIGHT_SLOW = 0.68;
@@ -103,7 +109,7 @@ export const RUSH = [
   { stage: 5, bosses: ['colossus'] }, { stage: 9, bosses: ['necro'] }, { stage: 13, bosses: ['brood'] }, { stage: 17, bosses: ['frost'] },
   { stage: 21, bosses: ['colossus', 'necro'] }, { stage: 24, bosses: ['brood', 'frost'] }, { stage: 27, bosses: ['necro', 'frost'] }, { stage: 30, bosses: ['colossus', 'brood', 'frost'] },
 ];
-export const MODE_UNLOCK = { endless: 6, rush: 11, weekly: 11 };   // campaign stage reached
+export const MODE_UNLOCK = { endless: 6, rush: 11, weekly: 11, daily: 6 };   // campaign stage reached
 
 // ---------- campaign: 3 chapters x 10 stages ----------
 export const CHAPTERS = [
@@ -111,27 +117,29 @@ export const CHAPTERS = [
   { name: 'Bone Marsh', theme: 'marsh', pool: ['spider', 'husk', 'rogue', 'caster', 'shade', 'wolf', 'brute'], bosses: { 5: ['necro'], 10: ['necro', 'colossus'] } },
   { name: 'Frostfang', theme: 'frost', pool: ['wolf', 'rogue', 'caster', 'husk', 'shade', 'brute', 'fiend'], bosses: { 5: ['frost'], 10: ['frost', 'necro'] } },
   { name: 'Gravemoor', theme: 'grave', pool: ['rogue', 'caster', 'shade', 'knight', 'hag', 'wolf', 'brute', 'fiend'], bosses: { 5: ['abom'], 10: ['lich', 'abom'] } },
+  { name: 'Cinderpeak', theme: 'ember', pool: ['cinder', 'pyro', 'magma', 'knight', 'wolf', 'rogue', 'fiend', 'brute'], bosses: { 5: ['titan'], 10: ['cking', 'titan'] } },
 ];
 export const STAGES = CHAPTERS.length * 10;
-const STAGES_N = 40;
+const STAGES_N = 50;
 const NIGHTS_BY_K = [0, 3, 3, 4, 4, 4, 5, 5, 6, 6, 7];
-// growth per stage; from chapter 4 (stage 31+) it slows so the endgame stays reachable
-export const grow = (n, a, b) => n <= 30 ? Math.pow(a, n - 1) : Math.pow(a, 29) * Math.pow(b, n - 30);
+// growth per stage; from chapter 4 (stage 31+) it slows so the endgame stays reachable, and slows again in chapter 5 (41+)
+export const grow = (n, a, b, c = b) => n <= 30 ? Math.pow(a, n - 1) : n <= 40 ? Math.pow(a, 29) * Math.pow(b, n - 30) : Math.pow(a, 29) * Math.pow(b, 10) * Math.pow(c, n - 40);
 export function stageInfo(n) {
   const c = Math.ceil(n / 10), k = (n - 1) % 10 + 1, C = CHAPTERS[c - 1];
   return { n, c, k, chapter: C, name: `${c}-${k}`, nights: NIGHTS_BY_K[k], boss: C.bosses[k] || null,
-    hpK: grow(n, 1.075, 1.05), dmgK: grow(n, 1.05, 1.035), countK: Math.min(1.35, 1 + 0.012 * (n - 1)), theme: C.theme };
+    hpK: grow(n, 1.075, 1.05, 1.065), dmgK: grow(n, 1.05, 1.035, 1.04), countK: Math.min(1.35, 1 + 0.012 * (n - 1)), theme: C.theme };
 }
 // night j of stage n: a threat budget shared between the chapter's monsters (cost = how dangerous one is)
-export const THREAT = { spider: 1, husk: 2.5, rogue: 2, caster: 3, shade: 2.5, wolf: 4, brute: 10, fiend: 8, knight: 5, hag: 4 };
-const UNLOCK = { spider: 0, husk: 0, rogue: 0, caster: 1.5, shade: 2, wolf: 2, brute: 3, fiend: 4, knight: 0, hag: 1.5 };
+export const THREAT = { spider: 1, husk: 2.5, rogue: 2, caster: 3, shade: 2.5, wolf: 4, brute: 10, fiend: 8, knight: 5, hag: 4, cinder: 2, pyro: 4.5, magma: 11 };
+const UNLOCK = { spider: 0, husk: 0, rogue: 0, caster: 1.5, shade: 2, wolf: 2, brute: 3, fiend: 4, knight: 0, hag: 1.5, cinder: 0, pyro: 1.2, magma: 2.5 };
 const SHARES = [
   { spider: 0.4, husk: 0.3, shade: 0.15, brute: 0.1, fiend: 0.05 },
   { spider: 0.2, husk: 0.2, rogue: 0.2, caster: 0.1, shade: 0.1, wolf: 0.1, brute: 0.1 },
   { wolf: 0.2, rogue: 0.2, caster: 0.15, husk: 0.15, shade: 0.1, brute: 0.1, fiend: 0.1 },
   { knight: 0.22, rogue: 0.14, shade: 0.12, hag: 0.1, caster: 0.1, wolf: 0.1, brute: 0.12, fiend: 0.1 },
+  { cinder: 0.24, pyro: 0.14, magma: 0.14, knight: 0.14, wolf: 0.1, rogue: 0.08, fiend: 0.08, brute: 0.08 },
 ];
-const WINDOW = { knight: [0.05, 0.8], hag: [0.2, 0.8], spider: [0, 0.75], husk: [0.1, 0.8], rogue: [0.05, 0.75], caster: [0.2, 0.8], shade: [0.2, 0.85], wolf: [0.15, 0.8], brute: [0.35, 0.8], fiend: [0.25, 0.85] };
+const WINDOW = { cinder: [0, 0.8], pyro: [0.15, 0.8], magma: [0.3, 0.8], knight: [0.05, 0.8], hag: [0.2, 0.8], spider: [0, 0.75], husk: [0.1, 0.8], rogue: [0.05, 0.75], caster: [0.2, 0.8], shade: [0.2, 0.85], wolf: [0.15, 0.8], brute: [0.35, 0.8], fiend: [0.25, 0.85] };
 export function wavePlan(n, j) {
   const I = stageInfo(n), t = j + (I.k - 1) * 0.1 + (I.c - 1) * 0.2, B = (14 + 24 * t) * I.countK, g = [];
   const sh = Object.entries(SHARES[I.c - 1]).filter(([k]) => t >= UNLOCK[k]), tot = sh.reduce((a, [, v]) => a + v, 0);
@@ -151,11 +159,11 @@ export const HEROES = {
   sly:     { name: 'Sly', title: 'the Cutpurse', rar: 'R', role: 'melee', hp: 260, dmg: 12, rate: 2.4, range: 1.3, speed: 4.2, crit: 0.25,
              skill: { id: 'step', name: 'Shadow Step', desc: 'Vanishes and strikes the weakest monster in reach for 5x damage.', cd: 7, k: 5 } },
   garrick: { name: 'Garrick', title: 'Shieldbearer', rar: 'R', role: 'tank', hp: 700, dmg: 18, rate: 1.0, range: 1.5, speed: 3.2, cleave: 1.0,
-             skill: { id: 'wall', name: 'Shield Wall', desc: 'Taunts monsters nearby and takes 40% less damage for 3 s.', cd: 11, r: 3.5, dur: 3, cut: 0.4 } },
+             skill: { id: 'wall', name: 'Shield Wall', desc: 'Bashes monsters nearby for 1.2x, slows and taunts them, and takes 40% less damage for 3 s.', cd: 11, r: 3.5, dur: 3, cut: 0.4, k: 1.2 } },
   grub:    { name: 'Grub', title: 'the Orc Raider', rar: 'R', role: 'melee', hp: 470, dmg: 20, rate: 1.15, range: 1.5, speed: 3.6, cleave: 1.0,
              skill: { id: 'rage', name: 'Blood Rage', desc: 'Roars and attacks 80% faster for 5 s.', cd: 10, k: 0.8, dur: 5 } },
   mira:    { name: 'Mira', title: 'the Cleric', rar: 'SR', role: 'healer', hp: 270, dmg: 13, rate: 1.0, range: 6, speed: 3.6, heal: 28,
-             skill: { id: 'bless', name: 'Blessing', desc: 'Heals everyone nearby and feeds the fire 6 fuel.', cd: 12, heal: 60, fuel: 6, r: 4 } },
+             skill: { id: 'bless', name: 'Blessing', desc: 'Heals everyone nearby and feeds the fire 4 fuel.', cd: 14, heal: 60, fuel: 4, r: 4 } },
   sable:   { name: 'Sable', title: 'the Hexer', rar: 'SR', role: 'mage', hp: 220, dmg: 17, rate: 0.9, range: 6.5, speed: 3.5, splash: 1.3,
              skill: { id: 'hex', name: 'Withering Hex', desc: 'Curses an area: monsters are slowed 45% and take 30% more damage.', cd: 11, r: 3, dur: 4.5 } },
   corvin:  { name: 'Corvin', title: 'Deadeye', rar: 'SR', role: 'ranged', hp: 230, dmg: 42, rate: 0.6, range: 9, speed: 3.6, pierce: true,
@@ -171,23 +179,31 @@ export const HEROES = {
   talon:   { name: 'Talon', title: 'the Sky Blade', rar: 'SR', role: 'melee', hp: 430, dmg: 21, rate: 1.3, range: 1.5, speed: 4.2, cleave: 1.0,
              skill: { id: 'dive', name: 'Sky Dive', desc: 'Dashes through a line of monsters, cutting each one for 3x damage.', cd: 9, k: 3, len: 6, w: 1.0 } },
   kael:    { name: 'Kael', title: 'the Black Knight', rar: 'SSR', role: 'tank', hp: 980, dmg: 32, rate: 0.9, range: 1.7, speed: 3.2, cleave: 1.3,
-             skill: { id: 'oath', name: 'Grave Oath', desc: 'Taunts monsters nearby and takes half damage for 4 s.', cd: 12, r: 4.5, dur: 4, cut: 0.5 } },
+             skill: { id: 'oath', name: 'Grave Oath', desc: 'Strikes monsters nearby for 2x, slows and taunts them, and takes half damage for 4 s.', cd: 10, r: 4.5, dur: 4, cut: 0.5, k: 2 } },
   ember:   { name: 'Ember', title: 'the Pyre Mage', rar: 'SSR', role: 'mage', hp: 240, dmg: 22, rate: 1.0, range: 7, speed: 3.6, splash: 1.0, burn: 6,
              skill: { id: 'meteor', name: 'Cinder Meteor', desc: 'Drops a meteor on the thickest crowd for 7x damage.', cd: 12, k: 7, r: 2.6 } },
   seraph:  { name: 'Seraph', title: 'the Dawn Paladin', rar: 'SSR', role: 'tank', hp: 820, dmg: 26, rate: 1.0, range: 1.6, speed: 3.3, cleave: 1.2, aura: 6,
-             skill: { id: 'holy', name: 'Holy Light', desc: 'Heals every ally 30% and burns undead nearby for 4x damage.', cd: 13, k: 4, r: 4.2, heal: 0.3 } },
+             skill: { id: 'holy', name: 'Holy Light', desc: 'Heals every ally 30% and burns monsters nearby for 2x damage (undead 4x).', cd: 11, k: 4, r: 4.2, heal: 0.3 } },
   fenrir:  { name: 'Fenrir', title: 'the Moon Wolf', rar: 'SSR', role: 'melee', hp: 620, dmg: 30, rate: 1.6, range: 1.5, speed: 4.4, cleave: 0.9, steal: 0.2,
-             skill: { id: 'leap', name: 'Savage Leap', desc: 'Leaps onto the farthest monster and mauls everything around it for 3x.', cd: 8, k: 3, r: 2.2 } },
+             skill: { id: 'leap', name: 'Savage Leap', desc: 'Leaps onto the monster closest to the fire and mauls everything around it for 3.5x.', cd: 8, k: 3.5, r: 2.4 } },
   mordra:  { name: 'Mordra', title: 'the Necromancer', rar: 'SSR', role: 'summoner', hp: 260, dmg: 18, rate: 1.0, range: 6.5, speed: 3.5,
-             skill: { id: 'raise', name: 'Raise Dead', desc: 'Raises 3 skeletons that fight for you for 14 s.', cd: 14, n: 3, dur: 14, hp: 140, dmg: 14 } },
-  vex:     { name: 'Vex', title: 'the Hellborn', rar: 'SSR', role: 'mage', hp: 250, dmg: 20, rate: 1.1, range: 7, speed: 3.7, bounce: 2,
-             skill: { id: 'hellfire', name: 'Hellfire Rain', desc: 'Eight fire strikes fall on monsters in the light for 3x damage each.', cd: 11, n: 8, k: 3 } },
+             skill: { id: 'raise', name: 'Raise Dead', desc: 'Raises 3 skeletons that fight for you for 12 s.', cd: 16, n: 3, dur: 12, hp: 130, dmg: 13 } },
+  vex:     { name: 'Vex', title: 'the Hellborn', rar: 'SSR', role: 'mage', hp: 250, dmg: 17, rate: 1.1, range: 7, speed: 3.7, bounce: 1,
+             skill: { id: 'hellfire', name: 'Hellfire Rain', desc: 'Six fire strikes fall on monsters in the light for 2x damage each.', cd: 13, n: 6, k: 2 } },
   varn:    { name: 'Count Varn', title: 'the Vampire Lord', rar: 'SSR', role: 'melee', hp: 640, dmg: 29, rate: 1.4, range: 1.5, speed: 4.0, cleave: 0.9, steal: 0.25,
              skill: { id: 'drain', name: 'Blood Feast', desc: 'Drains every monster nearby for 2.5x damage and shares half of it as healing with heroes and the shaman.', cd: 11, k: 2.5, r: 4 } },
   ulric:   { name: 'Ulric', title: 'the Cursed Hunter', rar: 'SSR', role: 'melee', hp: 700, dmg: 28, rate: 1.3, range: 1.5, speed: 4.1, cleave: 1.1,
              skill: { id: 'moon', name: 'Moon Curse', desc: 'Turns into a beast for 8 s: grows, heals 25%, deals 60% more damage, attacks 30% faster and steals life.', cd: 16, dur: 8, k: 0.6, rate: 0.3, heal: 0.25, steal: 0.15 } },
 };
 export const HERO_IDS = Object.keys(HEROES);
+// rarity bonus: SR/SSR heroes fight with this much more health and damage (v0.12: it was only counted in Power before)
+export const RAR_BATTLE = { R: 1, SR: 1.12, SSR: 1.25 };
+// role traits (v0.12): passive, not part of Power. Tanks draw monsters and take less damage; melee hits harder and heals a little
+export const ROLE_TRAIT = {
+  tank: { guard: 0.45, cut: 0.2, thorns: 0.5, name: 'Guard', desc: 'Monsters nearby prefer to attack this hero, who takes 20% less damage and hits back for half of every blow.' },
+  melee: { dmg: 0.15, steal: 0.06, name: 'Fury', desc: '+15% damage and heals 6% of the damage dealt.' },
+  ranged: {}, mage: {}, healer: {}, summoner: {},
+};
 export const HERO_RESPAWN = 10;
 export const MAX_LV = 60, MAX_STARS = 6;
 export const STAR_COST = [0, 10, 20, 40, 80, 120];          // shards to go from stars s to s+1 (index s)
@@ -217,11 +233,14 @@ export function gearStats(g) {
 export const SUMMON = { gems: 300, gems10: 2700, rates: { R: 0.62, SR: 0.31, SSR: 0.07 }, pity: 30 };
 
 // ---------- power ----------
-export function heroPower(id, lv, stars, gm = { dmg: 0, hp: 0, rate: 0 }) {
-  const D = HEROES[id], m = heroMul(lv, stars);
-  return Math.round((D.hp * m * (1 + gm.hp / 100) * 0.35 + D.dmg * m * (1 + gm.dmg / 100) * D.rate * (1 + gm.rate / 100) * 9) * ({ R: 1, SR: 1.12, SSR: 1.25 })[D.rar]);
+// hero awakening (v0.12): past max stars; each level +8% health and damage; level 1 upgrades the skill (stronger, 20% shorter cooldown), level 3 again
+export const AWAKEN = { max: 3, shards: [80, 120, 160], gold: [100000, 200000, 400000], stat: 0.08, skill: [1, 1.3, 1.3, 1.56], cd: [1, 0.8, 0.8, 0.8] };
+export const awakenK = (aw = 0) => 1 + AWAKEN.stat * aw;
+export function heroPower(id, lv, stars, gm = { dmg: 0, hp: 0, rate: 0 }, aw = 0) {
+  const D = HEROES[id], m = heroMul(lv, stars) * awakenK(aw) * (aw ? 1 + 0.06 * (aw >= 3 ? 2 : 1) : 1);
+  return Math.round((D.hp * m * (1 + gm.hp / 100) * 0.35 + D.dmg * m * (1 + gm.dmg / 100) * D.rate * (1 + gm.rate / 100) * 9) * RAR_BATTLE[D.rar]);
 }
-export const recPower = (n) => { const k = (n - 1) % 10 + 1; return Math.round(600 * grow(n, 1.115, 1.07) * (k === 10 ? 1.4 : k === 5 ? 1.1 : 1) / 10) * 10; };
+export const recPower = (n) => { const k = (n - 1) % 10 + 1; return Math.round(600 * grow(n, 1.115, 1.07, 1.055) * (k === 10 ? 1.4 : k === 5 ? 1.1 : 1) / 10) * 10; };
 
 // ---------- tribe upgrades (permanent, gold) ----------
 export const UPGRADES = {
@@ -493,3 +512,46 @@ export const weeklyBoss = (now = Date.now()) => WEEKLY.bosses[weekNo(now) % WEEK
 export const weeklyStage = (stage) => Math.max(5, Math.min(40, stage));
 export const weeklyBase = (boss, stage) => Math.round(ENEMIES[boss].hp * DIFFS.normal.hp * Math.pow(stageInfo(stage).hpK, 0.75));
 export const weeklyTiers = (boss, stage) => WEEKLY.tiers.map(t => Math.round(t * WEEKLY.fk[boss] * weeklyBase(boss, stage) / 10) * 10);
+
+// weekly boss replay value (v0.12): medals every try, a shop, rivals, Mythic tiers past Diamond
+export const MYTHIC_STEP = 0.6;                                                  // each Mythic tier needs +60% of Diamond more
+export const mythicNeed = (T, k) => Math.round(T[4] * (1 + MYTHIC_STEP * k) / 10) * 10;   // k = 1, 2, 3...
+export const MYTHIC_REWARD = { gems: 80, medals: 15 };
+export const medalsFor = (dmg, T) => Math.max(1, Math.min(60, Math.round(10 * dmg / T[2])));   // Gold tier damage = 10 medals
+export const BOSS_SHOP = [
+  { id: 'scroll', name: 'Summon Scroll', give: { scrolls: 1 }, cost: 40, limit: 5 },
+  { id: 'stones', name: '100 Forge Stones', give: { stones: 100 }, cost: 25, limit: 6 },
+  { id: 'souls', name: '30 Souls', give: { souls: 30 }, cost: 30, limit: 6 },
+  { id: 'srshard', name: 'SR Shards x20', give: { shards: 'SR', n: 20 }, cost: 70, limit: 3 },
+  { id: 'ssrshard', name: 'SSR Shards x20', give: { shards: 'SSR', n: 20 }, cost: 120, limit: 2 },
+  { id: 'gearL', name: 'Legendary Gear', give: { gear: 'L' }, cost: 150, limit: 1 },
+  { id: 'gearM', name: 'Mythic Gear', give: { gear: 'M' }, cost: 420, limit: 1 },
+  { id: 'skin', name: 'Skin Coupon', give: { skinTokens: 1 }, cost: 300, limit: 1, desc: 'Your next hero skin is free.' },
+];
+const RIVAL_A = ['Ash', 'Bram', 'Cora', 'Dusk', 'Ember', 'Fen', 'Grim', 'Hale', 'Ivo', 'Jora', 'Kit', 'Lux', 'Mara', 'Nyl', 'Orin', 'Pell', 'Quill', 'Rook', 'Sela', 'Tarn', 'Ula', 'Vale', 'Wren', 'Yara', 'Zed'];
+const RIVAL_B = ['wood', 'fire', 'fang', 'shade', 'stone', 'mire', 'frost', 'thorn', 'bone', 'light', 'claw', 'mark'];
+// 50 AI rivals for a week: names and best damage from the week number, spread around your tier thresholds
+export function weeklyRivals(week, T) {
+  let s = (week * 2654435761) >>> 0; const rnd = () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), s | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const out = []; for (let i = 0; i < 50; i++) { const g = (rnd() + rnd() + rnd() - 1.5) * 1.15 + (i < 3 ? 1.1 : 0); out.push({ name: RIVAL_A[Math.floor(rnd() * RIVAL_A.length)] + RIVAL_B[Math.floor(rnd() * RIVAL_B.length)] + (rnd() < 0.3 ? Math.floor(rnd() * 99) : ''), dmg: Math.round(T[2] * Math.exp(g) / 10) * 10 }); }
+  return out.sort((a, b) => b.dmg - a.dmg);
+}
+export const RANK_REWARD = (rank) => rank === 1 ? { gems: 500, medals: 60 } : rank <= 3 ? { gems: 300, medals: 40 } : rank <= 10 ? { gems: 150, medals: 25 } : rank <= 25 ? { gems: 80, medals: 15 } : { gems: 30, medals: 8 };
+
+// ---------- daily dungeon (v0.12): 2 short nights with the day's twist; a featured hero's shards ----------
+export const DAILY = {
+  unlock: 6, tries: 2, nights: 2,
+  twists: [   // by weekday, Sunday first
+    { id: 'treasure', name: 'Treasure Night', desc: 'Monsters drop triple gold and more gems.' },
+    { id: 'swarm', name: 'Swarm', desc: 'Twice the monsters, but each has half the health.' },
+    { id: 'giants', name: 'Giants', desc: 'Many monsters are elites: big, tough and full of gems.' },
+    { id: 'dark', name: 'Darkness', desc: 'Your light reaches only 60% as far.' },
+    { id: 'haste', name: 'Haste', desc: 'Monsters run 35% faster; your heroes attack 25% faster.' },
+    { id: 'thieves', name: 'Thieves Guild', desc: 'Two Treasure Goblins every night.' },
+    { id: 'bosses', name: 'Boss Night', desc: 'A chapter boss joins every night.' },
+  ],
+};
+export const dailyTwist = (now = Date.now()) => DAILY.twists[new Date(now).getUTCDay()];
+export const dailyStage = (stage) => Math.max(3, Math.min(48, stage - 2));
+export const dailyHero = (day) => { const ids = HERO_IDS.filter(id => HEROES[id].rar !== 'R'); return ids[day % ids.length]; };
+export const dailyReward = (stage, nights, won) => ({ shards: (won ? 12 : 4) + Math.floor(stage / 5), gold: Math.round(400 * nights * (1 + stage / 6)), gems: won ? 20 : 5, gear: won && stage >= 10 ? 1 : 0 });

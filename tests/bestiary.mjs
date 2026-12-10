@@ -9,10 +9,10 @@ for (const st of (process.env.STAGES || '1,11,21').split(',').map(Number)) {
   await page.goto('http://localhost:8124/index.html'); await page.waitForTimeout(6000);
   await page.evaluate((n) => { document.querySelectorAll('.M.on').forEach(m => m.classList.remove('on')); window.__hf.app.startStage(n, 'normal'); }, st);
   await page.waitForFunction(() => document.querySelector('#hf-hud.on'), null, { timeout: 90000 }); await page.waitForTimeout(1500);
-  await page.evaluate(() => { const { S, Sim } = window.__hf; Sim.skipDay(S); Sim.update(S, 0.05); S.spawnQ = []; S.plen = 999;
-    const L = [['husk', -2.2, -4.6], ['husk', -3.2, -4], ['husk', -1.2, -5.2], ['fiend', 2.4, -4.8], ['fiend', 4, -3.6], ['caster', -4.6, -2.5], ['rogue', 0.6, -5.6], ['spider', 5.2, -1.8], ['shade', -5.5, -0.5]];
+  await page.evaluate((TY) => { const { S, Sim } = window.__hf; if (S.choice) Sim.choose(S, S.choice[0]); Sim.skipDay(S); Sim.update(S, 0.05); S.spawnQ = []; S.plen = 999;
+    const L = TY ? TY.split(',').map((t, i) => [t, Math.cos(i * 0.9 - 2.6) * 4.6, Math.sin(i * 0.9 - 2.6) * 4.6]) : [['husk', -2.2, -4.6], ['husk', -3.2, -4], ['husk', -1.2, -5.2], ['fiend', 2.4, -4.8], ['fiend', 4, -3.6], ['caster', -4.6, -2.5], ['rogue', 0.6, -5.6], ['spider', 5.2, -1.8], ['shade', -5.5, -0.5]];
     for (const [t, x, z] of L) { const e = Sim.debugSpawn(S, t, x, z); e.hp *= 3; }
-    S.sh.x = 0; S.sh.z = -1.5; });
+    S.sh.x = 0; S.sh.z = -1.5; }, process.env.TYPES || null);
   await page.waitForTimeout(2200);
   await page.evaluate(() => window.__hf.app.pause(true)); await page.evaluate(() => document.querySelectorAll('.M.on').forEach(m => m.classList.remove('on')));
   await page.waitForTimeout(400);

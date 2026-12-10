@@ -7,7 +7,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { PLOTS, ENEMIES, MAP_R, BUILDINGS, MASKS, STAFFS, WALL_R, skinMat } from './data.js';
+import { PLOTS, ENEMIES, MAP_R, BUILDINGS, MASKS, STAFFS, WALL_R, skinMat, LORDS } from './data.js';
 import { lights, fireR } from './sim.js';
 import { FX, FX_W, FX_H } from './fxdata.js';
 import { buildWorld as buildWorldMap, loadWorldSkins, setOwner, eventModel, WS } from './worldmap.js';
@@ -167,6 +167,7 @@ const THEME = {
   wood: { ground: '#ffffff', trees: ['Pine_1', 'Pine_3', 'GiantPine_1', 'Pine_5', 'TallThick_1', 'DeadTree_1'], tint: null, grass: null },
   marsh: { ground: '#9aa088', trees: ['DeadTree_1', 'DeadTree_3', 'TwistedTree_1', 'TallThick_3', 'Pine_3', 'DeadTree_5'], tint: null, grass: '#a8b088' },
   grave: { ground: '#8a7e9c', trees: ['TwistedTree_1', 'DeadTree_1', 'DeadTree_3', 'TwistedTree_1', 'DeadTree_5', 'DeadTree_3'], tint: '#b8a8d0', grass: '#8a7ea8', sky: [0.05, 0.02, 0.08] },
+  ember: { ground: '#9a7a6a', trees: ['DeadTree_1', 'DeadTree_3', 'TwistedTree_1', 'DeadTree_5', 'DeadTree_3', 'TwistedTree_1'], tint: '#ffb89a', grass: '#a8806a', sky: [0.09, 0.03, 0.02] },
   frost: { ground: '#d8e4f0', trees: ['Pine_1', 'Pine_3', 'GiantPine_4', 'Pine_5', 'DeadTree_5', 'Pine_1'], tint: '#d8e8ff', grass: '#c8d8e8' },
 };
 function buildGround() {
@@ -217,6 +218,7 @@ function buildWorld(S) {
   scatter(['Mushroom_Common', 'Mushroom_RedCap', 'Mushroom_Oyster'], 26, 6, 20, 0.35);
   scatter(['dead_S', 'ribcage', 'skull_candle', 'pumpkin', 'post_skull', 'fence_broken', 'haybale'], 16, 9, 21, 0.8);
   if (S.theme === 'grave') { scatter(['grave_A', 'grave_B', 'gravestone', 'gravemarker'], 40, 7, 20, 0.95); scatter(['pumpkin', 'skull_candle', 'post_skull', 'ribcage'], 26, 7, 20, 0.7); put('crypt', 16, 12, 1, 2.6, 3.4); put('crypt', -18, 4, 1, 1.4, 3); put('arch', -8, -18, 1, 0.2, 2.6); }
+  if (S.theme === 'ember') { scatter(['Rock_Medium_1', 'Rock_Medium_2', 'Rock_Medium_3'], 40, 6, 21, 1.0); scatter(['Rock_Big_1', 'Rock_Big_2'], 12, 12, 24, 2.6, false); scatter(['skull_candle', 'post_skull', 'ribcage', 'dead_S'], 22, 7, 20, 0.8); }
   put('crypt', -17, -12, 1, 0.8, 3.2); put('arch', 15, -14, 1, -0.6, 2.6); put('wagon', 13, 11, 1, 2.2, 1.2); put('scarecrow', -14, 12, 1, 0.7, 1.9); put('shrine_candles', 18, 3, 1, -1.6, 1.3);
   const tuft = (name, n, h, r0, r1, tint) => { const g = instGroup(name, n, { height: h, shadow: false, tint }); if (!g) return; for (let i = 0; i < n; i++) { const a = rnd() * TAU, r = r0 + Math.pow(rnd(), 0.7) * (r1 - r0); g.set(i, Math.cos(a) * r, 0, Math.sin(a) * r, 0.7 + rnd() * 0.6, rnd() * TAU); } g.done(); decorTufts.push(g); };
   tuft('Grass_Common_Short', 420, 0.45, 5, 26, th.grass); tuft('Grass_Wide_Short', 260, 0.4, 5.5, 26, th.grass); tuft('Grass_Wispy_Tall', 150, 0.7, 7, 26, th.grass);
@@ -383,11 +385,20 @@ const ENEMY_LOOK = {
   knight:   { c: 'skeleton_warrior', h: 1.7, tint: '#8a7aaa', eyes: '#c05aff', right: 'skblade', left: 'skshield', atk: 'slash' },
   hag:      { c: 'witch', h: 1.5, tint: '#9ab88a', eyes: '#ff3a2a', right: 'skstaff', orb: '#7dff6a', atk: 'cast' },
   abom:     { c: 'monstrosity', h: 3.6, eyes: '#7dff6a', atk: 'heavy' },
+  cinder:   { c: 'imp', h: 1.25, tint: '#ff9a5a', eyes: '#ffe14a', lit: true, atk: 'punch' },
+  pyro:     { c: 'witch', h: 1.55, tint: '#ff8a6a', eyes: '#ffd24a', right: 'skstaff', orb: '#ff7a2a', atk: 'cast' },
+  magma:    { c: 'orcbrute', h: 2.1, tint: '#c86a4a', eyes: '#ffb03a', right: 'orcclub', atk: 'heavy' },
+  titan:    { c: 'skeleton_golem', h: 3.8, tint: '#ff7a4a', eyes: '#ffd03a', right: 'golemaxe', atk: 'heavy', lit: true },
+  cking:    { c: 'blackknight', h: 3.0, tint: '#ff8a5a', eyes: '#ffd03a', right: 'sword2', atk: 'heavy' },
   lich:     { c: 'necromancer', h: 2.6, tint: '#8a6ab0', eyes: '#ff5aff', right: 'skstaff', orb: '#c08aff', atk: 'cast' },
 };
 const VILL_CHARS = ['farmer_a', 'farmer_b', 'caveman'];
+// village troops (raid battles, world marches): blue-tinted soldiers
+const TROOP_LOOK = { spear: { c: 'knight', right: 'sword', left: 'shield', h: 1.15 }, archer: { c: 'ranger', left: 'bow', h: 1.1 }, knight: { c: 'paladin_with_helmet', right: 'sword2', h: 1.3 } };
+function troopRig(sub, scale = 1) { const L = TROOP_LOOK[sub] || TROOP_LOOK.spear; return charReady(L.c) ? makeChar(L.c, { height: L.h * scale, right: L.right, left: L.left, tint: '#b8ccff' }) : null; }
 export function charsFor(S) {
   const set = new Set(['druid', ...VILL_CHARS, 'skeleton_minion']);
+  if (S.siege && S.siege.raid) for (const L of Object.values(TROOP_LOOK)) set.add(L.c);
   for (const h of S.heroes) { set.add(HERO_LOOK[h.id].c); if (HERO_LOOK[h.id].form) set.add(HERO_LOOK[h.id].form); }
   for (const t of Object.keys(ENEMY_LOOK)) set.add(ENEMY_LOOK[t].c);
   return [...set];
@@ -547,13 +558,14 @@ export function events(S, evs) {
       case 'feed': for (let k = 0; k < 14; k++) spark((Math.random() - 0.5) * 0.6, 0.6, (Math.random() - 0.5) * 0.6, '#7fd0ff', 2.4); break;
       case 'brood': ring(e.x, e.z, 1.8, '#a07ad0', 0.4); break;
       case 'healE': ring(e.x, e.z, 3.5, '#7dff6a', 0.45); spark(e.x, 1, e.z, '#7dff6a', 1.6, 8); break;
+      case 'blast': fx('boom_s', e.x, 0.8, e.z, e.r * 1.4); ring(e.x, e.z, e.r, '#ff8a3a', 0.45); spark(e.x, 0.4, e.z, '#ffb03a', 1.6, 14); break;
       case 'enrage': fx('boom_s', e.x, 1.8, e.z, 2.6); ring(e.x, e.z, 2.6, '#ff3a3a', 0.6); spark(e.x, 2, e.z, '#ff3a3a', 2, 20); R.shake = 0.35; { const r = enemyRigs.get(e.id); if (r) r.root.traverse(o => { if (o.isMesh && o.material && o.material.color) { o.material = o.material.clone(); repatch(o.material); o.material.color.multiply(new THREE.Color('#ff9a9a')); } }); } break;
       case 'chop': if (forest && forest.sway[e.j] !== undefined) forest.sway[e.j] = 1; if (S.trees[e.j]) spark(S.trees[e.j].x, 0.8, S.trees[e.j].z, '#c8a070', 0.8, 2); break;
       case 's2': if (e.id === 'wall') { fx('boom_s', e.x, 0.8, e.z, 2.2); spark(e.x, 0.3, e.z, '#ff8a3a', 2, 18); } else if (e.id === 'wolves') { ring(e.x, e.z, 2, '#9ad8ff', 0.5); fx('spark_b', e.x, 0.9, e.z, 2); } else { ring(e.x, e.z, 3.2, '#7dff9a', 0.6); fx('heal', e.x, 1.2, e.z, 2.4); } if (shaman) shaman.once('spell', 0.6, 1.4); break;
       case 'relight': fx('boom', 0, 1.4, 0, 3.2); ring(0, 0, 4, '#ffd27a', 0.8); spark(0, 0.6, 0, '#ffd27a', 2.5, 40); R.shake = 0.3; break;
       case 'cast': if (shaman) shaman.once('cast', 0.35, 1.6); break;
       case 'hattack': { const r = heroRigs[e.i], h = S.heroes[e.i]; if (r && h) (r.alt && h.fury > 0 ? r.alt : r).once(HERO_LOOK[h.id].atk, 0.45, 1.4); break; }
-      case 'aattack': { const r = allyRigs.get(e.id); if (r) r.once(r.has('chop1') ? 'chop1' : 'punch', 0.5, 1.4); break; }
+      case 'aattack': { const r = allyRigs.get(e.id); if (r) { const a = S.allies.find(o => o.id === e.id); if (a && a.kind === 'troop') r.once(a.sub === 'archer' ? 'bow' : 'slash', 0.45, 1.4); else r.once(r.has('chop1') ? 'chop1' : 'punch', 0.5, 1.4); } break; }
       case 'eattack': { const r = enemyRigs.get(e.id); if (r) { const en = S.en.find(o => o.id === e.id); const a = en && ENEMY_LOOK[en.type] && ENEMY_LOOK[en.type].atk; r.once(a && r.has(a) ? a : r.has('attack') ? 'attack' : 'slash', 0.5, 1.3); } break; }
       case 'down': if (e.k === 's' && shaman) shaman.once('die', 99); else if (e.k === 'h' && heroRigs[e.i]) heroRigs[e.i].once('die', 99); break;
       case 'respawn': if (e.k === 's' && shaman) { shaman.reset(); ring(0, 0, 2, '#7fe3ff', 0.6); fx('spark_b', 0, 1, 0, 2.2); } else if (e.k === 'h' && heroRigs[e.i]) heroRigs[e.i].reset(); break;
@@ -593,10 +605,12 @@ export const getFreeZoom = () => (camFree() || {}).zoom || 1;
 export function worldPick(x, y) { return groundAt(x, y); }
 // ---------------------------------------------------------------- world map scene
 // one scene per island (1 Greenvale, 2 the Ashen Isle); built the first time you open it
+const dropSquad = (k) => { for (const r of [k, ...(k.men || [])]) if (r.root.parent) r.root.parent.remove(r.root); };
+let raiders = [], raidKey = '';
 let wscene = null, wmap = null, wsun = null, marchers = new Map(), wT = 0, isles = {}, evObjs = new Map();
 const ISLE_LOOK = { 1: { sky: '#8fc8f0', hemi: ['#e8f4ff', '#4a5a3a'], sun: '#fff2d8', ground: 'hex_lush', sea: '#2f86c4' }, 2: { sky: '#c8a890', hemi: ['#ffe8d0', '#5a4030'], sun: '#ffd8a8', ground: 'hex_ash', sea: '#3a6a8a' } };
 export async function enterWorld(meta, nodes, isl = 1) {
-  await loadCore(); await loadWorldSkins(); await loadChar('knight'); await loadChar('skeleton_golem');
+  await loadCore(); await loadWorldSkins(); await loadChar('knight'); await loadChar('skeleton_golem'); await Promise.all(['ranger', 'paladin_with_helmet', 'orcraider'].map(loadChar));
   let I = isles[isl];
   if (!I || I.seed !== meta.world.seed) {
     const L = ISLE_LOOK[isl] || ISLE_LOOK[1], sc = new THREE.Scene(); sc.background = new THREE.Color(L.sky); sc.fog = new THREE.Fog(L.sky, 55, 120);
@@ -606,13 +620,14 @@ export async function enterWorld(meta, nodes, isl = 1) {
     const map = buildWorldMap(meta.world.seed + (isl === 2 ? 777 : 0), nodes, (m) => patch(m), { ground: L.ground, sea: L.sea }); map.seed = meta.world.seed; sc.add(map.group);
     I = isles[isl] = { scene: sc, map, sun, seed: meta.world.seed };
   }
-  if (R.isle !== isl) { marchers.forEach(m => m.root.parent && m.root.parent.remove(m.root)); marchers.clear(); evObjs.forEach(o => o.o.parent && o.o.parent.remove(o.o)); evObjs.clear(); }
+  if (R.isle !== isl) { marchers.forEach(dropSquad); marchers.clear(); raiders.forEach(r => r.root.parent && r.root.parent.remove(r.root)); raiders = []; raidKey = ''; evObjs.forEach(o => o.o.parent && o.o.parent.remove(o.o)); evObjs.clear(); }
   wscene = I.scene; wmap = I.map; wsun = I.sun; R.isle = isl; R.cams.world.lim = isl === 2 ? 28 : 34;
   R.mode = 'world';
 }
 export const worldObj = (id) => (wmap && wmap.objs[id]) || evObjs.get(id);
 export const worldObjs = () => { if (!wmap) return {}; if (!evObjs.size) return wmap.objs; const o = { ...wmap.objs }; for (const [id, v] of evObjs) o[id] = v; return o; };
 // flags and marching knights follow the save
+export const debugWorld = () => ({ marchers: [...marchers.values()].map(k => [1 + (k.men || []).length, +k.root.position.x.toFixed(1), +k.root.position.z.toFixed(1)]), raiders: raiders.map(r => [+r.root.position.x.toFixed(1), +r.root.position.z.toFixed(1)]) });
 export function worldSync(meta) {
   if (!wmap) return; const w = meta.world, now = Date.now();
   for (const [id, o] of Object.entries(wmap.objs)) { if (id === 'home') continue; setOwner(o, w.own[id] === 'you' || (o.n.t === 'capital' && !!w.lords[o.n.lord])); o.o.visible = true; o.empty = (o.n.t === 'lair' || o.n.t === 'ruin') && (w.lairAt[id] || 0) > now; }
@@ -622,14 +637,27 @@ export function worldSync(meta) {
   for (const [id, o] of evObjs) if (!evSeen.has(id)) { wscene.remove(o.o); evObjs.delete(id); }
   const seen = new Set();
   for (const x of w.marches) { const tgt = wmap.objs[x.node] || evObjs.get(x.node); if (!tgt) continue; seen.add(x.node); let k = marchers.get(x.node);
-    if (!k) { k = makeChar('knight', { height: 1.3, right: 'sword', left: 'shield' }); if (!k) continue; wscene.add(k.root); marchers.set(x.node, k); }
-    const p = Math.min(1, Math.max(0, 1 - (x.until - now) / 1000 / x.total)), h = wmap.objs.home; k.root.position.set(h.x + (tgt.x - h.x) * p, 0.02, h.z + (tgt.z - h.z) * p); k.root.rotation.y = -Math.atan2(tgt.z - h.z, tgt.x - h.x) + Math.PI / 2; k.state('walk'); }
-  for (const [id, k] of marchers) if (!seen.has(id)) { wscene.remove(k.root); marchers.delete(id); }
+    if (!k) { k = makeChar('knight', { height: 1.3, right: 'sword', left: 'shield' }); if (!k) continue; wscene.add(k.root); marchers.set(x.node, k);
+      // troops sent with the march walk behind the leader (one figure per kind)
+      k.men = []; if (x.troops) for (const t of ['spear', 'archer', 'knight']) if (x.troops[t]) { const r = troopRig(t, 0.8); if (r) { wscene.add(r.root); k.men.push(r); } } }
+    const p = Math.min(1, Math.max(0, 1 - (x.until - now) / 1000 / x.total)), h = wmap.objs.home, ang = Math.atan2(tgt.z - h.z, tgt.x - h.x), dx = Math.cos(ang), dz = Math.sin(ang);
+    const px = h.x + (tgt.x - h.x) * p, pz = h.z + (tgt.z - h.z) * p; k.root.position.set(px, 0.02, pz); k.root.rotation.y = -ang + Math.PI / 2; k.state('walk');
+    k.men.forEach((r, j) => { const back = 0.9 + Math.floor(j / 2) * 0.7, side = (j % 2 ? 1 : -1) * (k.men.length === 1 ? 0 : 0.45); r.root.position.set(px - dx * back - dz * side, 0.02, pz - dz * back + dx * side); r.root.rotation.y = k.root.rotation.y; r.state('walk'); }); }
+  for (const [id, k] of marchers) if (!seen.has(id)) { dropSquad(k); marchers.delete(id); }
+  // an incoming raid: the lord's war band walks from its castle to your camp (or the plot it attacks)
+  const rc = w.raid && w.raid.cur, cap = rc && Object.values(wmap.objs).find(o => o.n && o.n.t === 'capital' && o.n.lord === rc.lord), rt = rc && (rc.target === 'village' ? wmap.objs.home : wmap.objs[rc.target]);
+  const key = rc && cap && rt ? `${rc.lord}:${rc.at}` : '';
+  if (key !== raidKey) { raiders.forEach(r => wscene.remove(r.root)); raiders = []; raidKey = key;
+    if (key) { const L = LORDS.find(q => q.id === rc.lord); for (let j = 0; j < 3; j++) { const r = charReady('orcraider') ? makeChar('orcraider', { height: j ? 1.1 : 1.45, right: 'orcaxe', tint: L ? L.tint : '#ff6a5a', eyes: '#ffe14a' }) : null; if (r) { wscene.add(r.root); raiders.push(r); } } } }
+  if (key) { const p = Math.min(1, Math.max(0, (now - rc.at) / Math.max(1, rc.arrive - rc.at))), ang = Math.atan2(rt.z - cap.z, rt.x - cap.x), dx = Math.cos(ang), dz = Math.sin(ang), stop = 1.6 / Math.max(1, Math.hypot(rt.x - cap.x, rt.z - cap.z));
+    const q = Math.min(p, 1 - stop), px = cap.x + (rt.x - cap.x) * q, pz = cap.z + (rt.z - cap.z) * q;
+    raiders.forEach((r, j) => { const back = j ? 0.8 : 0, side = j ? (j === 1 ? -0.5 : 0.5) : 0; r.root.position.set(px - dx * back - dz * side, 0.02, pz - dz * back + dx * side); r.root.rotation.y = -ang + Math.PI / 2; r.state('walk'); }); }
 }
 function renderWorld(dt, meta) {
   wT += dt; const c = R.cams.world;
   HFU.hfN.value = 1; HFU.hfL.value[0].set(0, 0, meta ? meta.reach * WS : 99, 1); HFU.hfDay.value = 1; HFU.hfFog.value = 1; HFU.hfT.value = wT; HFU.hfCam.value.set(1e4, 1e4);
-  for (const k of marchers.values()) k.update(dt);
+  if (meta && meta.meta && wT - (R.wsT || 0) > 0.1) { R.wsT = wT; worldSync(meta.meta); }
+  for (const k of marchers.values()) { k.update(dt); if (k.men) k.men.forEach(r => r.update(dt)); } for (const r of raiders) r.update(dt);
   for (const e of evObjs.values()) { const u = e.o.userData; if (u.rig) { u.rig.state('idle'); u.rig.update(dt); } if (u.ring) { const k = 1 + Math.sin(wT * 3) * 0.08; u.ring.scale.set(k, k, k); } }
   if (wmap) for (const cl of wmap.clouds) { cl.a += cl.sp * dt; cl.o.position.x = Math.cos(cl.a) * cl.r; cl.o.position.z = Math.sin(cl.a) * cl.r; }
   const zoom = c.zoom; camera.position.set(c.x, 26 * zoom, c.z + 17 * zoom); camera.lookAt(c.x, 0, c.z);
@@ -652,8 +680,8 @@ export function render(dtReal, extra) {
   updateRings(S, t, dayK > 0.5); updateFire(S, t); updateTrees(S, dt); syncBuildings(S, t, dt); syncWalls();
   if (R.core) syncChar(villRigs, S.vill.filter(v => v.st !== 'home'), (v) => { const c = VILL_CHARS[v.look % 3]; return charReady(c) ? makeChar(c, { height: 1.35, right: 'axe', carry: true }) : null; },
     (r, v) => { r.root.position.set(v.x, 0, v.z); r.root.rotation.y = -v.face; r.carry(v.carry > 0); r.state(v.st === 'chop' ? 'chop' : v.moving ? (v.st === 'flee' ? 'run' : 'walk') : 'idle'); r.update(dt); });
-  if (R.core) syncChar(allyRigs, S.allies, (a) => a.kind === 'wolf' ? (charReady('werewolf_wolf') ? makeChar('werewolf_wolf', { height: 1.25, tint: '#c8ecff', eyes: '#ffffff', lit: true, emissive: '#3a7aff', emissiveI: 0.55 }) : null) : charReady('skeleton_minion') ? makeChar('skeleton_minion', { height: 1.2, tint: '#9ad0ff', eyes: '#5ad8ff' }) : null,
-    (r, a) => { r.root.position.set(a.x, 0, a.z); r.root.rotation.y = -a.face; r.state(a.moving ? 'run' : 'idle'); r.update(dt); });
+  if (R.core) syncChar(allyRigs, S.allies, (a) => a.kind === 'troop' ? troopRig(a.sub) : a.kind === 'wolf' ? (charReady('werewolf_wolf') ? makeChar('werewolf_wolf', { height: 1.25, tint: '#c8ecff', eyes: '#ffffff', lit: true, emissive: '#3a7aff', emissiveI: 0.55 }) : null) : charReady('skeleton_minion') ? makeChar('skeleton_minion', { height: 1.2, tint: '#9ad0ff', eyes: '#5ad8ff' }) : null,
+    (r, a) => { r.root.position.set(a.x, 0, a.z); r.root.rotation.y = -a.face; r.state(a.moving ? (a.kind === 'troop' ? 'walk' : 'run') : 'idle'); r.update(dt); });
   // shaman zones: flames along the wall, a green glow under the totem
   R.zt = (R.zt || 0) + dt; if (R.zt > 0.18) { R.zt = 0; for (const z of S.zones) { if (z.k === 'flame') { fx('imp_o', z.x + (Math.random() - 0.5) * z.r, 0.5, z.z + (Math.random() - 0.5) * z.r, 1.2); spark(z.x, 0.3, z.z, '#ff8a3a', 1.4, 2); if (!zSeen.has(z)) { zSeen.add(z); zoneDisc(z.x, z.z, z.r, '#ff6a2a', z.t); } } else if (z.k === 'totem') { spark(z.x + (Math.random() - 0.5) * z.r, 0.3, z.z + (Math.random() - 0.5) * z.r, '#7dff9a', 1, 2); if (!zSeen.has(z)) { zSeen.add(z); zoneDisc(z.x, z.z, z.r, '#5ad04a', z.t); beam(z.x, z.z, '#7dff9a', 0, 2.2, 0.35); } } } }
   const sh = S.sh;

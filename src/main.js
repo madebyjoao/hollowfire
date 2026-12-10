@@ -1,5 +1,5 @@
 // Hollowfire — main loop, input, saves, updates.
-import { VERSION, PLOTS, ENEMIES, stageInfo, recPower, BLESSINGS, CHAPTERS, VB, VB_ORDER, VB_PLOT, WALL_GATE, LORDS, nodeStage } from './data.js';
+import { VERSION, PLOTS, ENEMIES, stageInfo, recPower, BLESSINGS, CHAPTERS, VB, VB_ORDER, VB_PLOT, WALL_GATE, LORDS, nodeStage, DAILY } from './data.js';
 const vPos = (id) => VB_PLOT[id] !== undefined ? PLOTS[VB_PLOT[id]] : WALL_GATE;
 import { WS } from './worldmap.js';
 import * as Sim from './sim.js';
@@ -51,8 +51,9 @@ const app = {
   worldFocus(id) { const n = M.wNode(meta, id); if (n && (n.isl || 1) !== isle) { app.setIsle(n.isl || 1, () => app.worldFocus(id)); return; } R.worldSync(meta); const o = R.worldObj(id); if (o) { R.cams.world.x = o.x; R.cams.world.z = o.z + 2; } },
   runBless() { return S ? Object.entries(S.bless || {}).filter(([, n]) => n > 0) : []; },
   runMode() { return S ? S.mode : 'stage'; },
+  startDaily() { const d = M.dailyStart(meta); if (!d) { UI.toast('No tries left today'); return false; } saveMeta(); const th = CHAPTERS[Math.min(CHAPTERS.length - 1, Math.floor((d.stage - 1) / 10))].theme; S = Sim.newRun({ mode: 'daily', daily: d, heroes: M.teamOpts(meta), ups: meta.ups, shaman: M.shamanOpts(meta), theme: th }); S.dailyInfo = d; app.busy = true; R.prepare(S).then(() => beginRun()); return true; },
   startWeekly() { const wk = M.weeklyStart(meta); if (!wk) { UI.toast('No tries left today'); return false; } saveMeta(); const th = { colossus: 'wood', brood: 'wood', necro: 'marsh', frost: 'frost', abom: 'grave', lich: 'grave', warlord: 'marsh' }[wk.boss]; S = Sim.newRun({ mode: 'weekly', weekly: wk, heroes: M.teamOpts(meta), ups: meta.ups, shaman: M.shamanOpts(meta), theme: th }); UI.toast('The boss awaits…', 3000); app.busy = true; R.prepare(S).then(() => beginRun()); return true; },
-  startRaid() { const c = meta.world.raid.cur; if (!c) return; const L = LORDS.find(x => x.id === c.lord); S = Sim.newRun({ mode: 'siege', siege: { id: 'raid', raid: true, lv: L.lv, stage: Math.max(1, 3 * L.lv - 2), lord: L.id, name: L.name, tint: L.tint }, heroes: M.teamOpts(meta), ups: meta.ups, shaman: M.shamanOpts(meta) }); mode = 'run'; app.busy = true; R.prepare(S).then(() => beginRun(false)); },
+  startRaid() { const c = meta.world.raid.cur; if (!c) return; const L = LORDS.find(x => x.id === c.lord); S = Sim.newRun({ mode: 'siege', siege: { id: 'raid', raid: true, lv: L.lv, stage: Math.max(1, 3 * L.lv - 2), lord: L.id, name: L.name, tint: L.tint }, heroes: M.teamOpts(meta), ups: meta.ups, shaman: M.shamanOpts(meta), troops: Object.assign({}, meta.army.home), troopK: M.troopsK(meta) }); mode = 'run'; app.busy = true; R.prepare(S).then(() => beginRun(false)); },
   startSiege(id) { const n = M.wNode(meta, id), L = LORDS.find(x => x.id === n.lord); S = Sim.newRun({ mode: 'siege', siege: { id, lv: n.lv, stage: nodeStage(n), lord: L.id, name: L.name, tint: L.tint }, heroes: M.teamOpts(meta), ups: meta.ups, shaman: M.shamanOpts(meta), theme: n.isl === 2 ? 'grave' : CHAPTERS[Math.min(2, Math.floor((n.lv - 1) / 4))].theme }); UI.toast('Marching to the castle…', 3000); app.busy = true; R.prepare(S).then(() => beginRun()); },
   choose(id) { if (S && Sim.choose(S, id)) { sfx.buy(); paused = false; saveRun(); } },
   continueRun() { try { S = Sim.deserialize(localStorage.getItem(M.RUN_KEY)); } catch (e) { S = null; } if (!S) { try { localStorage.removeItem(M.RUN_KEY); } catch (e) { /* */ } UI.show('home'); return; } app.busy = true; R.prepare(S).then(() => beginRun(true)); },
@@ -82,7 +83,7 @@ function beginRun(resumed) {
   R.setState(S, 'run'); UI.show('hud'); UI.hudStart(S);
   mood(S.phase === 'night');
   const I = stageInfo(S.stage);
-  const title = S.mode === 'weekly' ? `Weekly Boss: ${ENEMIES[S.wk.boss].name}` : S.mode === 'siege' ? `Siege of ${S.siege.name}` : S.mode === 'endless' ? 'Endless Nights' : S.mode === 'rush' ? 'Boss Rush' : `Stage ${I.name}`, sub = S.mode === 'weekly' ? `Deal as much damage as you can before time runs out` : S.mode === 'siege' ? `Hold ${S.nights} nights, then face the lord` : S.mode === 'endless' ? `Survive as long as you can · best ${meta.records.endless || 0}` : S.mode === 'rush' ? `${S.nights} boss fights · best ${meta.records.rush || 0}` : `${I.chapter.name} · survive ${S.nights} nights`;
+  const title = S.mode === 'daily' ? `Daily Dungeon: ${DAILY.twists.find(t => t.id === S.twist).name}` : S.mode === 'weekly' ? `Weekly Boss: ${ENEMIES[S.wk.boss].name}` : S.mode === 'siege' ? `Siege of ${S.siege.name}` : S.mode === 'endless' ? 'Endless Nights' : S.mode === 'rush' ? 'Boss Rush' : `Stage ${I.name}`, sub = S.mode === 'daily' ? DAILY.twists.find(t => t.id === S.twist).desc : S.mode === 'weekly' ? `Deal as much damage as you can before time runs out` : S.mode === 'siege' ? `Hold ${S.nights} nights, then face the lord` : S.mode === 'endless' ? `Survive as long as you can · best ${meta.records.endless || 0}` : S.mode === 'rush' ? `${S.nights} boss fights · best ${meta.records.rush || 0}` : `${I.chapter.name} · survive ${S.nights} nights`;
   UI.banner(resumed ? `Day ${S.night}` : title, resumed ? 'Your camp waits' : sub);
   if (S.choice) showChoice();
   if (!meta.seenHow) { meta.seenHow = true; saveMeta(); paused = true; UI.showHow(); app.onHowClose = () => { paused = false; }; }
@@ -95,6 +96,11 @@ function finishRun() {
     const res = M.finishRaidBattle(meta, S.won, S.kills, run);
     saveMeta(); try { localStorage.removeItem(M.RUN_KEY); } catch (e) { /* */ }
     S.won ? sfx.win() : sfx.lose(); UI.endRaid(S, res); window.__lastResult = { mode: 'raid', won: S.won, rw: res.rw }; return;
+  }
+  if (S.mode === 'daily') {
+    const res = M.finishDaily(meta, S.dailyInfo, S.won, nights, S.kills, run);
+    saveMeta(); try { localStorage.removeItem(M.RUN_KEY); } catch (e) { /* */ }
+    S.won ? sfx.win() : sfx.lose(); UI.endDaily(S, res); window.__lastResult = { mode: 'daily', won: S.won, rw: res.rw }; return;
   }
   if (S.mode === 'weekly') {
     const res = M.finishWeekly(meta, S.wk.boss, S.stage, S.wk.dmg, S.kills, run);
@@ -264,7 +270,7 @@ function frame(now) {
     if (freeOn() && !fd && (Math.abs(glide.vx) > 0.3 || Math.abs(glide.vy) > 0.3)) { const cx = innerWidth / 2, cy = innerHeight / 2; R.pan(cx, cy, cx + glide.vx, cy + glide.vy); glide.vx *= 0.9; glide.vy *= 0.9; }
     if (mode === 'village') UI.vLabels((id) => { const q = vPos(id); return R.toScreen(q.x, 0, q.z); });
   }
-  if (mode === 'world') { R.render(dt, { reach: M.wReach(meta) }); UI.wLabels((id) => { const o = R.worldObj(id); return o ? R.toScreen(o.x, o.n.t === 'capital' ? 3.6 : o.n.t === 'fort' ? 2.8 : 1.9, o.z) : null; }); }
+  if (mode === 'world') { R.render(dt, { reach: M.wReach(meta), meta }); UI.wLabels((id) => { const o = R.worldObj(id); return o ? R.toScreen(o.x, o.n.t === 'capital' ? 3.6 : o.n.t === 'fort' ? 2.8 : 1.9, o.z) : null; }); }
   else R.render(paused ? 0 : dt * (mode === 'run' ? Math.min(speed, 2) : 1));
 }
 requestAnimationFrame(frame);
