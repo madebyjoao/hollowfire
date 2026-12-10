@@ -1,4 +1,5 @@
 // Hollowfire — main loop, input, saves, updates.
+import { HEROES } from './data.js';
 import { VERSION, PLOTS, ENEMIES, stageInfo, recPower, BLESSINGS, CHAPTERS, VB, VB_ORDER, VB_PLOT, WALL_GATE, LORDS, nodeStage, DAILY } from './data.js';
 const TWN = (id) => (DAILY.twists.find(t => t.id === id) || { name: '', desc: '' });
 const vPos = (id) => VB_PLOT[id] !== undefined ? PLOTS[VB_PLOT[id]] : WALL_GATE;
@@ -10,6 +11,8 @@ import * as M from './meta.js';
 import { sfx, unlock, setSound, setMusic, mood } from './audio.js';
 import { makeBot } from './bot.js';
 import { loadCore } from './models.js';
+import * as Cq from './cq_sim.js';
+import { aiTick } from './cq_ai.js';
 
 const meta = M.load();
 let S = null, mode = 'home', speed = 1, paused = false, bot = null, acc = 0;
@@ -42,12 +45,30 @@ const app = {
   startStage(n, diff) { meta.diff = diff; saveMeta(); S = Sim.newRun({ stage: n, diff, heroes: M.teamOpts(meta), ups: meta.ups, shaman: M.shamanOpts(meta) }); UI.toast('Lighting the fire…', 3000); app.busy = true; R.prepare(S).then(() => beginRun()); },
   startMode(mode) { const ch = Math.min(CHAPTERS.length, stageInfo(Math.min(30, meta.stage)).c); S = Sim.newRun({ mode, heroes: M.teamOpts(meta), ups: meta.ups, shaman: M.shamanOpts(meta), theme: CHAPTERS[Math.floor(Math.random() * ch)].theme }); UI.toast('Lighting the fire…', 3000); app.busy = true; R.prepare(S).then(() => beginRun()); },
   onScreen(name) {
-    if (mode === 'run') return;
+    if (mode === 'run' || mode === 'conquest') return;
     if (name === 'village') { mode = 'village'; R.setState(demo, 'village'); }
     else if (name === 'world') { mode = 'world'; if (isle === 2 && !M.isleOpen(meta)) isle = 1; R.enterWorld(meta, M.isleNodes(meta, isle).filter(n => n.t !== 'event'), isle).then(() => { if (mode === 'world') { R.worldSync(meta); } }); }
     else if (mode === 'village' || mode === 'world') { mode = 'home'; R.setState(demo, 'home'); }
   },
   worldSync() { R.worldSync(meta); },
+  // ---- Conquest (v0.15)
+  cqS: () => CQ.S,
+  cqSave() { try { const s = localStorage.getItem(CQ_KEY); return s ? JSON.parse(s).meta : null; } catch (e) { return null; } },
+  cqRender: { select: (u, b) => R.cqSelect(u, b), ghost: (g) => R.cqGhost(g), center: () => R.cqCenter(), focus: (x, z) => R.cqFocus(x, z), mark: (x, z, a) => R.cqMark(x, z, a) },
+  cqSpeed() { CQ.speed = CQ.speed === 1 ? 2 : CQ.speed === 2 ? 3 : 1; return CQ.speed; },
+  cqPause(p) { CQ.paused = p; },
+  startConquest(diff, champ) {
+    const heroes = Object.keys(meta.heroes), pool = Object.keys(HEROES).filter(id => HEROES[id].rar !== 'R' && id !== champ);
+    const ai = pool[Math.floor(Math.random() * pool.length)], aiK = { easy: 1.3, normal: 1.8, hard: 2.4 }[diff];
+    const ca = M.cqChampion(meta, champ), cb = { id: ai, k: aiK, ranged: !['tank', 'melee'].includes(HEROES[ai].role) };
+    const S = Cq.newMatch({ diff, seed: (Math.random() * 1e9) | 0, champ: { a: ca, b: cb } });
+    try { localStorage.removeItem(CQ_KEY); } catch (e) { /* blocked */ }
+    openCq(S, { diff, champ });
+  },
+  resumeConquest() { try { const o = JSON.parse(localStorage.getItem(CQ_KEY)); openCq(Cq.deserialize(o.S), o.meta); } catch (e) { UI.toast('That save could not be loaded'); try { localStorage.removeItem(CQ_KEY); } catch (e2) { /* */ } } },
+  leaveConquest(keep) { if (keep && CQ.S && !CQ.S.over) saveCq(); else try { localStorage.removeItem(CQ_KEY); } catch (e) { /* */ } R.exitConquest(); CQ.S = null; mode = 'home'; R.setState(demo, 'home'); UI.show('home'); },
+  cqSurrender() { const S = CQ.S; if (!S) return; S.over = true; S.win = 'b'; endCq(); },
+
   isle: () => isle,
   setIsle(i, then) { if (i === 2 && !M.isleOpen(meta)) return false; isle = i; R.cams.world.x = 0; R.cams.world.z = 1.5; R.enterWorld(meta, M.isleNodes(meta, i).filter(n => n.t !== 'event'), i).then(() => { if (mode === 'world') { R.worldSync(meta); UI.worldRefresh(); if (then) then(); } }); return true; },
   worldFocus(id) { const n = M.wNode(meta, id); if (n && (n.isl || 1) !== isle) { app.setIsle(n.isl || 1, () => app.worldFocus(id)); return; } R.worldSync(meta); const o = R.worldObj(id); if (o) { R.cams.world.x = o.x; R.cams.world.z = o.z + 2; } },
@@ -217,9 +238,9 @@ canvas.addEventListener('touchend', endT); canvas.addEventListener('touchcancel'
 document.addEventListener('touchend', (e) => { if (touch && touch.id !== 'm' && ![...e.touches].some(t => t.identifier === touch.id)) up(touch.id); if (pinch && e.touches.length < 2) pinch = null; }, { passive: true });
 document.addEventListener('touchcancel', (e) => { if (touch && touch.id !== 'm' && ![...e.touches].some(t => t.identifier === touch.id)) up(touch.id); pinch = null; }, { passive: true });
 // village view and world map: drag to pan (with a little glide), pinch / wheel to zoom, tap a building or a place
-const freeBg = (e) => e.target === canvas || e.target.id === 'hf-village' || e.target.id === 'hf-world' || e.target.id === 'hf-vlab' || e.target.id === 'hf-wlab';
+const freeBg = (e) => e.target === canvas || e.target.id === 'hf-cq' || e.target.id === 'hf-village' || e.target.id === 'hf-world' || e.target.id === 'hf-vlab' || e.target.id === 'hf-wlab';
 let fd = null, fpinch = null, glide = { vx: 0, vy: 0 };
-const freeOn = () => mode === 'village' || mode === 'world';
+const freeOn = () => mode === 'village' || mode === 'world' || mode === 'conquest';
 addEventListener('touchstart', (e) => {
   if (!freeOn() || !freeBg(e)) return;
   if (e.touches.length >= 2) { const [a, b] = e.touches; fpinch = { d0: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: 1 }; fd = null; return; }
@@ -243,6 +264,7 @@ addEventListener('mousemove', (e) => { if (!fd || fd.id !== 'm') return; R.pan(f
 addEventListener('mouseup', () => { if (!fd || fd.id !== 'm') return; if (!fd.moved) freeTap(fd.x, fd.y); fd = null; });
 addEventListener('wheel', (e) => { if (freeOn()) R.zoomBy(1 + Math.sign(e.deltaY) * 0.08); }, { passive: true });
 function freeTap(x, y) {
+  if (mode === 'conquest') { const q = R.pick(x, y); if (q) UI.cqTap(q); return; }
   const p = R.worldPick(x, y); if (!p) return;
   if (mode === 'village') { let best = null, bd = 2.4 * 2.4; for (const id of VB_ORDER) { if (!meta.village.b[id]) continue; const q = vPos(id), dd = (q.x - p.x) ** 2 + (q.z - p.z) ** 2; if (dd < bd) { bd = dd; best = id; } } if (best) { sfx.tap(); UI.openVB(best); } }
   else { let best = null, bd = 2.6 * 2.6; for (const [id, o] of Object.entries(R.worldObjs())) { const dd = (o.x - p.x) ** 2 + (o.z - p.z) ** 2; if (dd < bd) { bd = dd; best = id; } } if (best === 'home') { sfx.tap(); UI.show('village'); } else if (best) { sfx.tap(); UI.openNode(best); } }
@@ -259,6 +281,42 @@ addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
 function keyMove() {
   if (!S || touch) return; const x = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0), z = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0);
   if (x || z || keyMove.was) { S.sh.vx = x; S.sh.vz = z; keyMove.was = !!(x || z); }
+}
+
+// ---------------------------------------------------------------- Conquest loop helpers
+const CQ_KEY = 'hollowfire.cq.v1', CQ = { S: null, speed: 1, paused: false, acc: 0, ai: 0, meta: null, ended: false };
+function saveCq() { if (!CQ.S || CQ.S.over) return; try { localStorage.setItem(CQ_KEY, JSON.stringify({ meta: CQ.meta, S: Cq.serialize(CQ.S) })); } catch (e) { /* full */ } }
+async function openCq(S, m) {
+  CQ.S = S; CQ.meta = m; CQ.speed = 1; CQ.paused = false; CQ.acc = 0; CQ.ai = 0; CQ.ended = false; app.busy = true; UI.toast('Marching to the valley…', 2500);
+  const champs = S.units.filter(u => u.k === 'champion').map(u => u.hero);
+  try { await R.enterConquest(S, champs); } catch (e) { app.busy = false; UI.toast('Could not load the map'); console.error(e); return; }
+  app.busy = false; mode = 'conquest'; const tc = S.blds.find(b => b.side === 'a' && b.k === 'tc'); R.cqFocus(tc.x + 2, tc.z - 3); UI.cqStart(); sfx.start ? sfx.start() : sfx.tap();
+}
+function endCq() {
+  const S = CQ.S; if (!S || CQ.ended) return; CQ.ended = true; const won = S.win === 'a';
+  const res = M.finishConquest(meta, S.diff, won, S); saveMeta(); try { localStorage.removeItem(CQ_KEY); } catch (e) { /* */ }
+  won ? sfx.win() : sfx.lose(); setTimeout(() => UI.cqEnd(res, S), 900);
+}
+function cqFrame(dt) {
+  const S = CQ.S; if (!S) return;
+  if (!CQ.paused && !S.over && !app.busy) {
+    CQ.acc += dt * CQ.speed; let n = 0;
+    while (CQ.acc >= 0.1 && n < 8) { Cq.step(S, 0.1); CQ.ai += 0.1; if (CQ.ai >= 1) { CQ.ai = 0; aiTick(S, 'b'); } CQ.acc -= 0.1; n++; }
+    if (n >= 8) CQ.acc = 0;
+  }
+  if (S.ev.length) { const evs = S.ev.splice(0); R.cqEvents(evs); for (const e of evs) cqHandle(e); }
+  UI.cqHud(dt);
+  if (S.over && !CQ.ended) endCq();
+}
+const cqSaid = {};
+function cqHandle(e) {
+  const S = CQ.S;
+  if (e.t === 'built' && e.side === 'a') { const b = Cq.bldById(S, e.id); if (b) UI.cqMsg(`${Cq.CQ.B[b.k].name} finished`); sfx.coin ? sfx.coin() : 0; }
+  else if (e.t === 'spawn' && e.side === 'a') sfx.tap();
+  else if (e.t === 'wave') { UI.cqMsg('The enemy is attacking!'); sfx.horn ? sfx.horn() : sfx.deny(); }
+  else if (e.t === 'fall' && e.side === 'a') UI.cqMsg(`Your ${Cq.CQ.B[e.k].name} was destroyed`);
+  else if (e.t === 'fall' && e.side === 'b') UI.cqMsg(`Enemy ${Cq.CQ.B[e.k].name} destroyed`);
+  else if (e.t === 'hit' && e.side === 'a' && (e.tk === 'b' || Cq.unitById(S, e.id)?.k === 'villager') && S.t - (cqSaid.hurt || -99) > 20) { cqSaid.hurt = S.t; UI.cqMsg('Your town is under attack!'); }
 }
 
 // ---------------------------------------------------------------- loop
@@ -278,6 +336,7 @@ function frame(now) {
   } else {
     demo.ev.length = 0;
     if (freeOn() && !fd && (Math.abs(glide.vx) > 0.3 || Math.abs(glide.vy) > 0.3)) { const cx = innerWidth / 2, cy = innerHeight / 2; R.pan(cx, cy, cx + glide.vx, cy + glide.vy); glide.vx *= 0.9; glide.vy *= 0.9; }
+    if (mode === 'conquest') cqFrame(dt);
     if (mode === 'village') UI.vLabels((id) => { const q = vPos(id); return R.toScreen(q.x, 0, q.z); });
   }
   if (mode === 'world') { R.render(dt, { reach: M.wReach(meta), meta }); UI.wLabels((id) => { const o = R.worldObj(id); return o ? R.toScreen(o.x, o.n.t === 'capital' ? 3.6 : o.n.t === 'fort' ? 2.8 : 1.9, o.z) : null; }); }
@@ -293,7 +352,8 @@ requestAnimationFrame(frame);
   if (M.canLogin(meta)) setTimeout(() => UI.openLogin(), 600);
 })();
 UI.show('home');
-document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'run' && S && !S.over) { saveRun(); if (!paused) UI.openPause(); } if (!document.hidden) checkUpdate(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'conquest') saveCq();
+  if (document.hidden && mode === 'run' && S && !S.over) { saveRun(); if (!paused) UI.openPause(); } if (!document.hidden) checkUpdate(); });
 
 // ---------------------------------------------------------------- updates: home-screen apps on iPhone can stay on an old copy
 const BUILD = (document.querySelector('script[src^="app.js"]') || {}).getAttribute?.('src')?.split('v=')[1] || '';
@@ -317,4 +377,4 @@ setInterval(() => {
   if (['world', 'home', 'village'].includes(UI.screen())) UI.refreshHome();
   if (mode === 'world') R.worldSync(meta);
 }, 1000);
-window.__hf = { get S() { return S; }, meta, app, R, Sim, M, UI, VERSION, setSpeed(v) { speed = v; }, get mode() { return mode; } };
+window.__hf = { get S() { return S; }, get CQ() { return CQ; }, Cq, meta, app, R, Sim, M, UI, VERSION, setSpeed(v) { speed = v; }, get mode() { return mode; } };

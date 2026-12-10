@@ -5,7 +5,7 @@ import { AWAKEN, HEROES, HERO_IDS, SUMMON, MAX_LV, MAX_STARS, STAR_COST, DUPE_SH
   VB, VB_ORDER, VRES, vCost, vTime, vCapLv, storeCap, vRate, V_HOURS, SPEEDUP_GEMS, BUILDER2_GEMS, KEEP_STAGE,
   SHAMAN_MAX_LV, shamanLvCost, talentPoints, TALENTS, SKILL2, MASKS, STAFFS, RESPEC_GEMS,
   LORDS, PLOT_KIND, WORLD_UNLOCK_KEEP, worldReach, marchSlots, marchTime, LAIR_RESPAWN, RUIN_RESPAWN, genWorld, genIsle, ISLES, EVENTS, EVENT_GAP, EVENT_MAX, eventLv, nodeStage, nodePower, winChance, nodeReward, plotRate, fortGold, EMBLEM_BONUS,
-  FACTION_BONUS, SEASON, seasonNo, seasonTheme, seasonEnds, seasonNeed, seasonStep, ARENA, arenaLeague, arenaPower, arenaDelta, xRng, xSeedOf, EXPED, expMission, expChance, TOWER, towerFloor, towerReward, DAILY, dailyTwist, dailyStage, dailyHero, dailyReward, WEEKLY, weekNo, weeklyBoss, weeklyStage, weeklyTiers, mythicNeed, MYTHIC_REWARD, medalsFor, BOSS_SHOP, weeklyRivals, RANK_REWARD, SKINS, TROOPS, TROOP_IDS, troopCap, troopK, WALL_PCT, towerDef, HERO_DEF, RAID_FIRST, RAID_GAP, raidWarn, raidLords, raidPower, RAID_LOSS, raidReward } from './data.js';
+  FACTION_BONUS, SEASON, seasonNo, seasonTheme, seasonEnds, seasonNeed, seasonStep, RAR_BATTLE, ARENA, arenaLeague, arenaPower, arenaDelta, xRng, xSeedOf, EXPED, expMission, expChance, TOWER, towerFloor, towerReward, DAILY, dailyTwist, dailyStage, dailyHero, dailyReward, WEEKLY, weekNo, weeklyBoss, weeklyStage, weeklyTiers, mythicNeed, MYTHIC_REWARD, medalsFor, BOSS_SHOP, weeklyRivals, RANK_REWARD, SKINS, TROOPS, TROOP_IDS, troopCap, troopK, WALL_PCT, towerDef, HERO_DEF, RAID_FIRST, RAID_GAP, raidWarn, raidLords, raidPower, RAID_LOSS, raidReward } from './data.js';
 
 export const META_KEY = 'hollowfire.meta.v1', RUN_KEY = 'hollowfire.run.v1';
 const today = (now = Date.now()) => { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -19,7 +19,7 @@ export function fresh(now = Date.now()) {
     settings: { sound: true, music: true, gfx: 'high' }, seenHow: false, newHeroes: [],
     stats: { wins: 0, kills: 0, summons: 0, levels: 0, chests: 0, afk: 0, buys: 0, gearUps: 0, stars: 0, nights: 0, bosses: 0, elites: 0, goblins: 0 },
     records: { endless: 0, rush: 0 }, starChests: 0, ach: {}, village: freshVillage(now), world: freshWorld(now), souls: 0, shaman: freshShaman(), army: freshArmy(),
-    daily: null, dung: null, tower: { best: 0 }, exped: null, arena: null, season: null, login: { day: 0, last: '' }, pass: { xp: 0, prem: false, free: [], paid: [] },
+    daily: null, dung: null, tower: { best: 0 }, exped: null, arena: null, season: null, cq: null, login: { day: 0, last: '' }, pass: { xp: 0, prem: false, free: [], paid: [] },
     shop: { day: '', bought: [], freeChest: 0 }, offers: { bought: [] }, afk: { since: now }, firstGear: false };
 }
 export const freshShaman = () => ({ lv: 1, tal: {}, s2: null, masks: ['spirit'], mask: 'spirit', staffs: ['oak'], staff: 'oak' });
@@ -335,6 +335,19 @@ export function seasonBuy(m, id, now = Date.now()) {
 }
 export const seasonQuests = (m, now = Date.now()) => { const E = seasonState(m, now); return SEASON.quests.map(q => { const prog = Math.min(q.n, (m.stats[q.stat] || 0) - (E.qbase[q.id] || 0)); return { ...q, prog, done: E.qdone.includes(q.id), ready: prog >= q.n && !E.qdone.includes(q.id) }; }); };
 export function seasonQuestClaim(m, id, now = Date.now()) { const E = seasonState(m, now), q = seasonQuests(m, now).find(x => x.id === id); if (!q || !q.ready) return null; E.qdone.push(id); E.earned += q.tokens; E.tokens += q.tokens; return [{ k: 'token', n: q.tokens }]; }
+// ---------- Conquest (v0.15): champion strength from a team hero, rewards for a match ----------
+export const CQ_REWARD = { easy: { gold: 2500, gems: 30, souls: 20, first: 100 }, normal: { gold: 5000, gems: 60, souls: 40, first: 200 }, hard: { gold: 9000, gems: 120, souls: 80, first: 400 } };
+export const cqState = (m) => (m.cq = m.cq || { wins: {}, played: 0 });
+export function cqChampion(m, id) { const h = m.heroes[id]; if (!h) return null; const D = HEROES[id]; return { id, k: Math.min(3.2, (1 + h.lv / 30) * RAR_BATTLE[D.rar] * (1 + 0.05 * (h.stars - 1))), ranged: !['tank', 'melee'].includes(D.role) }; }
+export function finishConquest(m, diff, won, st) {
+  const C = cqState(m), R = CQ_REWARD[diff], out = []; C.played++; const first = won && !C.wins[diff];
+  if (won) C.wins[diff] = (C.wins[diff] || 0) + 1;
+  const gold = won ? R.gold : Math.round(R.gold * 0.2), gems = won ? R.gems + (first ? R.first : 0) : 0, souls = won ? R.souls : Math.round(R.souls / 4);
+  m.gold += gold; m.gems += gems; m.souls = (m.souls || 0) + souls; out.push({ k: 'gold', n: gold }); if (gems) out.push({ k: 'gems', n: gems }); out.push({ k: 'souls', n: souls });
+  const tk = seasonGain(m, 'conquest', won); if (tk) out.push({ k: 'token', n: tk });
+  m.runs++; m.stats.kills += st.kills || 0; if (won) { m.stats.wins = (m.stats.wins || 0) + 1; m.stats.cqWins = (m.stats.cqWins || 0) + 1; }
+  return { won, first, rw: out };
+}
 // ---------- arena: 5 tickets a day, three AI teams to pick from, league reward paid each day ----------
 export function arenaState(m, now = Date.now()) {
   // first visit: start where the ladder matches your team, so the first rivals are not level-1 teams

@@ -11,7 +11,7 @@ import { PLOTS, ENEMIES, MAP_R, BUILDINGS, MASKS, STAFFS, WALL_R, skinMat, hsvMa
 import { NEW_LOOKS } from './heroes2.js';
 import { lights, fireR } from './sim.js';
 import { FX, FX_W, FX_H } from './fxdata.js';
-import { buildWorld as buildWorldMap, loadWorldSkins, setOwner, eventModel, WS } from './worldmap.js';
+import { buildWorld as buildWorldMap, loadWorldSkins, setOwner, eventModel, WS, model } from './worldmap.js';
 import { loadCore, loadChar, charReady, makeChar, makeQuat, piece, pieceParts, setPatch, loadSkin, repatch } from './models.js';
 
 const TAU = Math.PI * 2;
@@ -506,11 +506,11 @@ function stepParticles(dt) {
   particles.count = n; particles.instanceMatrix.needsUpdate = true; if (particles.instanceColor) particles.instanceColor.needsUpdate = true;
 }
 function ring(x, z, r, col, dur = 0.5, y = 0.06, grow = true) {
-  let o = ringPool.find(o => o.t <= 0 && !o.disc); if (!o) { o = { m: new THREE.Mesh(G.ring, basic(col, 1, true)), t: 0 }; world.add(o.m); ringPool.push(o); }
+  let o = ringPool.find(o => o.t <= 0 && !o.disc); if (!o) { o = { m: new THREE.Mesh(G.ring, basic(col, 1, true)), t: 0 }; fxRoot().add(o.m); ringPool.push(o); }
   o.m.material.color.set(col).multiplyScalar(1.8); o.m.position.set(x, y, z); o.t = dur; o.dur = dur; o.r = r; o.grow = grow; o.m.visible = true; o.m.scale.setScalar(grow ? r * 0.2 : r);
 }
 function zoneDisc(x, z, r, col, dur) {
-  let o = ringPool.find(o => o.t <= 0 && o.disc); if (!o) { o = { m: new THREE.Mesh(G.disc, basic(col, 0.3, true)), t: 0, disc: true }; world.add(o.m); ringPool.push(o); }
+  let o = ringPool.find(o => o.t <= 0 && o.disc); if (!o) { o = { m: new THREE.Mesh(G.disc, basic(col, 0.3, true)), t: 0, disc: true }; fxRoot().add(o.m); ringPool.push(o); }
   o.m.material.color.set(col); o.m.position.set(x, 0.05, z); o.t = dur; o.dur = dur; o.r = r; o.grow = false; o.m.visible = true; o.m.scale.setScalar(r);
 }
 function stepRings(dt) { for (const o of ringPool) { if (o.t <= 0) continue; o.t -= dt; const k = 1 - o.t / o.dur; if (o.grow) o.m.scale.setScalar(o.r * (0.2 + 0.8 * Math.sqrt(k))); o.m.material.opacity = (o.disc ? 0.35 : 1) * Math.min(1, (1 - k) * 2); if (o.t <= 0) o.m.visible = false; } }
@@ -671,6 +671,7 @@ function renderWorld(dt, meta) {
 }
 export function render(dtReal, extra) {
   if (R.mode === 'world' && wscene) { renderWorld(Math.min(0.05, dtReal), extra); return; }
+  if (R.mode === 'conquest' && cq) { renderConquest(Math.min(0.05, dtReal)); return; }
   HFU.hfFog.value = 0;
   if (!R.ready || !R.S) return;
   const S = R.S, dt = Math.min(0.05, dtReal), t = (lastT += dt);
@@ -743,6 +744,123 @@ export function render(dtReal, extra) {
   if (composer) composer.render(); else renderer.render(scene, camera);
   R.calls = renderer.info.render.calls;
 }
+// ---------------------------------------------------------------- Conquest (v0.15): its own scene; shared effects (bars, particles, flipbooks, rings) move in while it is open
+let cq = null; const _up = new THREE.Vector3(0, 1, 0);
+const fxRoot = () => (cq ? cq.scene : world);
+const CQ_LOOK = { tc: ['castle', 4.4], house: ['home_A', 2.3], lumber: ['lumbermill', 2.7], mine: ['mine', 2.5], barracks: ['barracks', 3.0], range: ['archery', 2.7], tower: ['tower_A', 4.6] };
+const CQ_UNIT = { villager: { h: 1.15 }, spear: { c: 'knight', h: 1.25, right: 'sword', left: 'shield' }, archer: { c: 'ranger', h: 1.2, left: 'bow' }, knight: { c: 'paladin_with_helmet', h: 1.45, right: 'sword2' } };
+export const CQ_TEAM = { a: '#5aa8ff', b: '#ffcf3a' };   // blue for you, gold for the enemy (colour-blind safe)
+export async function enterConquest(S, champs) {
+  await loadCore(); await loadWorldSkins();
+  await Promise.all(['farmer_a', 'farmer_b', 'knight', 'ranger', 'paladin_with_helmet', ...champs.filter(Boolean).map(id => HERO_LOOK[id].c)].map(loadChar));
+  const sc = new THREE.Scene(); sc.background = new THREE.Color('#8fc8f0'); sc.fog = new THREE.Fog('#8fc8f0', 60, 130);
+  sc.add(new THREE.HemisphereLight('#e8f2ff', '#3a4a2a', 1.05));
+  const sun = new THREE.DirectionalLight('#fff2d8', 1.9); sun.castShadow = quality === 'high'; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 90 }); sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.04; sc.add(sun, sun.target);
+  const N = 72, gg = new THREE.PlaneGeometry(N + 40, N + 40, 56, 56); gg.rotateX(-Math.PI / 2);
+  { const col = [], pos = gg.attributes.position; for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), edge = Math.max(Math.abs(x), Math.abs(z)) > N / 2 ? 0.75 : 1, k = (0.9 + 0.1 * Math.sin(x * 0.31) * Math.cos(z * 0.27) + (Math.random() - 0.5) * 0.06) * edge; col.push(0.12 * k, 0.26 * k, 0.06 * k); } gg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); }
+  const gm = new THREE.Mesh(gg, patch(new THREE.MeshLambertMaterial({ vertexColors: true }), true)); gm.receiveShadow = true; sc.add(gm);
+  // trees (instanced, the battle forest's pines), stone and gold piles, berry bushes, grass
+  // the nature pack's vertex colours are a near-black wind mask: in daylight they turn leaves and grass black, so drop them here
+  const noVC = (mat) => { if (!mat.vertexColors) return mat; const c = mat.clone(); c.vertexColors = false; c.userData = { ...c.userData, hf: false }; return patch(c); };
+  const ig = (name, n, o) => { const g = instGroup(name, n, o); if (g) for (const m of g.meshes) { world.remove(m); m.material = noVC(m.material); sc.add(m); } return g; };
+  const TN = ['Pine_1', 'Pine_3', 'Pine_5', 'Pine_2', 'Pine_4'], trees = S.nodes.filter(n => n.k === 'tree'), byV = TN.map(() => []);
+  trees.forEach(n => byV[(n.id * 7) % TN.length].push(n));
+  const treeIdx = new Map(), treeMesh = TN.map((name, v) => { const L = byV[v], g = ig(name, L.length, { height: name.startsWith('Giant') ? 4.4 : 3.3, receive: true }); if (!g) return null;
+    L.forEach((n, i) => { g.set(i, n.x + ((n.id * 13) % 7 - 3) * 0.04, 0, n.z + ((n.id * 17) % 7 - 3) * 0.04, 0.85 + (n.id % 5) * 0.08, n.id * 2.39); treeIdx.set(n.id, [v, i]); }); g.done(); return g; });
+  const nodeObjs = new Map(), rocks = ['Rock_Medium_1', 'Rock_Medium_2', 'Rock_Medium_3'];
+  for (const n of S.nodes) { if (n.k === 'tree') continue; const o = new THREE.Group();
+    if (n.k === 'berry') { const lm = patch(new THREE.MeshLambertMaterial({ color: '#3d8a36' })), lm2 = patch(new THREE.MeshLambertMaterial({ color: '#2f7230' })), bm = basic('#ff3b5c');
+      for (let i = 0; i < 5; i++) { const a = i * 1.26 + n.id, r = i ? 0.32 : 0, d = new THREE.Mesh(G.sph, i % 2 ? lm : lm2); d.scale.set(0.62, 0.5, 0.62).multiplyScalar(i ? 0.9 : 1.15); d.position.set(Math.cos(a) * r, 0.28 + (i ? 0 : 0.12), Math.sin(a) * r); o.add(d); }
+      for (let i = 0; i < 9; i++) { const d = new THREE.Mesh(G.sph, bm); d.scale.setScalar(0.12); const a = i * 0.8 + n.id; d.position.set(Math.cos(a) * 0.42, 0.3 + (i % 3) * 0.12, Math.sin(a) * 0.42); o.add(d); } }
+    else { const rm = patch(new THREE.MeshLambertMaterial({ color: n.k === 'gold' ? '#ffc93a' : '#b4b2bc', emissive: n.k === 'gold' ? '#4a3000' : '#000000', flatShading: true }));
+      for (let i = 0; i < 4; i++) { const r = model(rocks[(i + n.id) % 3], 0.55 + (i === 0 ? 0.45 : 0.1 * i)); r.position.set(i ? Math.cos(i * 2.1) * 0.55 : 0, 0, i ? Math.sin(i * 2.1) * 0.55 : 0); r.rotation.y = i * 1.3; r.traverse(m => { if (m.isMesh) m.material = rm; }); o.add(r); }
+      if (n.k === 'gold') for (let i = 0; i < 3; i++) { const sp = new THREE.Mesh(G.sph, basic('#fff3a0')); sp.scale.setScalar(0.1); sp.position.set(Math.cos(i * 2 + 1) * 0.35, 0.75 + i * 0.1, Math.sin(i * 2 + 1) * 0.35); o.add(sp); } }
+    o.position.set(n.x, 0, n.z); o.rotation.y = (n.id * 1.7) % TAU; o.traverse(m => { if (m.isMesh) m.castShadow = true; }); sc.add(o); nodeObjs.set(n.id, o); }
+  { const rr = mulberry(S.seed || 7), pts = (k) => { const out = []; for (let i = 0; i < k; i++) out.push([(rr() - 0.5) * (N + 30), (rr() - 0.5) * (N + 30)]); return out; };
+    for (const [name, k, h] of [['Flower_3_Group', 60, 0.35], ['Flower_2_Group', 50, 0.35]]) { const g = ig(name, k, { height: h, shadow: false }); if (!g) continue; pts(k).forEach(([x, z], i) => g.set(i, x, 0, z, 0.8 + rr() * 0.5, rr() * TAU)); g.done(); }
+    // a ring of forest beyond the edge of the map
+    const edge = []; for (let i = 0; i < 260; i++) { const a = rr() * TAU, r = N / 2 + 1 + rr() * 14, x = Math.cos(a) * r * 1.15, z = Math.sin(a) * r * 1.15; if (Math.max(Math.abs(x), Math.abs(z)) > N / 2 + 0.5) edge.push([x, z]); }
+    const ge = ig('Pine_3', edge.length, { height: 3.6 }); if (ge) { edge.forEach(([x, z], i) => ge.set(i, x, 0, z, 0.9 + rr() * 0.5, rr() * TAU)); ge.done(); } }
+  cq = { scene: sc, sun, S, trees: treeMesh, treeIdx, nodeObjs, units: new Map(), blds: new Map(), sel: [], selB: null, arrows: [], ghost: null, rings: [] };
+  for (const o of [particles, fxMesh, bars && bars.back, bars && bars.fill]) if (o) sc.add(o);
+  for (const o of ringPool) sc.add(o.m);
+  R.cams.conquest = R.cams.conquest || { x: 0, z: 0, zoom: 0.62, min: 0.32, max: 1.25, lim: 44 };
+  R.mode = 'conquest';
+}
+export function exitConquest() {
+  if (!cq) return; for (const o of [particles, fxMesh, bars && bars.back, bars && bars.fill]) if (o) world.add(o); for (const o of ringPool) world.add(o.m);
+  cq = null;
+}
+export function cqMark(x, z, atk) { if (cq) ring(x, z, 0.9, atk ? '#ff6a4a' : '#ffffff', 0.45); }
+export function cqCenter() { const c = R.cams.conquest; return { x: c.x, z: c.z - 1.5 }; }
+export function cqFocus(x, z) { const c = R.cams.conquest; if (c) { c.x = x; c.z = z + 2; } }
+export function cqSelect(ids, bid) { if (cq) { cq.sel = ids || []; cq.selB = bid || null; } }
+export function cqGhost(g) { if (!cq) return; if (cq.ghost) { cq.scene.remove(cq.ghost.o); cq.ghost = null; } if (!g) return;
+  const L = CQ_LOOK[g.k], o = g.k === 'farm' ? farmModel(g.size) : model(L[0], L[1]); o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.material.transparent = true; m.material.opacity = g.ok ? 0.75 : 0.5; m.material.color.set(g.ok ? '#d8ecff' : '#3a3a3a'); m.material.depthWrite = false; } });
+  if (!g.ok) { const x = new THREE.Mesh(G.ring, basic('#ff5a4a', 0.9, true)); x.scale.setScalar(g.size * 0.6); x.position.y = 0.06; o.add(x); }
+  o.position.set(g.x, 0, g.z); cq.scene.add(o); cq.ghost = { o }; }
+function farmModel(size) { const g = new THREE.Group(); const p = new THREE.Mesh(new THREE.BoxGeometry(size * 0.95, 0.06, size * 0.95), patch(new THREE.MeshLambertMaterial({ color: '#7a5a34' }))); p.position.y = 0.03; p.receiveShadow = true; g.add(p);
+  for (let i = 0; i < 5; i++) { const row = new THREE.Mesh(new THREE.BoxGeometry(size * 0.85, 0.12, 0.18), patch(new THREE.MeshLambertMaterial({ color: '#d8c050' }))); row.position.set(0, 0.1, (i - 2) * size * 0.18); g.add(row); }
+  const sc = model('scarecrow', 1.2); sc.position.set(size * 0.3, 0.05, -size * 0.3); g.add(sc); return g; }
+function cqBldModel(b) {
+  const D = cq.S && b, k = b.k;
+  if (k === 'farm') return farmModel(3);
+  const L = CQ_LOOK[k]; return model(L[0], L[1], b.side === 'b' ? 'hex_gold' : null);
+}
+function cqUnitRig(u) {
+  if (u.k === 'champion') { const L = HERO_LOOK[u.hero]; if (!L || !charReady(L.c)) return null; return heroRig(u.hero, 1.55); }
+  const L = CQ_UNIT[u.k], c = u.k === 'villager' ? (u.id % 2 ? 'farmer_a' : 'farmer_b') : L.c; if (!charReady(c)) return null;
+  return makeChar(c, { height: L.h, right: u.k === 'villager' ? 'axe' : L.right, left: L.left, carry: u.k === 'villager', tint: u.side === 'a' ? '#c0d4ff' : '#ffe0a0' });
+}
+export function cqEvents(evs) {
+  if (!cq) return; const S = cq.S;
+  for (const e of evs) switch (e.t) {
+    case 'gone': { const ti = cq.treeIdx.get(e.id); if (ti && cq.trees[ti[0]]) { cq.trees[ti[0]].hide(ti[1]); cq.trees[ti[0]].done(); fx('dust', e.x || 0, 0.5, e.z || 0, 1.5); } const o = cq.nodeObjs.get(e.id); if (o) { cq.scene.remove(o); cq.nodeObjs.delete(e.id); } break; }
+    case 'shot': { const a = new THREE.Mesh(G.cyl, basic('#fff2c0', 1, true)); a.scale.set(0.04, 0.5, 0.04); cq.scene.add(a); cq.arrows.push({ o: a, x0: e.x, z0: e.z, y0: e.y || 1.1, x1: e.tx, z1: e.tz, t: 0, d: Math.max(0.15, Math.hypot(e.tx - e.x, e.tz - e.z) / 18) }); break; }
+    case 'swing': { const r = cq.units.get(e.id); if (r) r.once('slash', 0.45, 1.4); break; }
+    case 'hit': if (e.tk === 'u') { const u = S.units.find(o => o.id === e.id); if (u) spark(u.x, 0.9, u.z, '#ffffff', 0.8, 3); } break;
+    case 'die': fx('skull', e.x, 0.8, e.z, 1.2); spark(e.x, 0.6, e.z, e.side === 'a' ? CQ_TEAM.a : CQ_TEAM.b, 1.2, 8); break;
+    case 'fall': fx('boom_s', e.x, 1.2, e.z, 3); fx('dust', e.x, 0.6, e.z, 3.5); R.shake = 0.25; break;
+    case 'built': { const b = S.blds.find(o => o.id === e.id); if (b) { fx('dust', b.x, 0.5, b.z, 2.5); ring(b.x, b.z, 2.5, '#ffffff', 0.5); } break; }
+    case 'spawn': { const u = S.units.find(o => o.id === e.id); if (u) ring(u.x, u.z, 0.8, CQ_TEAM[u.side], 0.5); break; }
+  }
+}
+function renderConquest(dt) {
+  const S = cq.S, c = R.cams.conquest, t = (lastT += dt);
+  HFU.hfN.value = 0; HFU.hfDay.value = 1; HFU.hfFog.value = 0; HFU.hfT.value = t; HFU.hfCam.value.set(1e4, 1e4);
+  // units
+  const seen = new Set();
+  for (const u of S.units) { let r = cq.units.get(u.id); if (!r) { r = cqUnitRig(u); if (!r) continue; cq.units.set(u.id, r); cq.scene.add(r.root);
+      const ring0 = new THREE.Mesh(G.disc, basic(CQ_TEAM[u.side], 0.55, true)); ring0.rotation.x = 0; ring0.position.y = 0.04; ring0.scale.setScalar(u.k === 'champion' ? 0.7 : 0.42); r.root.add(ring0); r.team = ring0; }
+    seen.add(u.id); r.root.position.set(u.x, 0, u.z); r.root.rotation.y = -u.face;
+    if (u.k === 'villager') r.carry(!!(u.carry && u.carry.n > 3));
+    r.state(u.moving ? 'walk' : u.work ? 'chop' : 'idle'); r.update(dt * (u.moving ? 1.2 : 1));
+    if (r.team) r.team.material.opacity = cq.sel.includes(u.id) ? 1 : 0.45; }
+  for (const [id, r] of cq.units) if (!seen.has(id)) { cq.scene.remove(r.root); cq.units.delete(id); }
+  // buildings: scaffolding until done
+  const bseen = new Set();
+  for (const b of S.blds) { let o = cq.blds.get(b.id); const want = b.done ? 'done' : 'site';
+    if (!o || o.state !== want) { if (o) cq.scene.remove(o.g); const g = new THREE.Group(); const D = CQ_SIZE[b.k];
+      if (want === 'done') g.add(cqBldModel(b)); else { const sf = model('scaffolding', 1.2 + D * 0.3); sf.scale.multiplyScalar(D / 2.2); g.add(sf); }
+      const pad = new THREE.Mesh(G.disc, basic(CQ_TEAM[b.side], 0.35, true)); pad.scale.setScalar(D * 0.72); pad.position.y = 0.03; g.add(pad); g.userData.pad = pad;
+      g.position.set(b.x, 0, b.z); cq.scene.add(g); o = { g, state: want }; cq.blds.set(b.id, o); }
+    bseen.add(b.id); o.g.userData.pad.material.opacity = cq.selB === b.id ? 0.9 : 0.3; }
+  for (const [id, o] of cq.blds) if (!bseen.has(id)) { cq.scene.remove(o.g); cq.blds.delete(id); }
+  // arrows in flight
+  for (let i = cq.arrows.length - 1; i >= 0; i--) { const a = cq.arrows[i]; a.t += dt; const k = Math.min(1, a.t / a.d); a.o.position.set(a.x0 + (a.x1 - a.x0) * k, a.y0 + (1 - a.y0) * k + Math.sin(k * Math.PI) * 0.8, a.z0 + (a.z1 - a.z0) * k); a.o.rotation.set(Math.PI / 2, 0, -Math.atan2(a.z1 - a.z0, a.x1 - a.x0) + Math.PI / 2); if (k >= 1) { cq.scene.remove(a.o); cq.arrows.splice(i, 1); } }
+  // bars: green for yours, yellow on black for the enemy
+  bars.n = 0;
+  for (const u of S.units) if (u.hp < u.max || cq.sel.includes(u.id)) bar(u.x, u.k === 'champion' ? 2.1 : 1.6, u.z, u.k === 'champion' ? 1 : 0.7, u.hp / u.max, u.side === 'a' ? '#4cd964' : '#ffd23a');
+  for (const b of S.blds) if (b.hp < b.max || cq.selB === b.id) bar(b.x, CQ_SIZE[b.k] * 0.9 + 1.4, b.z, CQ_SIZE[b.k] * 0.6, b.hp / b.max, b.side === 'a' ? '#4cd964' : '#ffd23a');
+  bars.back.count = bars.fill.count = Math.min(260, bars.n); bars.back.instanceMatrix.needsUpdate = bars.fill.instanceMatrix.needsUpdate = true;
+  if (bars.back.instanceColor) bars.back.instanceColor.needsUpdate = true; if (bars.fill.instanceColor) bars.fill.instanceColor.needsUpdate = true;
+  stepParticles(dt); stepFx(dt); stepRings(dt);
+  const shake = R.shake > 0 ? (R.shake -= dt, R.shake * 0.25) : 0;
+  camera.position.set(c.x + (Math.random() - 0.5) * shake, 26 * c.zoom, c.z + 17 * c.zoom); camera.lookAt(c.x, 0, c.z);
+  cq.sun.position.set(c.x - 14, 30, c.z + 10); cq.sun.target.position.set(c.x, 0, c.z);
+  resize(); if (composer) { renderPass.scene = cq.scene; composer.render(); renderPass.scene = scene; } else renderer.render(cq.scene, camera);
+}
+const CQ_SIZE = { tc: 4, house: 2, farm: 3, lumber: 2, mine: 2, barracks: 3, range: 3, tower: 2 };
 let lastW = 0, lastH = 0, lastPR = 0;
 function resize() {
   const c = renderer.domElement, w = c.clientWidth, h = c.clientHeight, pr = renderer.getPixelRatio(); if (w === lastW && h === lastH && pr === lastPR) return; lastW = w; lastH = h; lastPR = pr;
@@ -764,3 +882,4 @@ export function pick(cx, cy) {
 export function toScreen(x, y, z) { _p.set(x, y, z).project(camera); return { x: (_p.x * 0.5 + 0.5) * W, y: (-_p.y * 0.5 + 0.5) * H }; }
 export const info = () => ({ calls: R.calls, core: !!R.core });
 export const _debug = () => ({ scene, camera, renderer });
+export const _cq = () => cq && cq.scene;

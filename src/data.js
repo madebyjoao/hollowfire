@@ -1,6 +1,6 @@
 // Hollowfire — all game data (pure, shared by the game and the balance sim).
 import { NEW_HEROES, OLD_TAGS, FACTIONS, ELEMENTS, FACTION_BONUS, MONSTER_EL, EL_WEAK, EL_RESIST } from './heroes2.js';
-export const VERSION = '0.14.1';
+export const VERSION = '0.15.0';
 
 export const MAP_R = 21;            // forest edge where monsters appear
 export const FIRE_R0 = 4.2;         // light radius with an empty fire
@@ -110,7 +110,7 @@ export const RUSH = [
   { stage: 5, bosses: ['colossus'] }, { stage: 9, bosses: ['necro'] }, { stage: 13, bosses: ['brood'] }, { stage: 17, bosses: ['frost'] },
   { stage: 21, bosses: ['colossus', 'necro'] }, { stage: 24, bosses: ['brood', 'frost'] }, { stage: 27, bosses: ['necro', 'frost'] }, { stage: 30, bosses: ['colossus', 'brood', 'frost'] },
 ];
-export const MODE_UNLOCK = { endless: 6, rush: 11, weekly: 11, daily: 6, tower: 10, arena: 12 };   // campaign stage reached
+export const MODE_UNLOCK = { endless: 6, rush: 11, weekly: 11, daily: 6, tower: 10, arena: 12, conquest: 9 };   // campaign stage reached
 
 // ---------- campaign: 3 chapters x 10 stages ----------
 export const CHAPTERS = [
@@ -606,7 +606,7 @@ export const SEASON = {
     { id: 'harvest', name: 'Harvest Moon', token: 'Moon Coins', hue: 35, color: '#ffb050', hero: 'thorne' },
   ],
   // tokens for a battle by mode: [won, lost]
-  gain: { stage: [10, 3], daily: [15, 5], tower: [12, 4], weekly: [15, 15], siege: [20, 6], raid: [15, 5], arena: [8, 3], endless: [0, 0], rush: [0, 0] },
+  gain: { conquest: [25, 8], stage: [10, 3], daily: [15, 5], tower: [12, 4], weekly: [15, 15], siege: [20, 6], raid: [15, 5], arena: [8, 3], endless: [0, 0], rush: [0, 0] },
   shop: [
     { id: 'shards', name: 'Featured hero x10', give: { shards: 10 }, cost: 120, max: 5 },
     { id: 'scroll', name: 'Summon Scroll', give: { scrolls: 1 }, cost: 100, max: 5 },

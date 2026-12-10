@@ -138,7 +138,7 @@ export function buildWorld(seed, nodes, patchFn, opts = {}) {
 }
 function mulberry(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), s | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 // a model of a piece scaled to height h, optionally re-skinned in a lord's colours
-function model(name, h, skin) {
+export function model(name, h, skin) {
   const o = piece(name); if (!o) return new THREE.Group();
   const b = new THREE.Box3().setFromObject(o), k = h / Math.max(0.01, b.max.y - b.min.y); o.scale.setScalar(k); o.position.y = -b.min.y * k;
   if (skin) o.traverse(m => { if (m.isMesh && m.material.map) { m.material = m.material.clone(); const t = skinMap(skin, m.material.map); if (t) m.material.map = t; repatch(m.material); } });
