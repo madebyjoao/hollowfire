@@ -1,5 +1,5 @@
 // Hollowfire — all game data (pure, shared by the game and the balance sim).
-export const VERSION = '0.13.0';
+export const VERSION = '0.13.1';
 
 export const MAP_R = 21;            // forest edge where monsters appear
 export const FIRE_R0 = 4.2;         // light radius with an empty fire
@@ -122,6 +122,8 @@ export const CHAPTERS = [
 export const STAGES = CHAPTERS.length * 10;
 const STAGES_N = 50;
 const NIGHTS_BY_K = [0, 3, 3, 4, 4, 4, 5, 5, 6, 6, 7];
+// hero balance (v0.13.1): bk scales a hero's base health, damage and skill numbers so heroes of one rarity are equal at the same level and stars;
+// pk makes Power match real fight value. Both come from tools/sim_pk.mjs (see BRIEF).
 // growth per stage; from chapter 4 (stage 31+) it slows so the endgame stays reachable, and slows again in chapter 5 (41+)
 export const grow = (n, a, b, c = b) => n <= 30 ? Math.pow(a, n - 1) : n <= 40 ? Math.pow(a, 29) * Math.pow(b, n - 30) : Math.pow(a, 29) * Math.pow(b, 10) * Math.pow(c, n - 40);
 export function stageInfo(n) {
@@ -152,47 +154,47 @@ export function wavePlan(n, j) {
 export const RARITY = { R: { name: 'R', color: '#5aa8ff' }, SR: { name: 'SR', color: '#c070ff' }, SSR: { name: 'SSR', color: '#ffc63a' } };
 // role: melee | ranged | healer | mage | tank | summoner
 export const HEROES = {
-  bran:    { name: 'Bran', title: 'the Woodsman', rar: 'R', role: 'melee', hp: 420, dmg: 24, rate: 1.1, range: 1.5, speed: 3.4, cleave: 1.3,
+  bran:    { name: 'Bran', title: 'the Woodsman', rar: 'R', role: 'melee', bk: 0.87, pk: 1.02, hp: 420, dmg: 24, rate: 1.1, range: 1.5, speed: 3.4, cleave: 1.3,
              skill: { id: 'whirl', name: 'Timber Whirl', desc: 'Spins his axe, hitting everything close for 2.2x damage.', cd: 9, k: 2.2, r: 2.3 } },
-  wren:    { name: 'Wren', title: 'the Ranger', rar: 'R', role: 'ranged', hp: 220, dmg: 19, rate: 1.3, range: 7, speed: 3.8,
+  wren:    { name: 'Wren', title: 'the Ranger', rar: 'R', role: 'ranged', bk: 1.2, pk: 0.95, hp: 220, dmg: 19, rate: 1.3, range: 7, speed: 3.8,
              skill: { id: 'volley', name: 'Volley', desc: 'Looses 5 arrows at once.', cd: 8, n: 5 } },
-  sly:     { name: 'Sly', title: 'the Cutpurse', rar: 'R', role: 'melee', hp: 260, dmg: 12, rate: 2.4, range: 1.3, speed: 4.2, crit: 0.25,
+  sly:     { name: 'Sly', title: 'the Cutpurse', rar: 'R', role: 'melee', bk: 0.92, pk: 1.06, hp: 260, dmg: 12, rate: 2.4, range: 1.3, speed: 4.2, crit: 0.25,
              skill: { id: 'step', name: 'Shadow Step', desc: 'Vanishes and strikes the weakest monster in reach for 5x damage.', cd: 7, k: 5 } },
-  garrick: { name: 'Garrick', title: 'Shieldbearer', rar: 'R', role: 'tank', hp: 700, dmg: 18, rate: 1.0, range: 1.5, speed: 3.2, cleave: 1.0,
+  garrick: { name: 'Garrick', title: 'Shieldbearer', rar: 'R', role: 'tank', bk: 0.89, pk: 0.94, hp: 700, dmg: 18, rate: 1.0, range: 1.5, speed: 3.2, cleave: 1.0,
              skill: { id: 'wall', name: 'Shield Wall', desc: 'Bashes monsters nearby for 1.2x, slows and taunts them, and takes 40% less damage for 3 s.', cd: 11, r: 3.5, dur: 3, cut: 0.4, k: 1.2 } },
-  grub:    { name: 'Grub', title: 'the Orc Raider', rar: 'R', role: 'melee', hp: 470, dmg: 20, rate: 1.15, range: 1.5, speed: 3.6, cleave: 1.0,
+  grub:    { name: 'Grub', title: 'the Orc Raider', rar: 'R', role: 'melee', bk: 0.86, pk: 1.07, hp: 470, dmg: 20, rate: 1.15, range: 1.5, speed: 3.6, cleave: 1.0,
              skill: { id: 'rage', name: 'Blood Rage', desc: 'Roars and attacks 80% faster for 5 s.', cd: 10, k: 0.8, dur: 5 } },
-  mira:    { name: 'Mira', title: 'the Cleric', rar: 'SR', role: 'healer', hp: 270, dmg: 13, rate: 1.0, range: 6, speed: 3.6, heal: 28,
+  mira:    { name: 'Mira', title: 'the Cleric', rar: 'SR', role: 'healer', bk: 1.68, pk: 1.07, hp: 270, dmg: 13, rate: 1.0, range: 6, speed: 3.6, heal: 28,
              skill: { id: 'bless', name: 'Blessing', desc: 'Heals everyone nearby and feeds the fire 4 fuel.', cd: 14, heal: 60, fuel: 4, r: 4 } },
-  sable:   { name: 'Sable', title: 'the Hexer', rar: 'SR', role: 'mage', hp: 220, dmg: 17, rate: 0.9, range: 6.5, speed: 3.5, splash: 1.3,
+  sable:   { name: 'Sable', title: 'the Hexer', rar: 'SR', role: 'mage', bk: 1.97, pk: 0.9, hp: 220, dmg: 17, rate: 0.9, range: 6.5, speed: 3.5, splash: 1.3,
              skill: { id: 'hex', name: 'Withering Hex', desc: 'Curses an area: monsters are slowed 45% and take 30% more damage.', cd: 11, r: 3, dur: 4.5 } },
-  corvin:  { name: 'Corvin', title: 'Deadeye', rar: 'SR', role: 'ranged', hp: 230, dmg: 42, rate: 0.6, range: 9, speed: 3.6, pierce: true,
+  corvin:  { name: 'Corvin', title: 'Deadeye', rar: 'SR', role: 'ranged', bk: 0.96, pk: 1.28, hp: 230, dmg: 42, rate: 0.6, range: 9, speed: 3.6, pierce: true,
              skill: { id: 'deadeye', name: 'Deadeye', desc: 'A charged bolt that hits the toughest monster for 6x damage.', cd: 9, k: 6 } },
-  thorne:  { name: 'Thorne', title: 'the Bramble Knight', rar: 'SR', role: 'melee', hp: 520, dmg: 18, rate: 1.0, range: 1.5, speed: 3.3, cleave: 1.1, poison: 8,
+  thorne:  { name: 'Thorne', title: 'the Bramble Knight', rar: 'SR', role: 'melee', bk: 1.03, pk: 1.07, hp: 520, dmg: 18, rate: 1.0, range: 1.5, speed: 3.3, cleave: 1.1, poison: 8,
              skill: { id: 'bramble', name: 'Bramble Field', desc: 'Thorns spring up: monsters in them are slowed and poisoned.', cd: 11, r: 2.8, dur: 5, dps: 22 } },
-  elder:   { name: 'Elder Vael', title: 'the Lorekeeper', rar: 'SR', role: 'mage', hp: 240, dmg: 16, rate: 1.0, range: 6.5, speed: 3.4, splash: 0.9,
+  elder:   { name: 'Elder Vael', title: 'the Lorekeeper', rar: 'SR', role: 'mage', bk: 1.77, pk: 0.94, hp: 240, dmg: 16, rate: 1.0, range: 6.5, speed: 3.4, splash: 0.9,
              skill: { id: 'lore', name: 'Old Lore', desc: 'All heroes and the shaman attack 40% faster for 5 s.', cd: 14, k: 0.4, dur: 5 } },
-  tusk:    { name: 'Tusk', title: 'the Orc Brute', rar: 'SR', role: 'tank', hp: 780, dmg: 24, rate: 0.8, range: 1.8, speed: 3.1, cleave: 1.4,
+  tusk:    { name: 'Tusk', title: 'the Orc Brute', rar: 'SR', role: 'tank', bk: 1.0, pk: 0.85, hp: 780, dmg: 24, rate: 0.8, range: 1.8, speed: 3.1, cleave: 1.4,
              skill: { id: 'quake', name: 'Ground Slam', desc: 'Slams the ground: monsters nearby take 2.5x damage and are stunned for 1.5 s (bosses less).', cd: 11, k: 2.5, r: 3, dur: 1.5 } },
-  hayate:  { name: 'Hayate', title: 'the Shadow Ninja', rar: 'SR', role: 'melee', hp: 300, dmg: 14, rate: 2.3, range: 1.4, speed: 4.6, crit: 0.3,
+  hayate:  { name: 'Hayate', title: 'the Shadow Ninja', rar: 'SR', role: 'melee', bk: 0.73, pk: 1.33, hp: 300, dmg: 14, rate: 2.3, range: 1.4, speed: 4.6, crit: 0.3,
              skill: { id: 'shuriken', name: 'Shuriken Storm', desc: 'Throws 6 shuriken at different monsters for 2.2x damage each.', cd: 8, n: 6, k: 2.2, r: 7 } },
-  talon:   { name: 'Talon', title: 'the Sky Blade', rar: 'SR', role: 'melee', hp: 430, dmg: 21, rate: 1.3, range: 1.5, speed: 4.2, cleave: 1.0,
+  talon:   { name: 'Talon', title: 'the Sky Blade', rar: 'SR', role: 'melee', bk: 1.1, pk: 0.87, hp: 430, dmg: 21, rate: 1.3, range: 1.5, speed: 4.2, cleave: 1.0,
              skill: { id: 'dive', name: 'Sky Dive', desc: 'Dashes through a line of monsters, cutting each one for 3x damage.', cd: 9, k: 3, len: 6, w: 1.0 } },
-  kael:    { name: 'Kael', title: 'the Black Knight', rar: 'SSR', role: 'tank', hp: 980, dmg: 32, rate: 0.9, range: 1.7, speed: 3.2, cleave: 1.3,
+  kael:    { name: 'Kael', title: 'the Black Knight', rar: 'SSR', role: 'tank', bk: 0.99, pk: 0.8, hp: 980, dmg: 32, rate: 0.9, range: 1.7, speed: 3.2, cleave: 1.3,
              skill: { id: 'oath', name: 'Grave Oath', desc: 'Strikes monsters nearby for 2x, slows and taunts them, and takes half damage for 4 s.', cd: 10, r: 4.5, dur: 4, cut: 0.5, k: 2 } },
-  ember:   { name: 'Ember', title: 'the Pyre Mage', rar: 'SSR', role: 'mage', hp: 240, dmg: 22, rate: 1.0, range: 7, speed: 3.6, splash: 1.0, burn: 6,
+  ember:   { name: 'Ember', title: 'the Pyre Mage', rar: 'SSR', role: 'mage', bk: 1.47, pk: 1.14, hp: 240, dmg: 22, rate: 1.0, range: 7, speed: 3.6, splash: 1.0, burn: 6,
              skill: { id: 'meteor', name: 'Cinder Meteor', desc: 'Drops a meteor on the thickest crowd for 7x damage.', cd: 12, k: 7, r: 2.6 } },
-  seraph:  { name: 'Seraph', title: 'the Dawn Paladin', rar: 'SSR', role: 'tank', hp: 820, dmg: 26, rate: 1.0, range: 1.6, speed: 3.3, cleave: 1.2, aura: 6,
+  seraph:  { name: 'Seraph', title: 'the Dawn Paladin', rar: 'SSR', role: 'tank', bk: 1.05, pk: 0.86, hp: 820, dmg: 26, rate: 1.0, range: 1.6, speed: 3.3, cleave: 1.2, aura: 6,
              skill: { id: 'holy', name: 'Holy Light', desc: 'Heals every ally 30% and burns monsters nearby for 2x damage (undead 4x).', cd: 11, k: 4, r: 4.2, heal: 0.3 } },
-  fenrir:  { name: 'Fenrir', title: 'the Moon Wolf', rar: 'SSR', role: 'melee', hp: 620, dmg: 30, rate: 1.6, range: 1.5, speed: 4.4, cleave: 0.9, steal: 0.2,
+  fenrir:  { name: 'Fenrir', title: 'the Moon Wolf', rar: 'SSR', role: 'melee', bk: 0.6, pk: 1.2, hp: 620, dmg: 30, rate: 1.6, range: 1.5, speed: 4.4, cleave: 0.9, steal: 0.2,
              skill: { id: 'leap', name: 'Savage Leap', desc: 'Leaps onto the monster closest to the fire and mauls everything around it for 3.5x.', cd: 8, k: 3.5, r: 2.4 } },
-  mordra:  { name: 'Mordra', title: 'the Necromancer', rar: 'SSR', role: 'summoner', hp: 260, dmg: 18, rate: 1.0, range: 6.5, speed: 3.5,
+  mordra:  { name: 'Mordra', title: 'the Necromancer', rar: 'SSR', role: 'summoner', bk: 1.74, pk: 1.07, hp: 260, dmg: 18, rate: 1.0, range: 6.5, speed: 3.5,
              skill: { id: 'raise', name: 'Raise Dead', desc: 'Raises 3 skeletons that fight for you for 12 s.', cd: 16, n: 3, dur: 12, hp: 130, dmg: 13 } },
-  vex:     { name: 'Vex', title: 'the Hellborn', rar: 'SSR', role: 'mage', hp: 250, dmg: 17, rate: 1.1, range: 7, speed: 3.7, bounce: 1,
+  vex:     { name: 'Vex', title: 'the Hellborn', rar: 'SSR', role: 'mage', bk: 1.61, pk: 1.15, hp: 250, dmg: 17, rate: 1.1, range: 7, speed: 3.7, bounce: 1,
              skill: { id: 'hellfire', name: 'Hellfire Rain', desc: 'Six fire strikes fall on monsters in the light for 2x damage each.', cd: 13, n: 6, k: 2 } },
-  varn:    { name: 'Count Varn', title: 'the Vampire Lord', rar: 'SSR', role: 'melee', hp: 640, dmg: 29, rate: 1.4, range: 1.5, speed: 4.0, cleave: 0.9, steal: 0.25,
+  varn:    { name: 'Count Varn', title: 'the Vampire Lord', rar: 'SSR', role: 'melee', bk: 0.82, pk: 0.98, hp: 640, dmg: 29, rate: 1.4, range: 1.5, speed: 4.0, cleave: 0.9, steal: 0.25,
              skill: { id: 'drain', name: 'Blood Feast', desc: 'Drains every monster nearby for 2.5x damage and shares half of it as healing with heroes and the shaman.', cd: 11, k: 2.5, r: 4 } },
-  ulric:   { name: 'Ulric', title: 'the Cursed Hunter', rar: 'SSR', role: 'melee', hp: 700, dmg: 28, rate: 1.3, range: 1.5, speed: 4.1, cleave: 1.1,
+  ulric:   { name: 'Ulric', title: 'the Cursed Hunter', rar: 'SSR', role: 'melee', bk: 0.85, pk: 0.98, hp: 700, dmg: 28, rate: 1.3, range: 1.5, speed: 4.1, cleave: 1.1,
              skill: { id: 'moon', name: 'Moon Curse', desc: 'Turns into a beast for 8 s: grows, heals 25%, deals 60% more damage, attacks 30% faster and steals life.', cd: 16, dur: 8, k: 0.6, rate: 0.3, heal: 0.25, steal: 0.15 } },
 };
 export const HERO_IDS = Object.keys(HEROES);
@@ -237,8 +239,9 @@ export const SUMMON = { gems: 300, gems10: 2700, rates: { R: 0.62, SR: 0.31, SSR
 export const AWAKEN = { max: 3, shards: [80, 120, 160], gold: [100000, 200000, 400000], stat: 0.08, skill: [1, 1.3, 1.3, 1.56], cd: [1, 0.8, 0.8, 0.8] };
 export const awakenK = (aw = 0) => 1 + AWAKEN.stat * aw;
 export function heroPower(id, lv, stars, gm = { dmg: 0, hp: 0, rate: 0 }, aw = 0) {
-  const D = HEROES[id], m = heroMul(lv, stars) * awakenK(aw) * (aw ? 1 + 0.06 * (aw >= 3 ? 2 : 1) : 1);
-  return Math.round((D.hp * m * (1 + gm.hp / 100) * 0.35 + D.dmg * m * (1 + gm.dmg / 100) * D.rate * (1 + gm.rate / 100) * 9) * RAR_BATTLE[D.rar]);
+  const D = HEROES[id], m = heroMul(lv, stars) * (D.bk || 1) * awakenK(aw) * (aw ? 1 + 0.06 * (aw >= 3 ? 2 : 1) : 1);
+  // D.pk (v0.13.1): per-hero factor from tools/sim_heroes.mjs so Power matches real fight value (splash, burn, bounce, skills, role traits)
+  return Math.round((D.hp * m * (1 + gm.hp / 100) * 0.35 + D.dmg * m * (1 + gm.dmg / 100) * D.rate * (1 + gm.rate / 100) * 9) * RAR_BATTLE[D.rar] * (D.pk || 1));
 }
 export const recPower = (n) => { const k = (n - 1) % 10 + 1; return Math.round(600 * grow(n, 1.115, 1.07, 1.055) * (k === 10 ? 1.4 : k === 5 ? 1.1 : 1) / 10) * 10; };
 

@@ -36,7 +36,7 @@ export function newRun(opts) {
   const avgLv = (opts.heroes || []).reduce((a, h) => a + (h.lv || 1), 0) / Math.max(1, (opts.heroes || []).length) || 1;
   S.campK = 1 + 0.05 * (avgLv - 1); S.mods.sdmg *= S.campK; S.sh.max = S.sh.hp = SHAMAN.hp * S.campK; S.mods.bhp *= 1 + 0.03 * (avgLv - 1);
   (opts.heroes || []).forEach((h, i) => {
-    const D = HEROES[h.id], m = heroMul(h.lv, h.stars) * RAR_BATTLE[D.rar] * awakenK(h.aw), gm = h.gm || { dmg: 0, hp: 0, rate: 0, cd: 0 };
+    const D = HEROES[h.id], m = heroMul(h.lv, h.stars) * (D.bk || 1) * RAR_BATTLE[D.rar] * awakenK(h.aw), gm = h.gm || { dmg: 0, hp: 0, rate: 0, cd: 0 };
     const a = (i / Math.max(1, opts.heroes.length)) * TAU + 0.6;
     const hp = D.hp * m * (1 + gm.hp / 100);
     S.heroes.push({ id: h.id, lv: h.lv || 1, stars: h.stars || 1, dm: m * (1 + gm.dmg / 100), rk: 1 + gm.rate / 100, ck: 1 - gm.cd / 100,

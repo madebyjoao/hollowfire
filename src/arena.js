@@ -4,13 +4,15 @@ import { HEROES, heroMul, RAR_BATTLE, awakenK, ROLE_TRAIT } from './data.js';
 export const ARENA_HP = 2, ARENA_T = 75;
 const FRONT = { tank: 1, melee: 1 };
 // arena-only role tuning so no role dominates 3 v 3 (tools/sim_arena.mjs HEROES=1)
+// per-hero fight factor so each hero wins about half its fights at equal Power (tools/sim_arena.mjs TUNE=1)
+export const ARENA_K = {"talon":0.917,"sly":1.154,"corvin":1.241,"bran":1.082,"wren":0.995,"mira":1.181,"thorne":1.073,"ember":1.14,"kael":0.736,"sable":0.914,"vex":1.164,"ulric":1.021,"fenrir":1.267,"tusk":0.759,"grub":1.111,"seraph":0.774,"garrick":0.824,"hayate":1.356,"elder":0.97,"varn":1.003,"mordra":1.068};
 const RHP = { tank: 0.74, healer: 0.62, melee: 0.92, ranged: 1, mage: 1, summoner: 1 }, RDMG = { tank: 0.9, healer: 0.9, melee: 0.96, ranged: 1.14, mage: 1.12, summoner: 1.05 };
 const rngOf = (seed) => () => { let t = (seed = (seed + 0x6D2B79F5) | 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
 function unit(h, side, i) {
-  const D = HEROES[h.id], T = ROLE_TRAIT[D.role] || {}, m = heroMul(h.lv, h.stars) * RAR_BATTLE[D.rar] * awakenK(h.aw || 0), gm = h.gm || { dmg: 0, hp: 0, rate: 0 };
-  const hp = D.hp * m * (1 + gm.hp / 100) * ARENA_HP * RHP[D.role];
-  return { k: `${side}${i}`, id: h.id, side, i, role: D.role, front: !!FRONT[D.role], hp, max: hp, dmg: D.dmg * m * (1 + gm.dmg / 100) * (1 + (T.dmg || 0)) * RDMG[D.role], rate: D.rate * (1 + (gm.rate || 0) / 100),
+  const D = HEROES[h.id], T = ROLE_TRAIT[D.role] || {}, m = heroMul(h.lv, h.stars) * (D.bk || 1) * RAR_BATTLE[D.rar] * awakenK(h.aw || 0), gm = h.gm || { dmg: 0, hp: 0, rate: 0 };
+  const ak = ARENA_K[h.id] || 1, hp = D.hp * m * (1 + gm.hp / 100) * ARENA_HP * RHP[D.role] * ak;
+  return { k: `${side}${i}`, id: h.id, side, i, role: D.role, front: !!FRONT[D.role], hp, max: hp, dmg: D.dmg * m * (1 + gm.dmg / 100) * (1 + (T.dmg || 0)) * RDMG[D.role] * ak, rate: D.rate * (1 + (gm.rate || 0) / 100),
     cut: (T.cut || 0) * 0.5, thorns: (T.thorns || 0) * 0.3, steal: (T.steal || 0) + (D.lifesteal || 0) * 0.5, crit: D.crit || 0, en: 0, at: 0.3 + i * 0.25, shield: 0, sh: 0, taunt: 0, curse: 0, skin: h.skin, aw: h.aw || 0 };
 }
 export function newFight(A, B, seed = 1) {

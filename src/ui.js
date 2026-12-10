@@ -3,7 +3,7 @@ import { VERSION, HEROES, HERO_IDS, BUILDINGS, BUILD_ORDER, DIFFS, SHAMAN, FEED,
   RARITY, GEAR_SLOTS, GEAR_RNAME, GEAR_RCOL, GEAR_MAXLV, gearLvCost, gearStats, CHAPTERS, STAGES, stageInfo, recPower, BLESSINGS, RUSH, MODE_UNLOCK, endlessReward, rushReward, WIN_GEMS,
   VB, VB_ORDER, VRES, vRate, storeCap, vCapLv, KEEP_STAGE, BUILDER2_GEMS, V_HOURS,
   LORDS, PLOT_KIND, nodePower, nodeReward, WORLD_UNLOCK_KEEP, EMBLEM_BONUS, EVENTS, ISLES,
-  DAILY, towerFloor, towerReward, EXPED, ARENA, arenaLeague, arenaDelta, SEASON, seasonNeed, seasonStep, dailyReward, WEEKLY, weeklyBoss, weekEnds, weeklyStage, weeklyTiers, BOSS_SHOP, weeklyRivals, RANK_REWARD,
+  RAR_BATTLE, DAILY, towerFloor, towerReward, EXPED, ARENA, arenaLeague, arenaDelta, SEASON, seasonNeed, seasonStep, dailyReward, WEEKLY, weeklyBoss, weekEnds, weeklyStage, weeklyTiers, BOSS_SHOP, weeklyRivals, RANK_REWARD,
   TROOPS, TROOP_IDS, troopCap, troopK, WALL_PCT, towerDef, HERO_DEF, raidReward, RAID_LOSS,
   SKINS, skinCss,
   SHAMAN_MAX_LV, shamanLvCost, shamanMul, talentPoints, TALENTS, BRANCHES, SKILL2, MASKS, STAFFS, RESPEC_GEMS } from './data.js';
@@ -517,7 +517,7 @@ function heroes() {
 function heroDetail() {
   const m = app.meta, id = selHero, D = HEROES[id], own = m.heroes[id], gm = M.gearMods(m, id);
   if (own && m.newHeroes.includes(id)) { m.newHeroes = m.newHeroes.filter(x => x !== id); app.saveMeta(); }
-  const awk = own ? awakenK(own.aw) : 1, mul = own ? heroMul(own.lv, own.stars) * awk : 1, nmul = own ? heroMul(Math.min(MAX_LV, own.lv + 1), own.stars) * awk : 1;
+  const awk = (own ? awakenK(own.aw) : 1) * (D.bk || 1) * RAR_BATTLE[D.rar], mul = own ? heroMul(own.lv, own.stars) * awk : 1, nmul = own ? heroMul(Math.min(MAX_LV, own.lv + 1), own.stars) * awk : 1;
   const aw = own ? own.aw || 0 : 0, maxS = own && own.stars >= MAX_STARS, awNeed = maxS && aw < AWAKEN.max ? AWAKEN.shards[aw] : 0;
   const role = { melee: 'Melee', ranged: 'Ranged', healer: 'Healer', mage: 'Mage', tank: 'Tank', summoner: 'Summoner' }[D.role];
   const need = own && own.stars < MAX_STARS ? STAR_COST[own.stars] : 0;
