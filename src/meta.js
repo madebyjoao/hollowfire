@@ -19,7 +19,7 @@ export function fresh(now = Date.now()) {
     settings: { sound: true, music: true, gfx: 'high' }, seenHow: false, newHeroes: [],
     stats: { wins: 0, kills: 0, summons: 0, levels: 0, chests: 0, afk: 0, buys: 0, gearUps: 0, stars: 0, nights: 0, bosses: 0, elites: 0, goblins: 0 },
     records: { endless: 0, rush: 0 }, starChests: 0, ach: {}, village: freshVillage(now), world: freshWorld(now), souls: 0, shaman: freshShaman(), army: freshArmy(),
-    daily: null, login: { day: 0, last: '' }, pass: { xp: 0, prem: false, free: [], paid: [] },
+    daily: null, dung: null, login: { day: 0, last: '' }, pass: { xp: 0, prem: false, free: [], paid: [] },
     shop: { day: '', bought: [], freeChest: 0 }, offers: { bought: [] }, afk: { since: now }, firstGear: false };
 }
 export const freshShaman = () => ({ lv: 1, tal: {}, s2: null, masks: ['spirit'], mask: 'spirit', staffs: ['oak'], staff: 'oak' });
@@ -247,7 +247,8 @@ export function finishMode(m, mode, done, kills, rnd = Math.random, run = {}) {
 // ---------- daily dungeon: 2 tries a day (+1 for gems), the day's twist, a featured hero's shards ----------
 export const DAILY_TRY_GEMS = 40;
 const dayNo = (now) => Math.floor(now / 86400000);
-export function dailyState(m, now = Date.now()) { const D = m.daily = m.daily || { day: 0, tries: 0, extra: 0, best: 0 }, d = dayNo(now); if (D.day !== d) { D.day = d; D.tries = 0; D.extra = 0; D.best = 0; } return D; }
+// own save slot `m.dung` (v0.12.1: v0.12.0 shared m.daily with the daily quests)
+export function dailyState(m, now = Date.now()) { const o = m.daily, D = m.dung = m.dung || (o && o.tries > 0 ? { day: o.day, tries: o.tries, extra: o.extra || 0, best: o.best || 0 } : { day: 0, tries: 0, extra: 0, best: 0 }), d = dayNo(now); if (D.day !== d) { D.day = d; D.tries = 0; D.extra = 0; D.best = 0; } D.tries = D.tries || 0; D.extra = D.extra || 0; return D; }
 export const dailyLeft = (m, now = Date.now()) => { const D = dailyState(m, now); return Math.max(0, DAILY.tries + D.extra - D.tries); };
 export const dailyInfo = (m, now = Date.now()) => ({ twist: dailyTwist(now), stage: dailyStage(m.stage), hero: dailyHero(dayNo(now)) });
 export function dailyBuyTry(m, now = Date.now()) { if (m.gems < DAILY_TRY_GEMS) return false; m.gems -= DAILY_TRY_GEMS; dailyState(m, now).extra++; return true; }
@@ -354,7 +355,7 @@ const QUESTS = [
 ];
 export function daily(m, now = Date.now()) {
   const d = today(now);
-  if (!m.daily || m.daily.day !== d) {
+  if (!m.daily || m.daily.day !== d || !Array.isArray(m.daily.quests)) {
     const r = rng(seedOf(d)), pool = QUESTS.slice(), pick = [];
     while (pick.length < 5) pick.push(pool.splice(Math.floor(r() * pool.length), 1)[0]);
     m.daily = { day: d, quests: pick.map(q => ({ id: q.id, base: m.stats[q.stat], done: false })), bonus: false };
