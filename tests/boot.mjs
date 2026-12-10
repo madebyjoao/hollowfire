@@ -14,6 +14,7 @@ const variants = {
   late: base,
   v120daily: { ...base, daily: { day, quests: [{ id: 'win', base: 0, done: false }, { id: 'kills', base: 0, done: false }], bonus: false, tries: null, extra: 0, best: 2 } },
   v120dailyNoQuests: { ...base, daily: { day, tries: 1, extra: 0, best: 0 } },
+  jobDoneOffline: { ...base, village: { ...base.village, jobs: [{ id: 'market', to: 7, until: now - 60000, total: 900 }] } },
   weeklyThisWeek: { ...base, weekly: { week: Math.floor((now / 864e5 + 3) / 7), best: 52000, claimed: 3, tries: 2, day: iso, extra: 0 } },
 };
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });

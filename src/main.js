@@ -14,6 +14,9 @@ const meta = M.load();
 let S = null, mode = 'home', speed = 1, paused = false, bot = null, acc = 0;
 const canvas = document.getElementById('hf-c');
 R.init(canvas, meta.settings.gfx);
+// saving is defined before syncVillage: a building that finished while the game was closed saves at startup (v0.12.3 fix)
+let restoring = false;
+const saveMeta = () => { if (!restoring) M.save(meta); };
 // a quiet camp behind the menus
 const demo = Sim.newRun({ stage: Math.min(meta.stage, 30), diff: 'normal', heroes: M.teamOpts(meta), seed: 7 });
 // the home camp shows your village: each building on its plot, scaffolding while it is being raised
@@ -28,8 +31,6 @@ demo.phase = 'day'; demo.pt = 10; demo.plen = 1e9; demo.fuel = 85;
 R.setState(demo, 'home');
 
 const hasRunSave = () => { try { return !!localStorage.getItem(M.RUN_KEY); } catch (e) { return false; } };
-let restoring = false;
-const saveMeta = () => { if (!restoring) M.save(meta); };
 function applySettings() { setSound(meta.settings.sound); setMusic(meta.settings.music); R.setQuality(meta.settings.gfx); }
 
 // ---------------------------------------------------------------- app actions used by the UI
