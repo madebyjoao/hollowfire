@@ -463,6 +463,19 @@ img { -webkit-user-drag: none; pointer-events: none; }
 <div id="hf-ui"></div>
 <div id="hf-rot"><div class="ph"></div><div class="T" style="font-size:24px">Turn your phone sideways</div><div class="sub">Hollowfire plays in landscape</div></div>
 <div class="hf-loading" id="hf-load"><h1 class="T" style="color:#dff4ff;text-shadow:0 0 22px rgba(80,180,255,.9),0 4px 0 #0a1a33">Hollowfire</h1><div class="lb"><i id="hf-lbar"></i></div><div class="sub">Kindling the flame…</div></div>
+<script>
+// boot guard (v0.12.2): if the game file fails to download or start, say why on the loading screen and offer a retry
+(function () {
+  function say(m) { if (window.__hfBooted) return; var l = document.getElementById('hf-load'); if (!l) return; var s = l.querySelector('.sub'); if (!s || s.getAttribute('data-err')) return; s.setAttribute('data-err', '1');
+    s.innerHTML = 'Something went wrong while loading.<div style="font-size:12px;opacity:.85;max-width:80vw;margin:6px auto;word-break:break-word">' + String(m || '').slice(0, 260).replace(/[<>&]/g, '') + '</div><button class="B g sm" style="margin-top:6px;pointer-events:auto" onclick="__hfRetry()">Retry</button>'; }
+  // retry clears the offline copies too, in case a broken download was saved
+  window.__hfRetry = function () { var go = function () { location.replace('index.html?r=' + Date.now()); }; try { if (window.caches) caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }).then(go, go); else go(); } catch (e) { go(); } };
+  window.__hfErr = say;
+  addEventListener('error', function (e) { if (e instanceof ErrorEvent) say((e.message || 'Script error') + (e.filename ? ' (' + e.filename.split('/').pop().split('?')[0] + ':' + e.lineno + ')' : '')); else if (e.target && e.target.tagName === 'SCRIPT') say('Could not download the game file.'); }, true);
+  addEventListener('unhandledrejection', function (e) { var r = e.reason; say('Load failed: ' + (r && r.message ? r.message : r)); });
+  setTimeout(function () { if (!window.__hf) say('The game did not start. Check your connection and tap Retry.'); }, 20000);
+})();
+</script>
 <script src="app.js"></script>
 </body>
 </html>

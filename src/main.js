@@ -278,7 +278,7 @@ requestAnimationFrame(frame);
 (async () => {
   let p = 0; const tick = setInterval(() => { p = Math.min(0.9, p + 0.04); UI.setLoad(p); }, 120);
   await loadCore(); UI.setLoad(0.7); await R.prepare(demo).catch(() => {}); clearInterval(tick); UI.setLoad(1);
-  const l = document.getElementById('hf-load'); setTimeout(() => { l.style.opacity = 0; setTimeout(() => l.remove(), 500); }, 200);
+  window.__hfBooted = true; const l = document.getElementById('hf-load'); setTimeout(() => { l.style.opacity = 0; setTimeout(() => l.remove(), 500); }, 200);
   UI.show('home');
   if (M.canLogin(meta)) setTimeout(() => UI.openLogin(), 600);
 })();
