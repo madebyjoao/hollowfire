@@ -7,7 +7,8 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { PLOTS, ENEMIES, MAP_R, BUILDINGS, MASKS, STAFFS, WALL_R, skinMat, LORDS } from './data.js';
+import { PLOTS, ENEMIES, MAP_R, BUILDINGS, MASKS, STAFFS, WALL_R, skinMat, hsvMat, mat3mul, LORDS } from './data.js';
+import { NEW_LOOKS } from './heroes2.js';
 import { lights, fireR } from './sim.js';
 import { FX, FX_W, FX_H } from './fxdata.js';
 import { buildWorld as buildWorldMap, loadWorldSkins, setOwner, eventModel, WS } from './worldmap.js';
@@ -34,7 +35,9 @@ function patch(m, ground) {
       #endif
       hfW = (modelMatrix * hfWp).xyz;`);
     const SM = m.userData.hfMat; if (SM) sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-      diffuseColor.rgb = clamp(mat3(${[SM[0], SM[3], SM[6], SM[1], SM[4], SM[7], SM[2], SM[5], SM[8]].map(x => x.toFixed(4)).join(',')}) * diffuseColor.rgb, 0.0, 1.0);`);
+      { vec3 c0 = diffuseColor.rgb, c1 = clamp(mat3(${[SM[0], SM[3], SM[6], SM[1], SM[4], SM[7], SM[2], SM[5], SM[8]].map(x => x.toFixed(4)).join(',')}) * c0, 0.0, 1.0);
+        ${m.userData.hfMatSkin ? 'float mx = max(c0.r, max(c0.g, c0.b)), sat = (mx - min(c0.r, min(c0.g, c0.b))) / max(mx, 0.001); float sk = step(c0.b, c0.g) * step(c0.g, c0.r) * smoothstep(0.02, 0.06, c0.r) * (1.0 - smoothstep(0.72, 0.85, sat)) * smoothstep(0.1, 0.2, sat) * smoothstep(0.1, 0.2, (c0.g - c0.b) / max(c0.r - c0.b, 0.001)) * (1.0 - smoothstep(0.75, 0.85, (c0.g - c0.b) / max(c0.r - c0.b, 0.001))); c1 = mix(c1, c0, sk);' : ''}
+        diffuseColor.rgb = c1; }`);
     sh.fragmentShader = HF_HEAD + '\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
       ${fade ? `{ float hk = clamp((hfW.z - hfCam.y - 1.0) / 4.5, 0.0, 1.0) * (1.0 - smoothstep(4.5, 7.0, abs(hfW.x - hfCam.x))) * smoothstep(0.7, 1.8, hfW.y);
         if (hk > 0.0 && fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898,78.233))) * 43758.5453) < smoothstep(0.25, 0.6, hk)) discard; }` : ''}
@@ -47,7 +50,7 @@ function patch(m, ground) {
       ${ground ? `float hfD = length(hfW.xz - hfL[0].xy); float hfR = hfL[0].z;
       gl_FragColor.rgb += vec3(0.10,0.42,1.0) * ((1.0-smoothstep(0.0, 1.2, abs(hfD - hfR))) * 0.32 + (1.0-smoothstep(0.0, hfR, hfD)) * 0.05) * (1.0 - hfDay*0.7);` : ''}`);
   };
-  m.customProgramCacheKey = () => (ground ? 'hfg' : 'hf') + (fade ? 'f' : '') + (m.alphaTest > 0 ? 'a' : '') + (m.userData.hfGlow ? 'e' : '') + (m.userData.hfLit ? 'l' : '') + (m.userData.hfMat ? 'k' + m.userData.hfMatKey : '');
+  m.customProgramCacheKey = () => (ground ? 'hfg' : 'hf') + (fade ? 'f' : '') + (m.alphaTest > 0 ? 'a' : '') + (m.userData.hfGlow ? 'e' : '') + (m.userData.hfLit ? 'l' : '') + (m.userData.hfMat ? 'k' + m.userData.hfMatKey + (m.userData.hfMatSkin ? 's' : '') : '');
   return m;
 }
 setPatch((m) => patch(m));
@@ -370,6 +373,7 @@ export const HERO_LOOK = {
   ulric:   { c: 'werewolf_man', atk: 'punch', skill: 'heavy', h: 1.7, form: 'werewolf_wolf', formH: 2.15, formTint: '#a89ec0' },
   vex:     { c: 'tiefling', right: 'wand', atk: 'cast', skill: 'spell', orb: '#ff4a3a' },
 };
+Object.assign(HERO_LOOK, NEW_LOOKS);
 const ENEMY_LOOK = {
   husk:     { c: 'puglin', h: 1.3, skins: { marsh: 'puglin_2', frost: 'puglin_3' } },
   rogue:    { c: 'skeleton_rogue', h: 1.45, eyes: '#ff4a2a', right: 'skblade' },
@@ -406,7 +410,8 @@ export function charsFor(S) {
 const skinsFor = (S) => Object.values(ENEMY_LOOK).map(L => L.skins && L.skins[S.theme]).filter(Boolean);
 export function prepare(S) { return loadCore().then(() => Promise.all([...charsFor(S).map(loadChar), ...skinsFor(S).map(loadSkin)])); }
 export const heroChar = (id) => HERO_LOOK[id].c;
-export function heroRig(id, h, skin) { const L = HERO_LOOK[id]; return makeChar(L.c, { height: h || L.h || 1.6, right: L.right, left: L.left, orb: L.orb, skinMat: skinMat(skin), skinKey: skin }); }
+export function heroRig(id, h, skin) { const L = HERO_LOOK[id], base = L.mat ? hsvMat(...L.mat) : null, sk = skinMat(skin), M = base && sk ? mat3mul(sk, base) : base || sk;
+  return makeChar(L.c, { height: h || L.h || 1.6, right: L.right, left: L.left, orb: L.orb, eyes: L.eyes, skinMat: M, skinKey: M ? id + (skin || '') : undefined, keepSkin: !!base }); }
 export function shamanRig(h = 1.75, look) { const mk = MASKS[(look && look.mask) || 'spirit'] || MASKS.spirit, sf = STAFFS[(look && look.staff) || 'oak'] || STAFFS.oak;
   return makeChar('druid', { height: h, right: sf.w, tint: mk.tint, orb: mk.orb, orbY: 1.15 }); }
 function enemyRig(type) {

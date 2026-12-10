@@ -13,12 +13,17 @@ const HERO = { bran: ['barbarian', [['handslotr', 'axe']]], wren: ['ranger', [['
   varn: ['vampire', [['handslotr', 'swordF']]], ulric: ['werewolf_man', []],
   shaman: ['druid', [['handslotr', 'druidstaff']]] };
 const LARGE = new Set(['blackknight', 'orcbrute', 'monstrosity', 'barbarian_large', 'skeleton_golem']);
+// v0.14 heroes from src/heroes2.js (base recolour as a colour matrix, like the game)
+import { NEW_LOOKS } from '../src/heroes2.js';
+import { hsvMat } from '../src/data.js';
+const UALC = new Set(['puglin', 'imp']);
+for (const [id, L] of Object.entries(NEW_LOOKS)) HERO[id] = [L.c, [L.right && ['handslotr', L.right], L.left && ['handslotl', L.left]].filter(Boolean), L.mat ? hsvMat(...L.mat) : null, L.eyes];
 const jobs = [];
-const FRAME = { tusk: { b: { dist: 2.7, up: 0.1 }, p: { dist: 1.6, focus: 0.25 } }, varn: { b: { dist: 1.55 }, p: { dist: 1.0 } } };
-for (const [id, [c, weapons]] of Object.entries(HERO)) {
-  const anim = LARGE.has(c) ? '/m/anim_large.glb' : '/m/anim_medium.glb';
-  jobs.push({ out: `p_${id}.png`, file: `/m/c_${c}.glb`, anim, weapons, w: 192, h: 192, portrait: true, yaw: 0.35, focus: 0.3, dist: 1.2, ...(FRAME[id] || {}).p });
-  jobs.push({ out: `b_${id}.png`, file: `/m/c_${c}.glb`, anim, weapons, w: 300, h: 380, yaw: 0.45, dist: 2.0, up: 0.18, clip: 'Idle_B', t: 0.8, ...(FRAME[id] || {}).b });
+const FRAME = { gnash: { p: { dist: 2.0, focus: 0.35 }, b: { dist: 2.4 } }, mog: { p: { dist: 1.6 }, b: { dist: 2.6 } }, bonecrusher: { p: { dist: 1.5 } }, tusk: { b: { dist: 2.7, up: 0.1 }, p: { dist: 1.6, focus: 0.25 } }, varn: { b: { dist: 1.55 }, p: { dist: 1.0 } } };
+for (const [id, [c, weapons, mat, eyes]] of Object.entries(HERO)) {
+  const anim = UALC.has(c) ? '/m/anim_ual.glb' : LARGE.has(c) ? '/m/anim_large.glb' : '/m/anim_medium.glb';
+  jobs.push({ out: `p_${id}.png`, file: `/m/c_${c}.glb`, anim, weapons, mat, eyes, clip: UALC.has(c) ? 'Idle_Loop' : undefined, w: 192, h: 192, portrait: true, yaw: 0.35, focus: 0.3, dist: 1.2, ...(FRAME[id] || {}).p });
+  jobs.push({ out: `b_${id}.png`, file: `/m/c_${c}.glb`, anim, weapons, mat, eyes, w: 300, h: 380, yaw: 0.45, dist: 2.0, up: 0.18, clip: UALC.has(c) ? 'Idle_Loop' : 'Idle_B', t: 0.8, ...(FRAME[id] || {}).b });
 }
 const ITEM = { tr_spear: ['spear_A.gltf'], tr_archer: ['bow_A_withString.gltf'], tr_knight: ['shield_C.gltf'], gold: ['Money_Coins_Stack_Large.gltf'], gems: ['Gems_Pile_Small.gltf'], gem: ['Gem_Large.gltf'], scrolls: ['Scroll.glb', '#ffe8b0'], stones: ['Iron_Nuggets.gltf'], shards: ['Crystal2.glb', '#d8a8ff'],
   xp: ['Star.glb'], power: ['Crown.glb'], chest_wood: ['Chest_Closed.glb', '#c89060'], chest_silver: ['Chest_Closed.glb', '#d8e4f0'], chest_gold: ['Chest_Closed.glb', '#ffd870'], chest_open: ['Chest_Open.glb'],

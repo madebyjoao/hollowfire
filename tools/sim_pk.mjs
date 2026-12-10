@@ -3,7 +3,9 @@
 // where the hero reaches the reference score REF; suggested factor = current pk x 1.1 / K*.  node tools/sim_pk.mjs [ids]
 import { newRun, update } from '../src/sim.js';
 import { makeBot } from '../src/bot.js';
-import { HEROES, HERO_IDS, heroPower, recPower } from '../src/data.js';
+import { HEROES, HERO_IDS, heroPower, recPower, MONSTER_EL } from '../src/data.js';
+// measure without elements (weakness depends on the chapter, not the hero)
+if (!process.env.ELEMENTS) for (const k of Object.keys(MONSTER_EL)) MONSTER_EL[k] = [null, null];
 const IDS = process.argv[2] ? process.argv[2].split(',') : HERO_IDS, PART = 'wren', RUNS = +(process.env.RUNS || 6), REF = +(process.env.REF || 0.95);
 const STAGES = (process.env.STAGES || '12,18,25').split(',').map(Number), KS = [0.9, 1.1, 1.3];
 // continuous power: pick the level just under the target, then top up with gear

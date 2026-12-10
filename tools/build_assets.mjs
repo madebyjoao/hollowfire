@@ -23,7 +23,9 @@ const find = (root, name) => { const hits = []; const walk = (d) => { for (const
 
 const CHARS = ['Barbarian', 'Ranger', 'Rogue', 'Knight', 'Druid', 'Mage', 'Rogue_Hooded', 'Witch', 'Cleric', 'Marksman', 'PlantWarrior', 'BlackKnight', 'Paladin_with_Helmet', 'Werewolf_Wolf', 'Necromancer', 'Tiefling',
   'Farmer_A', 'Farmer_B', 'Caveman', 'Skeleton_Minion', 'Skeleton_Warrior', 'Skeleton_Rogue', 'Skeleton_Mage', 'Skeleton_Golem', 'Monstrosity', 'FrostGolem', 'Lorekeeper',
-  'Vampire', 'Werewolf_Man', 'AvianSwordsman', 'Ninja', 'OrcBrute', 'OrcRaider'];
+  'Vampire', 'Werewolf_Man', 'AvianSwordsman', 'Ninja', 'OrcBrute', 'OrcRaider',
+  // v0.14 heroes
+  'Paladin', 'Survivalist', 'MagicalGirl', 'Engineer', 'Hoarder', 'Barbarian_Large', 'Helper_A', 'Monster'];
 const ANIMS = {
   medium: { files: ['General', 'MovementBasic', 'CombatMelee', 'CombatRanged', 'Tools', 'Simulation', 'Special'], clips: ['Idle_A', 'Idle_B', 'Hit_A', 'Death_A', 'Death_B', 'Spawn_Ground', 'Throw', 'Walking_A', 'Walking_B', 'Running_A', 'Running_B',
     'Melee_1H_Attack_Chop', 'Melee_1H_Attack_Slice_Diagonal', 'Melee_2H_Attack_Chop', 'Melee_2H_Attack_Spin', 'Melee_Dualwield_Attack_Slice', 'Melee_Unarmed_Attack_Punch_A', 'Melee_Block_Attack',
@@ -80,6 +82,7 @@ function collapseScenes(doc) { const sc = doc.getRoot().listScenes(); const main
 const only = process.argv[2];
 let total = 0;
 if (!only || only === 'chars') for (const n of CHARS) {
+  if (process.env.CHARS && !process.env.CHARS.split(',').includes(n)) continue;
   const f = find(KC, n + '.glb'); if (!f) { console.log('missing', n); continue; }
   const doc = await io.read(f); for (const a of doc.getRoot().listAnimations()) a.dispose();
   // a few characters keep their texture as a separate png: attach it when the glb has none

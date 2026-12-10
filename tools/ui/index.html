@@ -16,6 +16,12 @@ window.render = async (job) => {
   const g = await load(job.file); if (!g) return null;
   const o = SU.clone(g.scene); sc.add(o);
   if (job.tint) o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.material.color.multiply(new THREE.Color(job.tint)); } });
+  if (job.mat) { const SM = job.mat; o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); if (job.eyes && /Eyes/i.test(m.name)) { m.material = new THREE.MeshBasicMaterial({ color: job.eyes }); return; }
+    m.material.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      { vec3 c0 = diffuseColor.rgb, c1 = clamp(mat3(${[SM[0], SM[3], SM[6], SM[1], SM[4], SM[7], SM[2], SM[5], SM[8]].map(x => x.toFixed(4)).join(',')}) * c0, 0.0, 1.0);
+        float mx = max(c0.r, max(c0.g, c0.b)), sat = (mx - min(c0.r, min(c0.g, c0.b))) / max(mx, 0.001); float sk = step(c0.b, c0.g) * step(c0.g, c0.r) * smoothstep(0.02, 0.06, c0.r) * (1.0 - smoothstep(0.72, 0.85, sat)) * smoothstep(0.1, 0.2, sat) * smoothstep(0.1, 0.2, (c0.g - c0.b) / max(c0.r - c0.b, 0.001)) * (1.0 - smoothstep(0.75, 0.85, (c0.g - c0.b) / max(c0.r - c0.b, 0.001))); diffuseColor.rgb = mix(c1, c0, sk); }`); };
+    m.material.customProgramCacheKey = () => 'm' + SM.join(','); } }); }
+  else if (job.eyes) o.traverse(m => { if (m.isMesh && /Eyes/i.test(m.name)) m.material = new THREE.MeshBasicMaterial({ color: job.eyes }); });
   if (job.weapons) { const wl = await load('/m/weapons.glb'); for (const [bone, name] of job.weapons) { const b = o.getObjectByName(bone), w = wl && wl.scene.getObjectByName(name); if (b && w) { const c = w.clone(true); c.position.set(0, 0, 0); b.add(c); } } }
   if (job.anim) { const lib = await load(job.anim); const clip = lib.animations.map(c => { c.tracks.forEach(t => t.name = t.name.replace(/_\d+(?=\.)/, '')); return c; }).find(c => c.name === (job.clip || 'Idle_A')); if (clip) { const mx = new THREE.AnimationMixer(o); mx.clipAction(clip).play(); mx.update(job.t || 0.6); } }
   o.rotation.y = job.yaw || 0; o.rotation.x = job.pitch || 0; o.updateMatrixWorld(true);

@@ -1,5 +1,5 @@
 // Hollowfire — pure simulation. The whole run is one plain JSON object (saved at dawn), no DOM, no Three.js.
-import { MAP_R, FIRE_R0, FIRE_RK, FUEL_MAX, WOOD_FUEL, FEED, DIFFS, dayLen, nightLen, SHAMAN, BUILDINGS, PLOTS,
+import { MONSTER_EL, EL_WEAK, EL_RESIST, MAP_R, FIRE_R0, FIRE_RK, FUEL_MAX, WOOD_FUEL, FEED, DIFFS, dayLen, nightLen, SHAMAN, BUILDINGS, PLOTS,
   VILLAGER, TREE_WOOD, TREE_REGROW, ENEMIES, LIGHT_DPS, LIGHT_SLOW, wavePlan, stageInfo, HEROES, HERO_RESPAWN, heroMul, UNDEAD,
   shamanMul, MASKS, STAFFS, SKILL2, ROLE_TRAIT, RAR_BATTLE, AWAKEN, awakenK,
   ELITE, GOBLIN, eliteCount, BLESSINGS, RUSH, endlessStage, endlessK, endlessBoss, RUSH_K, WEEKLY, DAILY, TROOPS } from './data.js';
@@ -166,9 +166,13 @@ export function choose(S, id) {
 
 // ---------- damage ----------
 const DOT = { light: 1, burn: 1, poison: 1 };
+// v0.14 elements: hero damage against a monster's weakness / resistance (curEl is set while a hero's shot or zone hits)
+let curEl = null;
+export const elK = (el, type) => { const W = MONSTER_EL[type]; return !el || !W ? 1 : W[0] === el ? EL_WEAK : W[1] === el ? EL_RESIST : 1; };
 function hurt(S, e, dmg, src, by) {
   if (e.hp <= 0) return;
   if (e.hex > 0) dmg *= 1.3;
+  { const el = curEl || (HEROES[src] && HEROES[src].el); if (el) dmg *= elK(el, e.type); }
   { const ar = ENEMIES[e.type].armor; if (ar && (src === 'light' || (by !== undefined && by >= 0))) dmg *= 1 - ar; }
   const real = Math.min(e.hp, dmg); e.hp -= dmg; if (e.wk) S.wk.dmg += real;
   if (by !== undefined && by >= 0) { const b = S.plots[by].b; if (b) b.dealt = (b.dealt || 0) + real; } else if (src === 'light' && by === -1) S.fireDealt += real;
@@ -184,6 +188,7 @@ function hurt(S, e, dmg, src, by) {
   }
 }
 function hurtRef(S, ref, dmg, chill) {
+  if (S.aegis > 0 && (ref.k === 'h' || ref.k === 's')) dmg *= 1 - (S.aegisCut || 0);
   if (ref.k === 's') { const sh = S.sh; if (sh.dead > 0 || sh.inv > 0) return; sh.hp -= dmg; sh.hurtT = 2; if (chill) sh.chill = 2.5; S.ev.push({ t: 'hurt', k: 's' }); if (sh.hp <= 0) { sh.hp = 0; sh.dead = SHAMAN.respawn; S.ev.push({ t: 'down', k: 's' }); } }
   else if (ref.k === 'h') { const h = S.heroes[ref.i]; if (!h || h.dead > 0) return; if (h.taunt > 0) dmg *= 1 - (HEROES[h.id].skill.cut || 0); dmg *= 1 - (ROLE_TRAIT[HEROES[h.id].role].cut || 0); h.hp -= dmg; if (chill) h.chill = 2.5; S.ev.push({ t: 'hhurt', i: ref.i }); if (h.hp <= 0) { h.hp = 0; h.dead = HERO_RESPAWN; S.ev.push({ t: 'down', k: 'h', i: ref.i }); } }
   else if (ref.k === 'a') { const a = S.allies.find(a => a.id === ref.id); if (!a) return; a.hp -= dmg; }
@@ -276,7 +281,7 @@ export function update(S, dt) {
   if (S.fuel <= 0 && S.relight) { S.relight = 0; S.fuel = 30; S.ev.push({ t: 'relight' }); }
   if (S.fuel <= 0) { S.fuel = 0; S.lost = true; S.over = true; S.ev.push({ t: 'lose' }); return; }
   if (S.phase === 'night') S.minFuelPct = Math.min(S.minFuelPct, S.fuel / S.fuelMax);
-  if (S.haste > 0) S.haste -= dt;
+  if (S.haste > 0) S.haste -= dt; if (S.aegis > 0) S.aegis -= dt;
   if (S.mode === 'weekly' && S.phase === 'night' && (S.pt >= S.plen || (S.wk.spawned && !S.en.some(e => e.wk && e.hp > 0)))) { S.won = true; S.over = true; S.ev.push({ t: 'win' }); return; }
   if (S.phase === 'day' && S.pt >= S.plen) startNight(S);
   else if (S.phase === 'night') {
@@ -305,7 +310,7 @@ function nearestEnemy(S, x, z, range, pred, thief) {
   for (const e of S.en) { if (e.hp <= 0 || (pred && !pred(e)) || (!thief && THIEF(e))) continue; const dd = d2(x, z, e.x, e.z); if (dd < bd) { bd = dd; best = e; } }
   return best;
 }
-function shoot(S, from, e, dmg, kind, extra) { S.shots.push(Object.assign({ x: from.x, z: from.z, tid: e.id, tx: e.x, tz: e.z, dmg, k: kind, team: 'p', spd: 14, id: S.nextId++ }, extra || {})); }
+function shoot(S, from, e, dmg, kind, extra) { S.shots.push(Object.assign({ x: from.x, z: from.z, tid: e.id, tx: e.x, tz: e.z, dmg, k: kind, team: 'p', spd: 14, id: S.nextId++, el: (HEROES[from.id] && HEROES[from.id].el) || null }, extra || {})); }
 
 function stepShaman(S, dt, L) {
   const sh = S.sh;
@@ -372,7 +377,7 @@ function stepHeroes(S, dt, L, FR) {
           for (const o of S.en) if (o === e || (!THIEF(o) && dist(e.x, e.z, o.x, o.z) < (D.cleave || 0) + o.r)) { const d = o === e ? dmg : dmg * 0.6; hurt(S, o, d, h.id); dealt += d; if (D.poison) { o.poison = 3; o.poisonDps = D.poison * h.dm; } }
           const stl = (D.steal || 0) + (h.fury > 0 ? D.skill.steal : 0) + (ROLE_TRAIT[D.role].steal || 0); if (stl) h.hp = Math.min(h.max, h.hp + dealt * stl);
           S.ev.push({ t: 'swing', i, x: e.x, z: e.z });
-        } else if (D.role === 'mage') shoot(S, h, e, dmg, h.id === 'ember' || h.id === 'vex' ? 'fire' : h.id === 'elder' ? 'arcane' : 'hex', { splash: D.splash, burn: D.burn || 0, bounce: D.bounce || 0 });
+        } else if (D.role === 'mage') shoot(S, h, e, dmg, D.el === 'fire' ? 'fire' : D.el === 'frost' || h.id === 'elder' ? 'arcane' : D.el === 'light' ? 'holy' : 'hex', { splash: D.splash, burn: D.burn || 0, bounce: D.bounce || 0 });
         else if (D.role === 'healer') shoot(S, h, e, dmg, 'holy');
         else if (D.role === 'summoner') shoot(S, h, e, dmg, 'soul');
         else shoot(S, h, e, dmg, h.id === 'corvin' ? 'bolt' : 'arrow', { pierce: !!D.pierce, spd: 18 });
@@ -398,16 +403,18 @@ function heroSkill(S, h, i, e, L) {
       S.fuel = Math.min(S.fuelMax, S.fuel + K.fuel); S.ev.push({ t: 'grove', i, x: h.x, z: h.z, r: K.r }); return true; }
     case 'hex': { if (!e) return false; const t = near(e.x, e.z, K.r); if (t.length < 2 && !isBoss(e)) return false; S.zones.push({ k: 'hex', x: e.x, z: e.z, r: K.r, t: K.dur }); S.ev.push({ t: 'hexzone', i, x: e.x, z: e.z, r: K.r, dur: K.dur }); return true; }
     case 'deadeye': { const t = near(h.x, h.z, D.range + 1); if (!t.length) return false; const o = t.sort((a, b) => b.hp - a.hp)[0]; shoot(S, h, o, D.dmg * m * K.k, 'deadeye', { spd: 26 }); S.ev.push({ t: 'charge', i }); return true; }
-    case 'bramble': { if (!e) return false; const t = near(e.x, e.z, K.r); if (t.length < 2 && !isBoss(e)) return false; S.zones.push({ k: 'bramble', x: e.x, z: e.z, r: K.r, t: K.dur, dps: K.dps * m }); S.ev.push({ t: 'bramble', i, x: e.x, z: e.z, r: K.r, dur: K.dur }); return true; }
+    case 'bramble': { if (!e) return false; const t = near(e.x, e.z, K.r); if (t.length < 2 && !isBoss(e)) return false; S.zones.push({ el: D.el, k: 'bramble', x: e.x, z: e.z, r: K.r, t: K.dur, dps: K.dps * m }); S.ev.push({ t: 'bramble', i, x: e.x, z: e.z, r: K.r, dur: K.dur }); return true; }
+    case 'nova': { if (!e) return false; const t = near(e.x, e.z, K.r); if (t.length < 2 && !isBoss(e)) return false; for (const o of t) { hurt(S, o, D.dmg * m * K.k, h.id); o.stun = Math.max(o.stun || 0, K.dur * (isBoss(o) ? 0.35 : 1)); o.slow = Math.max(o.slow, 2); } S.ev.push({ t: 'quake', i, x: e.x, z: e.z, r: K.r }); return true; }
+    case 'aegis': { if (!e) return false; S.aegis = K.dur; S.aegisCut = K.cut; S.ev.push({ t: 'holy', i, x: h.x, z: h.z, r: 4 }); return true; }
     case 'lore': { if (!e) return false; S.haste = K.dur; S.ev.push({ t: 'lore', i, x: h.x, z: h.z }); return true; }
     case 'meteor': { let best = null, bn = 0; for (const o of S.en) { if (o.hp <= 0 || THIEF(o) || lightAt(L, o.x, o.z) === 0 && dist(h.x, h.z, o.x, o.z) > D.range + 2) continue; const n = near(o.x, o.z, K.r).length + (isBoss(o) ? 4 : 0); if (n > bn) { bn = n; best = o; } } if (!best || bn < 3) return false;
-      S.zones.push({ k: 'meteor', x: best.x, z: best.z, r: K.r, t: 0.7, dmg: D.dmg * m * K.k }); S.ev.push({ t: 'meteor', i, x: best.x, z: best.z, r: K.r }); return true; }
+      S.zones.push({ el: D.el, k: 'meteor', x: best.x, z: best.z, r: K.r, t: 0.7, dmg: D.dmg * m * K.k }); S.ev.push({ t: 'meteor', i, x: best.x, z: best.z, r: K.r }); return true; }
     case 'holy': { const hurtAny = S.heroes.some(o => o.dead <= 0 && o.hp < o.max * 0.75) || S.sh.hp < S.sh.max * 0.75; const all = near(h.x, h.z, K.r), und = all.filter(o => UNDEAD.has(o.type)); if (!hurtAny && all.length < 3) return false;
       for (const o of [...S.heroes, S.sh]) if (o.dead <= 0) o.hp = Math.min(o.max, o.hp + o.max * K.heal);
       for (const o of all) hurt(S, o, D.dmg * m * (UNDEAD.has(o.type) ? K.k : K.k * 0.5), h.id); S.ev.push({ t: 'holy', i, x: h.x, z: h.z, r: K.r }); return true; }
     case 'leap': { const t = near(h.x, h.z, 8); if (!t.length) return false; const o = t.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0]; h.x = o.x; h.z = o.z;
       for (const q of near(o.x, o.z, K.r)) hurt(S, q, D.dmg * m * K.k, h.id); S.ev.push({ t: 'leap', i, x: o.x, z: o.z, r: K.r }); return true; }
-    case 'raise': { if (!e) return false; for (let k = 0; k < K.n; k++) { const a = h.face + (k - 1) * 0.9; S.allies.push({ id: S.nextId++, x: h.x + Math.cos(a) * 1.2, z: h.z + Math.sin(a) * 1.2, hp: K.hp * m, max: K.hp * m, dmg: K.dmg * m, t: K.dur, at: 0, face: a, owner: i }); } S.ev.push({ t: 'raise', i, x: h.x, z: h.z }); return true; }
+    case 'raise': { if (!e) return false; for (let k = 0; k < K.n; k++) { const a = h.face + (k - 1) * 0.9; S.allies.push({ id: S.nextId++, x: h.x + Math.cos(a) * 1.2, z: h.z + Math.sin(a) * 1.2, hp: K.hp * m, max: K.hp * m, dmg: K.dmg * m, t: K.dur, at: 0, face: a, owner: i, kind: K.kind }); } S.ev.push({ t: 'raise', i, x: h.x, z: h.z }); return true; }
     case 'rage': { if (!e || dist(h.x, h.z, e.x, e.z) > 3) return false; h.rage = K.dur; S.ev.push({ t: 'rage', i, x: h.x, z: h.z }); return true; }
     case 'quake': { const t = near(h.x, h.z, K.r); if (t.length < 2 && !isBoss(t[0])) return false; for (const o of t) { hurt(S, o, D.dmg * m * K.k, h.id); o.stun = Math.max(o.stun || 0, K.dur * (isBoss(o) ? 0.35 : 1)); } S.ev.push({ t: 'quake', i, x: h.x, z: h.z, r: K.r }); return true; }
     case 'shuriken': { const t = near(h.x, h.z, K.r).sort((a, b) => d2(h.x, h.z, a.x, a.z) - d2(h.x, h.z, b.x, b.z)); if (!t.length) return false; for (let k = 0; k < K.n; k++) shoot(S, h, t[k % t.length], D.dmg * m * K.k, 'shuriken', { spd: 20 }); S.ev.push({ t: 'shuriken', i }); return true; }
@@ -418,7 +425,7 @@ function heroSkill(S, h, i, e, L) {
     case 'drain': { const t = near(h.x, h.z, K.r); if (t.length < 2 && !isBoss(t[0])) return false; let tot = 0; for (const o of t) { const d = Math.min(o.hp, D.dmg * m * K.k); hurt(S, o, D.dmg * m * K.k, h.id); tot += d; }
       const team = [...S.heroes, S.sh].filter(o => o.dead <= 0); for (const o of team) o.hp = Math.min(o.max, o.hp + tot * 0.5 / team.length); S.ev.push({ t: 'drain', i, x: h.x, z: h.z, r: K.r }); return true; }
     case 'moon': { if (!e || dist(h.x, h.z, e.x, e.z) > 4) return false; h.fury = K.dur; h.hp = Math.min(h.max, h.hp + h.max * K.heal); S.ev.push({ t: 'moon', i, x: h.x, z: h.z }); return true; }
-    case 'hellfire': { const t = S.en.filter(o => o.hp > 0 && !THIEF(o) && lightAt(L, o.x, o.z) > 0); if (t.length < 2) return false; for (let k = 0; k < K.n; k++) { const o = t[Math.floor(rnd(S) * t.length)]; S.zones.push({ k: 'strike', x: o.x + (rnd(S) - 0.5), z: o.z + (rnd(S) - 0.5), r: 1.2, t: 0.25 + k * 0.12, dmg: D.dmg * m * K.k }); } S.ev.push({ t: 'hellfire', i }); return true; }
+    case 'hellfire': { const t = S.en.filter(o => o.hp > 0 && !THIEF(o) && lightAt(L, o.x, o.z) > 0); if (t.length < 2) return false; for (let k = 0; k < K.n; k++) { const o = t[Math.floor(rnd(S) * t.length)]; S.zones.push({ el: D.el, k: 'strike', x: o.x + (rnd(S) - 0.5), z: o.z + (rnd(S) - 0.5), r: 1.2, t: 0.25 + k * 0.12, dmg: D.dmg * m * K.k }); } S.ev.push({ t: 'hellfire', i }); return true; }
   }
   return false;
 }
@@ -521,7 +528,7 @@ function stepEnemies(S, dt, L) {
     const E = ENEMIES[e.type];
     if (e.flash > 0) e.flash -= dt; if (e.slow > 0) e.slow -= dt; if (e.taunt > 0) e.taunt -= dt; if (e.act > 0) e.act -= dt;
     e.hex = 0; let bram = 0;
-    for (const z of S.zones) { if (d2(z.x, z.z, e.x, e.z) >= z.r * z.r) continue; if (z.k === 'hex') e.hex = 1; else if (z.k === 'bramble') { bram = 1; hurt(S, e, z.dps * dt, 'poison'); } else if (z.k === 'flame') { hurt(S, e, z.dps * dt, 'burn'); e.slow = Math.max(e.slow, 0.3); } }
+    for (const z of S.zones) { if (d2(z.x, z.z, e.x, e.z) >= z.r * z.r) continue; if (z.k === 'hex') e.hex = 1; else if (z.k === 'bramble') { bram = 1; curEl = z.el || null; hurt(S, e, z.dps * dt, 'poison'); curEl = null; } else if (z.k === 'flame') { hurt(S, e, z.dps * dt, 'burn'); e.slow = Math.max(e.slow, 0.3); } }
     if (e.hp <= 0) continue;
     const lk = lightAt(L, e.x, e.z);
     if (lk > 0) { hurt(S, e, LIGHT_DPS * lk * E.burn * S.mods.burn * dt, 'light', lk > 1 ? lanternAt(L, e.x, e.z) : -1); if (e.hp <= 0) continue; }
@@ -583,7 +590,7 @@ function stepShots(S, dt) {
     else { const T = refPos(S, s.ref); if (T) { s.tx = T.x; s.tz = T.z; } }
     const dd = dist(s.x, s.z, s.tx, s.tz), st = s.spd * dt;
     if (dd > st + 0.05) { s.x += (s.tx - s.x) / dd * st; s.z += (s.tz - s.z) / dd * st; keep.push(s); continue; }
-    s.x = s.tx; s.z = s.tz;
+    s.x = s.tx; s.z = s.tz; curEl = s.team === 'p' ? s.el || null : null;
     if (s.team === 'e') { if (s.splash) slamAt(S, s.x, s.z, s.splash, s.dmg); else hurtRef(S, s.ref, s.dmg); S.ev.push({ t: 'ehit', x: s.x, z: s.z, k: s.k }); continue; }
     const e = S.en.find(o => o.id === s.tid && o.hp > 0);
     if (s.splash) { for (const o of S.en) if (o.hp > 0 && dist(s.x, s.z, o.x, o.z) < s.splash + o.r) { hurt(S, o, o === e ? s.dmg : s.dmg * 0.6, s.k); if (s.burn) { o.burn = 3; o.burnDps = s.burn; } } }
@@ -594,13 +601,13 @@ function stepShots(S, dt) {
     if (s.bounce > 0 && e) { const nx = nearestEnemy(S, s.x, s.z, 3.5, o => o !== e); if (nx) keep.push(Object.assign({}, s, { tid: nx.id, tx: nx.x, tz: nx.z, bounce: s.bounce - 1, dmg: s.dmg * 0.8, splash: 0, id: S.nextId++ })); }
     S.ev.push({ t: 'hit', x: s.x, z: s.z, k: s.k });
   }
-  S.shots = keep;
+  curEl = null; S.shots = keep;
 }
 function stepZones(S, dt) {
   for (const z of S.zones) {
     z.t -= dt;
     if (z.k === 'totem') { const hl = (u) => { if (dist(z.x, z.z, u.x, u.z) < z.r) u.hp = Math.min(u.max, u.hp + u.max * 0.06 * dt); }; if (S.sh.dead <= 0) hl(S.sh); for (const h of S.heroes) if (h.dead <= 0) hl(h); for (const a of S.allies) hl(a); }
-    if ((z.k === 'meteor' || z.k === 'strike') && z.t <= 0 && !z.done) { z.done = true; for (const o of S.en) if (o.hp > 0 && dist(z.x, z.z, o.x, o.z) < z.r + o.r) { hurt(S, o, z.dmg, z.k); if (z.k === 'meteor') { o.burn = 3; o.burnDps = 8; } } S.ev.push({ t: 'boom', x: z.x, z: z.z, r: z.r, small: z.k === 'strike' }); }
+    if ((z.k === 'meteor' || z.k === 'strike') && z.t <= 0 && !z.done) { z.done = true; curEl = z.el || null; for (const o of S.en) if (o.hp > 0 && dist(z.x, z.z, o.x, o.z) < z.r + o.r) { hurt(S, o, z.dmg, z.k); if (z.k === 'meteor') { o.burn = 3; o.burnDps = 8; } } curEl = null; S.ev.push({ t: 'boom', x: z.x, z: z.z, r: z.r, small: z.k === 'strike' }); }
   }
   S.zones = S.zones.filter(z => z.t > 0);
 }

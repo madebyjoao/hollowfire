@@ -11,7 +11,7 @@ const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
 const cache = {}; let glbOk = true;
 export const CORE = ['anim_medium', 'anim_large', 'anim_ual', 'weapons', 'env', 'nature', 'mon_ghost'];
 export const UAL = new Set(['imp', 'puglin']); // Quaternius Bestiary, animated with the Universal Animation Library
-export const LARGE = new Set(['blackknight', 'frostgolem', 'monstrosity', 'skeleton_golem', 'orcbrute']);
+export const LARGE = new Set(['blackknight', 'frostgolem', 'monstrosity', 'skeleton_golem', 'orcbrute', 'barbarian_large']);
 const parse = (name) => new Promise((res) => {
   const b64 = window.__HF_MODELS && window.__HF_MODELS[name]; if (!b64) { res(false); return; }
   const bin = atob(b64), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
@@ -98,7 +98,7 @@ export function makeChar(name, o = {}) {
     if (/Eyes/i.test(m.name) && o.eyes) { m.material = glow(o.eyes); return; }
     if (o.tint) m.material.color.multiply(new THREE.Color(o.tint));
     if (o.skin && m.material.map) { const t = skinTex(o.skin, m.material.map); if (t) m.material.map = t; }
-    if (o.skinMat) { m.material.userData.hfMat = o.skinMat; m.material.userData.hfMatKey = o.skinKey || 's'; }
+    if (o.skinMat) { m.material.userData.hfMat = o.skinMat; m.material.userData.hfMatKey = o.skinKey || 's'; if (o.keepSkin) m.material.userData.hfMatSkin = true; }
     if (o.lit) m.material.userData.hfLit = true;
     if (UAL.has(name) && m.material.emissiveMap) { m.material.userData.hfGlow = true; m.material.emissive = new THREE.Color(1.6, 1.3, 1.0); m.material.emissiveIntensity = 1; }
     if (o.emissive) { m.material.emissive = new THREE.Color(o.emissive); m.material.emissiveIntensity = o.emissiveI || 0.4; }

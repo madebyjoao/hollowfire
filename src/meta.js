@@ -5,7 +5,7 @@ import { AWAKEN, HEROES, HERO_IDS, SUMMON, MAX_LV, MAX_STARS, STAR_COST, DUPE_SH
   VB, VB_ORDER, VRES, vCost, vTime, vCapLv, storeCap, vRate, V_HOURS, SPEEDUP_GEMS, BUILDER2_GEMS, KEEP_STAGE,
   SHAMAN_MAX_LV, shamanLvCost, talentPoints, TALENTS, SKILL2, MASKS, STAFFS, RESPEC_GEMS,
   LORDS, PLOT_KIND, WORLD_UNLOCK_KEEP, worldReach, marchSlots, marchTime, LAIR_RESPAWN, RUIN_RESPAWN, genWorld, genIsle, ISLES, EVENTS, EVENT_GAP, EVENT_MAX, eventLv, nodeStage, nodePower, winChance, nodeReward, plotRate, fortGold, EMBLEM_BONUS,
-  SEASON, seasonNo, seasonTheme, seasonEnds, seasonNeed, seasonStep, ARENA, arenaLeague, arenaPower, arenaDelta, xRng, xSeedOf, EXPED, expMission, expChance, TOWER, towerFloor, towerReward, DAILY, dailyTwist, dailyStage, dailyHero, dailyReward, WEEKLY, weekNo, weeklyBoss, weeklyStage, weeklyTiers, mythicNeed, MYTHIC_REWARD, medalsFor, BOSS_SHOP, weeklyRivals, RANK_REWARD, SKINS, TROOPS, TROOP_IDS, troopCap, troopK, WALL_PCT, towerDef, HERO_DEF, RAID_FIRST, RAID_GAP, raidWarn, raidLords, raidPower, RAID_LOSS, raidReward } from './data.js';
+  FACTION_BONUS, SEASON, seasonNo, seasonTheme, seasonEnds, seasonNeed, seasonStep, ARENA, arenaLeague, arenaPower, arenaDelta, xRng, xSeedOf, EXPED, expMission, expChance, TOWER, towerFloor, towerReward, DAILY, dailyTwist, dailyStage, dailyHero, dailyReward, WEEKLY, weekNo, weeklyBoss, weeklyStage, weeklyTiers, mythicNeed, MYTHIC_REWARD, medalsFor, BOSS_SHOP, weeklyRivals, RANK_REWARD, SKINS, TROOPS, TROOP_IDS, troopCap, troopK, WALL_PCT, towerDef, HERO_DEF, RAID_FIRST, RAID_GAP, raidWarn, raidLords, raidPower, RAID_LOSS, raidReward } from './data.js';
 
 export const META_KEY = 'hollowfire.meta.v1', RUN_KEY = 'hollowfire.run.v1';
 const today = (now = Date.now()) => { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -112,14 +112,22 @@ export function save(m, store = globalThis.localStorage) { try { store.setItem(M
 // ---------- heroes, gear and power ----------
 export const teamSize = (m) => 2 + (m.ups.slot3 ? 1 : 0);
 export function heroGear(m, id) { return m.gear.filter(g => g.eq === id); }
-export function gearMods(m, id) { const o = { dmg: 0, hp: 0, rate: 0, cd: 0 }; for (const g of heroGear(m, id)) { const s = gearStats(g); for (const k in o) o[k] += s[k]; } const kb = 2 * (vLv(m, 'keep') - 1) + EMBLEM_BONUS * Object.values((m.world && m.world.lords) || {}).filter(Boolean).length; o.dmg += kb; o.hp += kb; const sk = m.heroes[id] && SKINS[m.heroes[id].skin]; if (sk) { o.dmg += sk.bonus; o.hp += sk.bonus; } return o; }
+export function gearMods(m, id) { const o = { dmg: 0, hp: 0, rate: 0, cd: 0 }; for (const g of heroGear(m, id)) { const s = gearStats(g); for (const k in o) o[k] += s[k]; } const kb = 2 * (vLv(m, 'keep') - 1) + EMBLEM_BONUS * Object.values((m.world && m.world.lords) || {}).filter(Boolean).length; o.dmg += kb; o.hp += kb; const sk = m.heroes[id] && SKINS[m.heroes[id].skin]; if (sk) { o.dmg += sk.bonus; o.hp += sk.bonus; } const cb = codexBonus(m, id); o.dmg += cb; o.hp += cb; return o; }
+// v0.14 collection book: +1% health and damage per 5 heroes found (all heroes), +5% for heroes of a faction you have completed
+export const codexCount = (m) => HERO_IDS.filter(id => m.heroes[id]).length;
+export const factionDone = (m, f) => HERO_IDS.every(id => HEROES[id].faction !== f || m.heroes[id]);
+export function codexBonus(m, id) { return Math.floor(codexCount(m) / 5) + (HEROES[id] && factionDone(m, HEROES[id].faction) ? 5 : 0); }
+// v0.14 faction bonus: 2 or 3 team heroes of one faction get +8% / +18% health and damage
+export function teamFactions(m, team = m.team.slice(0, teamSize(m)).filter(id => m.heroes[id])) { const c = {}; for (const id of team) { const f = HEROES[id].faction; c[f] = (c[f] || 0) + 1; } return c; }
+export function factionBonus(m, id, team) { const c = teamFactions(m, team), n = c[HEROES[id].faction] || 0; return FACTION_BONUS[Math.min(3, n)] || 0; }
+function teamGm(m, id, team) { const g = { ...gearMods(m, id) }, fb = factionBonus(m, id, team); g.dmg += fb; g.hp += fb; return g; }
 export const vLv = (m, id) => (m.village && m.village.b[id]) || 0;
 export const heroLvCost = (m, lv) => Math.round(lvCost(lv) * (1 - 0.03 * vLv(m, 'tavern')));
 export function power(m, id) { const h = m.heroes[id]; return h ? heroPower(id, h.lv, h.stars, gearMods(m, id), h.aw || 0) : 0; }
 export function awakenCan(m, id) { const h = m.heroes[id]; if (!h) return 'Not owned'; if (h.stars < MAX_STARS) return `Reach ${MAX_STARS} stars first`; const a = h.aw || 0; if (a >= AWAKEN.max) return 'Fully awakened'; if (h.shards < AWAKEN.shards[a]) return `Need ${AWAKEN.shards[a]} shards`; if (m.gold < AWAKEN.gold[a]) return 'Not enough gold'; return ''; }
 export function awaken(m, id) { if (awakenCan(m, id)) return false; const h = m.heroes[id], a = h.aw || 0; h.shards -= AWAKEN.shards[a]; m.gold -= AWAKEN.gold[a]; h.aw = a + 1; m.stats.awaken = (m.stats.awaken || 0) + 1; return true; }
-export function teamPower(m) { return m.team.slice(0, teamSize(m)).reduce((a, id) => a + power(m, id), 0); }
-export function teamOpts(m) { return m.team.slice(0, teamSize(m)).filter(id => m.heroes[id]).map(id => ({ id, lv: m.heroes[id].lv, stars: m.heroes[id].stars, gm: gearMods(m, id), skin: m.heroes[id].skin || undefined, aw: m.heroes[id].aw || 0 })); }
+export function teamPower(m) { const t = m.team.slice(0, teamSize(m)).filter(id => m.heroes[id]); return t.reduce((a, id) => { const h = m.heroes[id]; return a + heroPower(id, h.lv, h.stars, teamGm(m, id, t), h.aw || 0); }, 0); }
+export function teamOpts(m) { const t = m.team.slice(0, teamSize(m)).filter(id => m.heroes[id]); return t.map(id => ({ id, lv: m.heroes[id].lv, stars: m.heroes[id].stars, gm: teamGm(m, id, t), skin: m.heroes[id].skin || undefined, aw: m.heroes[id].aw || 0 })); }
 export const SKIN_RETURN = 24 * 3600e3;
 export function buySkin(m, id, k, now = Date.now(), coupon = false) { const h = m.heroes[id], S = SKINS[k]; if (!h || !S) return false; h.skins = h.skins || []; if (!h.skins.includes(k)) { if (coupon) { if (!(m.skinTokens > 0)) return false; m.skinTokens--; h.skins.push(k); h.skin = k; return true; } if (m.gems < S.gems) return false; m.gems -= S.gems; h.skins.push(k); h.skinAt = h.skinAt || {}; h.skinAt[k] = now; m.stats.buys++; } h.skin = k; return true; }
 // a skin can be returned for all its gems within 24 h of buying it
@@ -517,12 +525,15 @@ const DEALS = [
   { id: 'shardsSR', name: 'SR Hero Shards', give: { shards: 'SR', n: 15 }, gems: 260 },
   { id: 'shardsSSR', name: 'SSR Hero Shards', give: { shards: 'SSR', n: 15 }, gems: 520, tag: 'HOT' },
 ];
+// v0.14: new deals for gems; the Daily Gift stays claimed
+export const DEAL_REFRESH = 50;
+export function refreshDeals(m, now = Date.now()) { deals(m, now); if (m.gems < DEAL_REFRESH) return false; m.gems -= DEAL_REFRESH; m.shop.ref = (m.shop.ref || 0) + 1; m.shop.bought = m.shop.bought.filter(id => id === 'gift'); m.stats.buys++; return true; }
 export function deals(m, now = Date.now()) {
-  const d = today(now); if (m.shop.day !== d) { m.shop.day = d; m.shop.bought = []; }
-  const r = rng(seedOf('deals' + d)), pool = DEALS.slice(), out = [{ id: 'gift', name: 'Daily Gift', give: { gems: 50 }, free: true }];
+  const d = today(now); if (m.shop.day !== d) { m.shop.day = d; m.shop.bought = []; m.shop.ref = 0; }
+  const r = rng(seedOf('deals' + d + (m.shop.ref ? ':' + m.shop.ref : ''))), pool = DEALS.slice(), out = [{ id: 'gift', name: 'Daily Gift', give: { gems: 50 }, free: true }];
   while (out.length < 6) out.push(pool.splice(Math.floor(r() * pool.length), 1)[0]);
   // shard deals name a hero
-  return out.map(x => x.give.shards ? { ...x, hero: HERO_IDS.filter(id => HEROES[id].rar === x.give.shards)[Math.floor(r() * 5) % HERO_IDS.filter(id => HEROES[id].rar === x.give.shards).length] } : x);
+  return out.map(x => x.give.shards ? { ...x, hero: HERO_IDS.filter(id => HEROES[id].rar === x.give.shards)[Math.floor(r() * HERO_IDS.filter(id => HEROES[id].rar === x.give.shards).length)] } : x);
 }
 function grant(m, give, extra, rnd) {
   const out = [];

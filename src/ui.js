@@ -9,6 +9,7 @@ import { VERSION, HEROES, HERO_IDS, BUILDINGS, BUILD_ORDER, DIFFS, SHAMAN, FEED,
   SHAMAN_MAX_LV, shamanLvCost, shamanMul, talentPoints, TALENTS, BRANCHES, SKILL2, MASKS, STAFFS, RESPEC_GEMS } from './data.js';
 import { villagerCap, canAfford, costOf } from './sim.js';
 import * as M from './meta.js';
+import { FACTIONS, ELEMENTS, MONSTER_EL, EL_WEAK, FACTION_BONUS } from './heroes2.js';
 import { newFight, stepFight, runFight } from './arena.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -92,7 +93,7 @@ export function init(a) {
     <div class="toast" id="hf-toast" style="opacity:0"></div><div id="hf-arrows"></div>
     <div class="P hf-sheet" id="hf-sheet"></div>
   </div>
-  ${modal('exp', 'Expeditions')}${modal('expp', '')}${modal('arb', '')}${modal('ev', '')}${modal('deal', '')}${modal('confirm', '')}${modal('sites', '')}${modal('vb', '')}${modal('wnode', '')}${modal('wrep', '')}${modal('bless', 'Choose a blessing')}${modal('stage', '')}${modal('reward', 'Rewards')}${modal('end', '')}${modal('login', 'Daily Login')}${modal('set', 'Settings')}${modal('pause', 'Paused')}${modal('how', 'How to play')}${modal('pick', 'Equip')}${modal('item', '')}`;
+  ${modal('exp', 'Expeditions')}${modal('codex', 'Collection Book')}${modal('expp', '')}${modal('arb', '')}${modal('ev', '')}${modal('deal', '')}${modal('confirm', '')}${modal('sites', '')}${modal('vb', '')}${modal('wnode', '')}${modal('wrep', '')}${modal('bless', 'Choose a blessing')}${modal('stage', '')}${modal('reward', 'Rewards')}${modal('end', '')}${modal('login', 'Daily Login')}${modal('set', 'Settings')}${modal('pause', 'Paused')}${modal('how', 'How to play')}${modal('pick', 'Equip')}${modal('item', '')}`;
   $('#hf-map .hd .ribbon').outerHTML = '<div class="tabs" id="hf-mtabs"></div>'; $('#hf-quests .hd .ribbon').outerHTML = '<div class="tabs" id="hf-qtabs"></div>';
   $('#hf-hud .res').insertAdjacentHTML('beforeend', '<span class="pill nop" id="hf-loot" style="display:none"></span>');
   root.insertAdjacentHTML('beforeend', '<div id="hf-dn"></div>');
@@ -350,6 +351,24 @@ function arenaEnd(res) {
   $('#hf-eh').onclick = () => { app.sfx.tap(); close(); show('home'); };
   $('#hf-ear').onclick = () => { app.sfx.tap(); close(); mapMode = 'arena'; show('map'); };
 }
+// ---------- factions, elements, collection book (v0.14) ----------
+const elTag = (el) => el ? `<span class="hf-el" style="--c:${ELEMENTS[el].color}">${ELEMENTS[el].name}</span>` : '';
+const facTag = (f) => f ? `<span style="color:${FACTIONS[f].color}">${FACTIONS[f].name}</span>` : '';
+function weakLine(types) { const c = {}; for (const t of types) { const W = MONSTER_EL[t]; if (W && W[0]) c[W[0]] = (c[W[0]] || 0) + 1; } const top = Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k]) => elTag(k));
+  return top.length ? `<div class="sub" style="font-size:12px">Weak to ${top.join(' ')}: heroes of these elements deal ${Math.round((EL_WEAK - 1) * 100)}% more</div>` : ''; }
+function factionLine(m) { const c = M.teamFactions(m), on = Object.entries(c).filter(([, n]) => n >= 2); return on.length ? `<div class="sub" style="font-size:12px">${on.map(([f, n]) => `${facTag(f)} x${n}: +${FACTION_BONUS[Math.min(3, n)]}% health and damage`).join(', ')}</div>` : ''; }
+let codexF = 'dawn';
+function codex() {
+  const m = app.meta, n = M.codexCount(m), tot = HERO_IDS.length, bon = Math.floor(n / 5);
+  const ids = HERO_IDS.filter(id => HEROES[id].faction === codexF).sort((a, b) => ({ R: 0, SR: 1, SSR: 2 })[HEROES[a].rar] - ({ R: 0, SR: 1, SSR: 2 })[HEROES[b].rar]);
+  const got = ids.filter(id => m.heroes[id]).length, F = FACTIONS[codexF];
+  openModal('codex', `<div style="width:min(720px,88vw);display:flex;flex-direction:column;gap:6px">
+    <div class="sub">Found <b style="color:#fff">${n}/${tot}</b> heroes: +${bon}% health and damage for all heroes (+1% per 5 found). Complete a faction: +5% more for its heroes.</div>
+    <div class="hf-cxt">${Object.entries(FACTIONS).map(([k, f]) => { const a = HERO_IDS.filter(id => HEROES[id].faction === k), g = a.filter(id => m.heroes[id]).length; return `<button class="${k === codexF ? 'on' : ''}" data-cf="${k}" style="--c:${f.color}">${f.name}<i>${g}/${a.length}</i></button>`; }).join('')}</div>
+    <div class="sub" style="font-size:11px">${F.desc} ${got === ids.length ? '<b style="color:#8cf05a">Complete: +5% for these heroes</b>' : `${ids.length - got} to go for +5%`}</div>
+    <div class="hf-cxg scroll">${ids.map(id => { const H = HEROES[id], own = m.heroes[id]; return `<div class="cx ${own ? '' : 'no'} ${H.rar}"><img src="${PORT(id)}"><b>${own ? H.name : '???'}</b><span>${H.rar} · ${elTag(H.el)}</span></div>`; }).join('')}</div></div>`, 'Collection Book');
+  $$('#hf-mcodex [data-cf]').forEach(b => b.onclick = () => { app.sfx.tap(); codexF = b.dataset.cf; codex(); });
+}
 // ---------- the Hollow Spire (v0.13) ----------
 const TWN = (id) => DAILY.twists.find(t => t.id === id) || { name: '', desc: '' };
 const rwLine = (R) => [R.gems && `${I('gems')}${R.gems}`, R.gold && `${I('gold')}${fmt(R.gold)}`, R.souls && `${I('souls')}${R.souls}`, R.stones && `${I('stones')}${R.stones}`, R.scrolls && `${I('scrolls')}${R.scrolls}`, R.chest && `${R.chest === 'gold' ? 'Gold' : 'Silver'} chest`].filter(Boolean).join(' ');
@@ -477,6 +496,7 @@ function openStage(n) {
       <div class="T" style="font-size:26px">Stage ${I2.name}${I2.boss ? ` <span style="color:#ff8a7a">· Boss</span>` : ''}</div>
       <div class="sub">${I2.chapter.name} · ${I2.nights} nights${I2.boss ? ` · ${I2.boss.map(b => ENEMIES[b].name).join(' + ')}` : ''}</div>
       <div class="sub" style="font-size:12px">Monsters: ${enemies.map(t => ENEMIES[t].name).join(', ')}</div>
+      ${weakLine(enemies.concat(I2.boss || []))}${factionLine(m)}
       <div style="display:flex;gap:16px;align-items:center"><div><div class="sub">Your power</div><div class="pow ${pw >= rec ? 'ok' : 'bad'}"><img src="${IMG('power')}">${fmt(pw)}</div></div><div><div class="sub">Recommended</div><div class="pow"><img src="${IMG('power')}">${fmt(rec)}</div></div></div>
       ${pw < rec * 0.8 ? '<div style="color:#ff8a7a;font-size:13px">Your heroes look too weak. Level them up, star them up or equip better gear.</div>' : ''}
       <div class="diff">${Object.entries(DIFFS).map(([k, d]) => `<button data-d="${k}" class="${stageDiff === k ? 'on' : ''} ${k === 'hard' && !(rec2.normal > 0) ? 'lock' : ''}">${d.name}${rec2[k] ? ` ${'★'.repeat(0)}` : ''}</button>`).join('')}</div>
@@ -501,7 +521,7 @@ function pickTeam(n, back) {
 
 // ---------- heroes ----------
 const heroCard = (id, o = {}) => { const D = HEROES[id], own = app.meta.heroes[id];
-  return `<button class="card ${D.rar} ${own ? '' : 'lock'} ${o.sel ? 'sel' : ''}" data-id="${id}"><img src="${PORT(id)}" style="${SKF(id)}"><span class="rr" style="color:${D.rar === 'SSR' ? '#ffd257' : D.rar === 'SR' ? '#e0a8ff' : '#a8d4ff'}">${D.rar}</span>${own ? `<span class="lv">Lv ${own.lv}</span>` : ''}${o.pick ? `<span class="pick">${o.pick}</span>` : ''}${o.badge ? '<span class="badge">!</span>' : ''}${o.away ? '<span class="hf-away">Away</span>' : ''}
+  return `<button class="card ${D.rar} ${own ? '' : 'lock'} ${o.sel ? 'sel' : ''}" data-id="${id}"><img src="${PORT(id)}" style="${SKF(id)}"><span class="rr" style="color:${D.rar === 'SSR' ? '#ffd257' : D.rar === 'SR' ? '#e0a8ff' : '#a8d4ff'}">${D.rar}</span>${D.el ? `<i class="hf-eld" style="background:${ELEMENTS[D.el].color}"></i>` : ''}${own ? `<span class="lv">Lv ${own.lv}</span>` : ''}${o.pick ? `<span class="pick">${o.pick}</span>` : ''}${o.badge ? '<span class="badge">!</span>' : ''}${o.away ? '<span class="hf-away">Away</span>' : ''}
   <div class="nb"><div class="nm">${D.name}</div>${own ? `<div class="stars">${Array.from({ length: MAX_STARS }, (_, i) => `<i class="star ${i < own.stars ? 'on' : ''}"></i>`).join('')}</div>${own.aw ? `<div class="hf-cawk">${'I'.repeat(own.aw)}</div>` : ''}${own.stars < MAX_STARS ? `<div class="hf-csh ${own.shards >= STAR_COST[own.stars] ? 'ok' : ''}">${own.shards}/${STAR_COST[own.stars]}</div>` : ''}` : '<div class="sub" style="font-size:10px">Not found</div>'}${o.power && own ? `<div style="font-size:11px;color:#ffd257">${fmt(M.power(app.meta, id))}</div>` : ''}</div></button>`; };
 let selHero = 'bran';
 function heroes() {
@@ -511,6 +531,8 @@ function heroes() {
   $('#hf-hgrid').innerHTML = order.map(id => heroCard(id, { sel: id === selHero, badge: m.heroes[id] && (M.canStar(m, id) || m.newHeroes.includes(id)), away: busy.has(id) })).join('');
   const hd = $('#hf-heroes .hd'); let xb = $('#hf-expb'); if (!xb) { xb = document.createElement('button'); xb.className = 'B p sm'; xb.id = 'hf-expb'; hd.insertBefore(xb, hd.querySelector('[data-curs]')); xb.onclick = () => { app.sfx.tap(); expeditions(); }; }
   const rd = M.expReady(m); xb.innerHTML = `Expeditions${rd ? `<span class="hf-dot">${rd}</span>` : ''}`;
+  let cb = $('#hf-cxb'); if (!cb) { cb = document.createElement('button'); cb.className = 'B x sm'; cb.id = 'hf-cxb'; hd.insertBefore(cb, hd.querySelector('[data-curs]')); cb.onclick = () => { app.sfx.tap(); codex(); }; }
+  cb.textContent = `Book ${M.codexCount(m)}/${HERO_IDS.length}`;
   $$('#hf-hgrid .card').forEach(c => c.onclick = () => { app.sfx.tap(); selHero = c.dataset.id; heroes(); });
   heroDetail();
 }
@@ -522,7 +544,7 @@ function heroDetail() {
   const role = { melee: 'Melee', ranged: 'Ranged', healer: 'Healer', mage: 'Mage', tank: 'Tank', summoner: 'Summoner' }[D.role];
   const need = own && own.stars < MAX_STARS ? STAR_COST[own.stars] : 0;
   $('#hf-hdet').innerHTML = `<div class="art"><img src="${BODY(id)}" style="${own ? SKF(id) : 'filter:brightness(0) opacity(.55)'}">${own ? `<button class="B sm p hf-skb" id="hf-skins">Skins${own.skin ? ': ' + SKINS[own.skin].name : ''}</button>` : ''}</div><div class="info">
-    <h3 class="T">${D.name}</h3><div class="sub">${D.title} · ${role} · <span style="color:${D.rar === 'SSR' ? '#ffd257' : D.rar === 'SR' ? '#e0a8ff' : '#a8d4ff'}">${D.rar}</span></div>
+    <h3 class="T">${D.name}</h3><div class="sub">${D.title} · ${role} · <span style="color:${D.rar === 'SSR' ? '#ffd257' : D.rar === 'SR' ? '#e0a8ff' : '#a8d4ff'}">${D.rar}</span></div><div class="sub" style="font-size:11px">${facTag(D.faction)} · ${elTag(D.el)}</div>
     ${own ? `<div class="pow" style="font-size:17px"><img src="${IMG('power')}" style="width:24px;height:24px">${fmt(M.power(m, id))}</div>
     <div class="stat"><span>Level</span><b>${own.lv} / ${MAX_LV}</b></div>
     <div class="stat"><span>Health</span><b>${fmt(D.hp * mul * (1 + gm.hp / 100))}${own.lv < MAX_LV ? ` <span style="color:#8cf05a">+${fmt(D.hp * (nmul - mul) * (1 + gm.hp / 100))}</span>` : ''}</b></div>
@@ -610,13 +632,14 @@ let shopTab = 'deals';
 const giveHtml = (give, extra = {}) => Object.entries(give).map(([k, v]) => k === 'chests' ? Object.entries(v).map(([t, n]) => `<span>${I('chest_' + t)}x${n}</span>`).join('') : k === 'gear' ? `<span>${I('w_' + v)}${GEAR_RNAME[v]}</span>` : k === 'shards' ? `<span><img class="ic" src="${PORT(extra.hero)}" style="border-radius:6px">x${give.n}</span>` : k === 'n' ? '' : `<span>${I(RW_IMG[k] || k)}${fmt(v)}</span>`).join('');
 function shop() {
   const m = app.meta;
-  $('#hf-stabs').innerHTML = [['deals', 'Daily Deals'], ['chests', 'Chests'], ['offers', 'Offers'], ['gold', 'Gold']].map(([k, n]) => `<button class="${shopTab === k ? 'on' : ''}" data-t="${k}">${n}</button>`).join('');
-  $$('#hf-stabs button').forEach(b => b.onclick = () => { app.sfx.tap(); shopTab = b.dataset.t; shop(); });
+  $('#hf-stabs').innerHTML = [['deals', 'Daily Deals'], ['chests', 'Chests'], ['offers', 'Offers'], ['gold', 'Gold']].map(([k, n]) => `<button class="${shopTab === k ? 'on' : ''}" data-t="${k}">${n}</button>`).join('') + (shopTab === 'deals' ? `<button class="B p sm" id="hf-dref" style="margin-left:auto">New deals ${I('gems')}${M.DEAL_REFRESH}</button>` : '');
+  $$('#hf-stabs button[data-t]').forEach(b => b.onclick = () => { app.sfx.tap(); shopTab = b.dataset.t; shop(); });
   const el = $('#hf-shopv'); const now = Date.now();
   if (shopTab === 'deals') {
     el.innerHTML = M.deals(m, now).map(d => { const sold = m.shop.bought.includes(d.id), k = d.give.gold ? 'gold' : d.give.gems ? 'gems' : d.give.scrolls ? 'scrolls' : d.give.stones ? 'stones' : d.give.gear ? 'w_' + d.give.gear : null;
       return `<div class="P2 deal ${sold ? 'sold' : ''}">${d.tag ? `<span class="tag">${d.tag}</span>` : ''}${k ? `<img class="big" src="${IMG(k)}">` : `<img class="big" src="${PORT(d.hero)}" style="border-radius:14px">`}<div class="dn">${d.name}${d.hero ? `<br>${HEROES[d.hero].name}` : ''}</div><div style="font-size:12px">${giveHtml(d.give, d)}</div>
         <button class="B ${sold ? 'x' : d.free ? 'g' : d.gold ? 'o' : 'p'} sm" data-deal="${d.id}" style="width:100%">${sold ? 'Sold' : d.free ? 'Free' : d.gold ? `${I('gold')}${fmt(d.gold)}` : `${I('gems')}${fmt(d.gems)}`}</button></div>`; }).join('') + `<div class="timer" style="flex:none;width:90px;text-align:center" id="hf-dtime"></div>`;
+    $('#hf-dref').onclick = () => confirmIt('New deals?', 'Swap today\'s deals for a new set? Deals you already bought come back for sale.', { gems: M.DEAL_REFRESH }, () => { if (!M.refreshDeals(m)) { app.sfx.deny(); toast(`Need ${M.DEAL_REFRESH} gems`); return; } app.sfx.buy(); app.saveMeta(); curs(); shop(); }, { yes: 'Refresh' });
     $$('[data-deal]').forEach(b => b.onclick = () => { const D = M.deals(m, Date.now()).find(x => x.id === b.dataset.deal); if (D && D.gems >= CONFIRM_GEMS && !m.shop.bought.includes(D.id)) return confirmIt('Buy deal?', `Buy <b>${D.name}</b>${D.hero ? ` (${HEROES[D.hero].name})` : ''}?`, { gems: D.gems }, () => buyD(b)); buyD(b); });
     const buyD = (b) => { const out = M.buyDeal(m, b.dataset.deal, Date.now()); if (!out) { app.sfx.deny(); toast('Not enough gems or gold'); return; } app.sfx.buy(); app.saveMeta(); rewards(out); shop(); curs(); };
   } else if (shopTab === 'chests') {

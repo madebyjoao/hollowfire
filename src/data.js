@@ -1,5 +1,6 @@
 // Hollowfire — all game data (pure, shared by the game and the balance sim).
-export const VERSION = '0.13.2';
+import { NEW_HEROES, OLD_TAGS, FACTIONS, ELEMENTS, FACTION_BONUS, MONSTER_EL, EL_WEAK, EL_RESIST } from './heroes2.js';
+export const VERSION = '0.14.0';
 
 export const MAP_R = 21;            // forest edge where monsters appear
 export const FIRE_R0 = 4.2;         // light radius with an empty fire
@@ -197,7 +198,11 @@ export const HEROES = {
   ulric:   { name: 'Ulric', title: 'the Cursed Hunter', rar: 'SSR', role: 'melee', bk: 0.85, pk: 0.98, hp: 700, dmg: 28, rate: 1.3, range: 1.5, speed: 4.1, cleave: 1.1,
              skill: { id: 'moon', name: 'Moon Curse', desc: 'Turns into a beast for 8 s: grows, heals 25%, deals 60% more damage, attacks 30% faster and steals life.', cd: 16, dur: 8, k: 0.6, rate: 0.3, heal: 0.25, steal: 0.15 } },
 };
+// v0.14: the 50 new heroes, and a faction + element for every hero (src/heroes2.js)
+Object.assign(HEROES, NEW_HEROES);
+for (const [id, [faction, el]] of Object.entries(OLD_TAGS)) Object.assign(HEROES[id], { faction, el });
 export const HERO_IDS = Object.keys(HEROES);
+export { FACTIONS, ELEMENTS, FACTION_BONUS, MONSTER_EL, EL_WEAK, EL_RESIST };
 // rarity bonus: SR/SSR heroes fight with this much more health and damage (v0.12: it was only counted in Power before)
 export const RAR_BATTLE = { R: 1, SR: 1.12, SSR: 1.25 };
 // role traits (v0.12): passive, not part of Power. Tanks draw monsters and take less damage; melee hits harder and heals a little
@@ -491,8 +496,10 @@ export const SKINS = {
 };
 export const skinCss = (k) => { const S = SKINS[k]; return S ? `hue-rotate(${S.hue}deg) saturate(${S.sat}) brightness(${S.val})` : ''; };
 // the same transform as a 3x3 matrix (row-major), as CSS filters define it
-export function skinMat(k) {
-  const S = SKINS[k]; if (!S) return null; const a = S.hue * Math.PI / 180, c = Math.cos(a), n = Math.sin(a), s = S.sat, v = S.val;
+export function skinMat(k) { const S = SKINS[k]; return S ? hsvMat(S.hue, S.sat, S.val) : null; }
+// hue (degrees), saturation, brightness as one 3x3 colour matrix; v0.14 heroes use it for their base colours too
+export function hsvMat(hue, s, v) {
+  const a = hue * Math.PI / 180, c = Math.cos(a), n = Math.sin(a);
   const H = [0.213 + c * 0.787 - n * 0.213, 0.715 - c * 0.715 - n * 0.715, 0.072 - c * 0.072 + n * 0.928,
     0.213 - c * 0.213 + n * 0.143, 0.715 + c * 0.285 + n * 0.140, 0.072 - c * 0.072 - n * 0.283,
     0.213 - c * 0.213 - n * 0.787, 0.715 - c * 0.715 + n * 0.715, 0.072 + c * 0.928 + n * 0.072];
@@ -500,6 +507,7 @@ export function skinMat(k) {
   const o = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { let x = 0; for (let k2 = 0; k2 < 3; k2++) x += T[i * 3 + k2] * H[k2 * 3 + j]; o.push(x * v); }
   return o;
 }
+export const mat3mul = (A, B) => { const o = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { let x = 0; for (let k = 0; k < 3; k++) x += A[i * 3 + k] * B[k * 3 + j]; o.push(x); } return o; };
 
 // ---------- weekly boss (v0.11): one boss a week, a timed damage race; damage tiers pay once a week ----------
 export const WEEKLY = {
