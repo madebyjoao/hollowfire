@@ -291,12 +291,18 @@ function stepUnit(S, u, dt) {
   if (t.t === 'gather' || t.t === 'farm') {
     const farm = t.t === 'farm', src = farm ? bldById(S, t.bid) : nodeById(S, t.nid), rk = farm ? 'food' : src ? CQ.RES[src.k].k : (u.carry && u.carry.k);
     if (t.ph === 'go' || t.ph === 'work') {
-      if (!src || (!farm && src.amt <= 0) || (farm && (src.hp <= 0 || !src.done))) { const nx = !farm && src ? nearestNode(S, src.k, u.x, u.z, 9) : null; if (nx) { t.nid = nx.id; t.ph = 'go'; u.path = null; return; } if (u.carry && u.carry.n > 0) { t.ph = 'back'; return; } setTask(S, u, null); return; }
+      // the tree/bush/mine ran out (it may be gone by the time the villager is back from dropping off): find the next one of the same kind
+      // near where it was, then further out (v0.17.3: villagers used to stop after their first tree)
+      if (!src || (!farm && src.amt <= 0) || (farm && (src.hp <= 0 || !src.done))) { const kind = farm ? null : (src ? src.k : t.k);
+        if (u.carry && u.carry.n > 0) { t.ph = 'back'; u.path = null; return; }
+        const nx = kind ? nearestNode(S, kind, t.x ?? u.x, t.z ?? u.z, 12, src) || nearestNode(S, kind, u.x, u.z, 30, src) : null;
+        if (nx) { t.nid = nx.id; t.ph = 'go'; u.path = null; return; } setTask(S, u, null); return; }
+      if (!farm) { t.k = src.k; t.x = src.x; t.z = src.z; }
       if (u.carry && u.carry.k !== rk) u.carry = null;
       if ((u.carry ? u.carry.n : 0) >= CQ.carry) { t.ph = 'back'; u.path = null; return; }
       const reach = farm ? 0.3 : src.s / 2 + 0.25, tx = farm ? src.x : src.x, tz = farm ? src.z : src.z;
       if (dist(u.x, u.z, tx, tz) > reach + (farm ? 0.9 : 0.55)) { t.ph = 'go'; if (goTo(S, u, tx, tz, reach, dt) && !farm) { // cannot get there: try another for a while
-        src.bad = S.t + 30; const nx = nearestNode(S, src.k, u.x, u.z, 14, src); if (nx) { t.nid = nx.id; u.path = null; } else setTask(S, u, null); } return; }
+        src.bad = S.t + 30; const nx = nearestNode(S, src.k, u.x, u.z, 14, src) || nearestNode(S, src.k, u.x, u.z, 30, src); if (nx) { t.nid = nx.id; u.path = null; } else setTask(S, u, null); } return; }
       t.ph = 'work'; u.work = farm ? 'farm' : src.k; u.face = Math.atan2(tz - u.z, tx - u.x); u.path = null;
       const rate = (farm ? CQ.FARM_RATE : CQ.RES[src.k].rate) * (S.ai[u.side].gather || 1) * (1 + CQ.AGE_GATHER * (ageOf(S, u.side) - 1)) * dt, n = farm ? rate : Math.min(rate, src.amt);
       if (!farm) { src.amt -= n; if (src.amt <= 0) { S.ev.push({ t: 'gone', id: src.id, x: src.x, z: src.z }); block(S, src.x, src.z, src.s, 0); S.nodes = S.nodes.filter(x => x !== src); } }
