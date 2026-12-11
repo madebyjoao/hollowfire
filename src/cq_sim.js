@@ -161,7 +161,7 @@ export function cmdMove(S, ids, x, z, aggro = false) {
 }
 export function cmdAttack(S, ids, tk, tid) { for (const id of ids) { const u = unitById(S, id); if (u) setTask(S, u, { t: 'attack', tk, tid }); } }
 export function cmdGather(S, ids, nid) { for (const id of ids) { const u = unitById(S, id); if (u && u.k === 'villager') setTask(S, u, { t: 'gather', nid, ph: 'go' }); } }
-export function cmdBuild(S, ids, bid) { for (const id of ids) { const u = unitById(S, id); if (u && u.k === 'villager') setTask(S, u, { t: 'build', bid }); } }
+export function cmdBuild(S, ids, bid) { for (const id of ids) { const u = unitById(S, id); if (!u || u.k !== 'villager') continue; if (u.task && (u.task.t === 'gather' || u.task.t === 'farm')) u.prev = { ...u.task, ph: 'go' }; else if (!u.task || u.task.t !== 'build') u.prev = null; setTask(S, u, { t: 'build', bid }); } }
 export function cmdFarm(S, ids, bid) { const u = unitById(S, ids[0]); if (u && u.k === 'villager') setTask(S, u, { t: 'farm', bid, ph: 'go' }); }
 export function place(S, side, k, x, z) {
   const p = snap(k, x, z); if (!unlocked(S, side, k) || !canPlace(S, k, p.x, p.z) || !canPay(S, side, B[k].cost)) return null;
@@ -306,7 +306,10 @@ function autoAfterBuild(S, u, b) {
   if (!b || !b.done) return;
   if (B[b.k].farm && !S.units.some(o => o !== u && o.task && o.task.t === 'farm' && o.task.bid === b.id)) { setTask(S, u, { t: 'farm', bid: b.id, ph: 'go' }); return; }
   const k = b.k === 'lumber' ? 'tree' : b.k === 'mine' ? (nearestNode(S, 'gold', b.x, b.z, 8) ? 'gold' : 'stone') : null;
-  if (k) { const n = nearestNode(S, k, b.x, b.z, 10); if (n) setTask(S, u, { t: 'gather', nid: n.id, ph: 'go' }); }
+  if (k) { const n = nearestNode(S, k, b.x, b.z, 10); if (n) { setTask(S, u, { t: 'gather', nid: n.id, ph: 'go' }); u.prev = null; return; } }
+  // anything else: back to the job it had before building (v0.17.1), so a house doesn't leave a villager standing idle
+  const pv = u.prev; u.prev = null;
+  if (pv && ((pv.t === 'gather' && nodeById(S, pv.nid)) || (pv.t === 'farm' && bldById(S, pv.bid)))) setTask(S, u, pv);
 }
 function stepBld(S, b, dt) {
   const D = B[b.k]; if (!b.done) return;

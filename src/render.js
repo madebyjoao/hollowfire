@@ -13,6 +13,7 @@ import { lights, fireR } from './sim.js';
 import { FX, FX_W, FX_H } from './fxdata.js';
 import { buildWorld as buildWorldMap, loadWorldSkins, setOwner, eventModel, WS, model } from './worldmap.js';
 import { loadCore, loadChar, charReady, makeChar, makeQuat, piece, pieceParts, setPatch, loadSkin, repatch } from './models.js';
+import { CQ } from './cq_sim.js';
 
 const TAU = Math.PI * 2;
 let renderPass = null;
@@ -804,6 +805,9 @@ export function cqMark(x, z, atk) { if (cq) ring(x, z, 0.9, atk ? '#ff6a4a' : '#
 export function cqView() { const c = renderer.domElement.getBoundingClientRect(); return [[c.left, c.top], [c.right, c.top], [c.right, c.bottom], [c.left, c.bottom]].map(([x, y]) => pick(x, y)).filter(Boolean); }
 export function cqCenter() { const c = R.cams.conquest; return { x: c.x, z: c.z - 1.5 }; }
 export function cqFocus(x, z) { const c = R.cams.conquest; if (c) { c.x = x; c.z = z + 2; } }
+// your units and the enemies in sight, where they are on screen (for tap and box selection)
+export function cqScreen() { const out = []; if (!cq) return out; for (const u of cq.S.units) { const r = cq.units.get(u.id); if (!r || !r.root.visible) continue; const p = toScreen(r.px, u.k === 'champion' ? 0.9 : 0.6, r.pz); out.push({ id: u.id, side: u.side, k: u.k, x: p.x, y: p.y }); } return out; }
+export function cqGhostScreen() { if (!cq || !cq.ghost || !cq.ghost.o) return null; const p = cq.ghost.o.position; return toScreen(p.x, 0.5, p.z); }
 export function cqSelect(ids, bid) { if (cq) { cq.sel = ids || []; cq.selB = bid || null; } }
 export function cqGhost(g) { if (!cq) return; if (cq.ghost) { cq.scene.remove(cq.ghost.o); cq.ghost = null; } if (!g) return;
   if (g.cells) { const o = new THREE.Group(); for (const c of g.cells) { const m = new THREE.Mesh(G.box, basic(c.ok ? '#d8ecff' : '#3a3a3a', c.ok ? 0.6 : 0.4, true)); m.scale.set(0.95, c.ok ? 1.1 : 0.4, 0.95); m.position.set(c.x, c.ok ? 0.55 : 0.2, c.z); o.add(m); } cq.scene.add(o); cq.ghost = { o }; return; }
@@ -868,7 +872,9 @@ function renderConquest(dt) {
     r.root.position.set(r.px, 0, r.pz); r.root.rotation.y = r.pf; r.root.visible = u.side === 'a' || fogAt(u.x, u.z) > 200;
     if (u.k === 'villager') r.carry(!!(u.carry && u.carry.n > 3));
     r.state(u.moving ? 'walk' : u.work ? 'chop' : 'idle'); r.update(dt * (u.moving ? 1.2 : 1));
-    if (r.team) r.team.material.opacity = cq.sel.includes(u.id) ? 1 : 0.45; }
+    const isSel = cq.sel.includes(u.id); if (r.team) r.team.material.opacity = isSel ? 0.9 : 0.45;
+    if (isSel && !r.selR) { r.selR = new THREE.Mesh(G.ring, basic('#ffffff', 0.95, true)); r.selR.position.y = 0.06; r.root.add(r.selR); }
+    if (r.selR) { r.selR.visible = isSel; if (isSel) r.selR.scale.setScalar((u.k === 'champion' ? 0.85 : CQ_SIEGE[u.k] ? 1.0 : 0.56) * (1 + 0.06 * Math.sin(t * 6))); } }
   for (const [id, r] of cq.units) if (!seen.has(id)) { cq.scene.remove(r.root); cq.units.delete(id); }
   // buildings: scaffolding until done
   const bseen = new Set();
@@ -877,7 +883,15 @@ function renderConquest(dt) {
       if (b.k === 'wall') g.add(wallModel(b.side, want !== 'done')); else if (want === 'done') g.add(cqBldModel(b)); else { const sf = model('scaffolding', 1.2 + D * 0.3); sf.scale.multiplyScalar(D / 2.2); g.add(sf); }
       const pad = new THREE.Mesh(G.disc, basic(CQ_TEAM[b.side], 0.35, true)); pad.scale.setScalar(D * 0.72); pad.position.y = 0.03; g.add(pad); g.userData.pad = pad;
       g.position.set(b.x, 0, b.z); cq.scene.add(g); o = { g, state: want }; cq.blds.set(b.id, o); }
-    bseen.add(b.id); o.g.visible = b.side === 'a' || fogAt(b.x, b.z) >= 100; o.g.userData.pad.material.opacity = cq.selB === b.id ? 0.9 : 0.3; }
+    bseen.add(b.id); o.g.visible = b.side === 'a' || fogAt(b.x, b.z) >= 100; o.g.userData.pad.material.opacity = cq.selB === b.id ? 0.9 : 0.3;
+    if (cq.selB === b.id && !o.selR) { o.selR = new THREE.Mesh(G.ring, basic('#ffffff', 0.9, true)); o.selR.position.y = 0.07; o.selR.scale.setScalar(CQ_SIZE[b.k] * 0.78); o.g.add(o.selR); }
+    if (o.selR) o.selR.visible = cq.selB === b.id; }
+  // selected building: its arrow range and where new units go
+  { const b = cq.selB && S.blds.find(x => x.id === cq.selB), D = b && CQ.B[b.k];
+    if (!cq.rangeR) { cq.rangeR = new THREE.Mesh(G.thin, basic('#ffffff', 0.3, true)); cq.rangeR.position.y = 0.08; cq.scene.add(cq.rangeR);
+      cq.flag = new THREE.Group(); const pole = new THREE.Mesh(G.cyl, basic('#5a3a20')); pole.scale.set(0.05, 1.6, 0.05); pole.position.y = 0.8; const cloth = new THREE.Mesh(G.box, basic(CQ_TEAM.a)); cloth.scale.set(0.55, 0.34, 0.04); cloth.position.set(0.3, 1.38, 0); const base = new THREE.Mesh(G.ring, basic('#ffffff', 0.8, true)); base.scale.setScalar(0.45); base.position.y = 0.05; cq.flag.add(pole, cloth, base); cq.scene.add(cq.flag); }
+    cq.rangeR.visible = !!(b && b.done && D.arrows); if (cq.rangeR.visible) { cq.rangeR.position.x = b.x; cq.rangeR.position.z = b.z; cq.rangeR.scale.setScalar(D.arrows.range); }
+    cq.flag.visible = !!(b && b.side === 'a' && b.rally && D.trains); if (cq.flag.visible) { cq.flag.position.set(b.rally.x, 0, b.rally.z); cq.flag.children[1].rotation.y = Math.sin(t * 3) * 0.25; } }
   for (const [id, o] of cq.blds) if (!bseen.has(id)) { cq.scene.remove(o.g); cq.blds.delete(id); }
   // arrows in flight
   for (let i = cq.arrows.length - 1; i >= 0; i--) { const a = cq.arrows[i]; a.t += dt; const k = Math.min(1, a.t / a.d); a.o.position.set(a.x0 + (a.x1 - a.x0) * k, a.y0 + (1 - a.y0) * k + Math.sin(k * Math.PI) * (a.o.userData.rock ? 3.2 : 0.8), a.z0 + (a.z1 - a.z0) * k); a.o.rotation.set(Math.PI / 2, 0, -Math.atan2(a.z1 - a.z0, a.x1 - a.x0) + Math.PI / 2); if (k >= 1) { cq.scene.remove(a.o); cq.arrows.splice(i, 1); } }

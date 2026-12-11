@@ -54,7 +54,7 @@ const app = {
   // ---- Conquest (v0.15)
   cqS: () => CQ.S,
   cqSave() { try { const s = localStorage.getItem(CQ_KEY); return s ? JSON.parse(s).meta : null; } catch (e) { return null; } },
-  cqRender: { view: () => R.cqView(), select: (u, b) => R.cqSelect(u, b), ghost: (g) => R.cqGhost(g), center: () => R.cqCenter(), focus: (x, z) => R.cqFocus(x, z), mark: (x, z, a) => R.cqMark(x, z, a) },
+  cqRender: { screen: () => R.cqScreen(), ghostAt: () => R.cqGhostScreen(), view: () => R.cqView(), select: (u, b) => R.cqSelect(u, b), ghost: (g) => R.cqGhost(g), center: () => R.cqCenter(), focus: (x, z) => R.cqFocus(x, z), mark: (x, z, a) => R.cqMark(x, z, a) },
   cqSpeed() { CQ.speed = CQ.speed === 1 ? 2 : CQ.speed === 2 ? 3 : 1; return CQ.speed; },
   cqPause(p) { CQ.paused = p; },
   startConquest(diff, champ) {
@@ -245,28 +245,40 @@ let fd = null, fpinch = null, glide = { vx: 0, vy: 0 };
 const freeOn = () => mode === 'village' || mode === 'world' || mode === 'conquest';
 addEventListener('touchstart', (e) => {
   if (!freeOn() || !freeBg(e)) return;
-  if (e.touches.length >= 2) { const [a, b] = e.touches; fpinch = { d0: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: 1 }; fd = null; return; }
-  const t = e.changedTouches[0]; fd = { id: t.identifier, x: t.clientX, y: t.clientY, x0: t.clientX, y0: t.clientY, t: performance.now(), lt: performance.now(), moved: false }; glide.vx = glide.vy = 0;
+  if (e.touches.length >= 2) { const [a, b] = e.touches; fpinch = { d0: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: 1 }; if (fd) { clearTimeout(fd.lp); if (fd.box) UI.cqBox(null); } fd = null; return; }
+  const t = e.changedTouches[0]; fd = { id: t.identifier, x: t.clientX, y: t.clientY, x0: t.clientX, y0: t.clientY, t: performance.now(), lt: performance.now(), moved: false }; glide.vx = glide.vy = 0; cqDown(fd);
 }, { passive: true });
 addEventListener('touchmove', (e) => {
   if (!freeOn()) return;
   if (fpinch && e.touches.length >= 2) { const [a, b] = e.touches, d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); R.zoomBy(fpinch.d0 / d / fpinch.z); fpinch.z = fpinch.d0 / d; return; }
   if (!fd) return; const t = [...e.touches].find(q => q.identifier === fd.id); if (!t) return;
+  if (cqMove(fd, t.clientX, t.clientY)) return;
   const now = performance.now(), dt = Math.max(1, now - fd.lt); R.pan(fd.x, fd.y, t.clientX, t.clientY);
   glide.vx = (t.clientX - fd.x) / dt * 16; glide.vy = (t.clientY - fd.y) / dt * 16; fd.x = t.clientX; fd.y = t.clientY; fd.lt = now;
   if (Math.hypot(fd.x - fd.x0, fd.y - fd.y0) > 10) fd.moved = true;
 }, { passive: true });
 addEventListener('touchend', (e) => {
   if (fpinch && e.touches.length < 2) { fpinch = null; return; } if (!fd || ![...e.changedTouches].some(q => q.identifier === fd.id)) return;
+  if (cqUp(fd)) { fd = null; return; }
   if (!fd.moved && performance.now() - fd.t < 400) freeTap(fd.x, fd.y); else if (performance.now() - fd.lt > 80) glide.vx = glide.vy = 0;
   fd = null;
 }, { passive: true });
-addEventListener('mousedown', (e) => { if (!freeOn() || !freeBg(e)) return; fd = { id: 'm', x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now(), lt: performance.now(), moved: false }; glide.vx = glide.vy = 0; });
-addEventListener('mousemove', (e) => { if (!fd || fd.id !== 'm') return; R.pan(fd.x, fd.y, e.clientX, e.clientY); glide.vx = e.clientX - fd.x; glide.vy = e.clientY - fd.y; fd.x = e.clientX; fd.y = e.clientY; if (Math.hypot(fd.x - fd.x0, fd.y - fd.y0) > 6) fd.moved = true; });
-addEventListener('mouseup', () => { if (!fd || fd.id !== 'm') return; if (!fd.moved) freeTap(fd.x, fd.y); fd = null; });
+addEventListener('mousedown', (e) => { if (!freeOn() || !freeBg(e)) return; fd = { id: 'm', x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now(), lt: performance.now(), moved: false }; glide.vx = glide.vy = 0; cqDown(fd); });
+addEventListener('mousemove', (e) => { if (!fd || fd.id !== 'm') return; if (cqMove(fd, e.clientX, e.clientY)) return; R.pan(fd.x, fd.y, e.clientX, e.clientY); glide.vx = e.clientX - fd.x; glide.vy = e.clientY - fd.y; fd.x = e.clientX; fd.y = e.clientY; if (Math.hypot(fd.x - fd.x0, fd.y - fd.y0) > 6) fd.moved = true; });
+addEventListener('mouseup', () => { if (!fd || fd.id !== 'm') return; if (cqUp(fd)) { fd = null; return; } if (!fd.moved) freeTap(fd.x, fd.y); fd = null; });
 addEventListener('wheel', (e) => { if (freeOn()) R.zoomBy(1 + Math.sign(e.deltaY) * 0.08); }, { passive: true });
+// Conquest touch: a finger that starts on the building ghost drags it; hold still for a moment, then drag, to box-select
+function cqDown(f) { if (mode !== 'conquest') return; if (UI.cqGhostHit(f.x0, f.y0)) { f.ghost = true; return; }
+  f.lp = setTimeout(() => { if (fd !== f || f.moved) return; f.box = true; glide.vx = glide.vy = 0; sfx.tap(); UI.cqBox([f.x0, f.y0, f.x, f.y]); }, 380); }
+function cqMove(f, x, y) { if (mode !== 'conquest') return false;
+  if (f.ghost) { f.x = x; f.y = y; f.moved = true; const q = R.pick(x, y - 30); if (q) UI.cqGhostTo(q); return true; }   // a little above the finger so you can see it
+  if (f.box) { f.x = x; f.y = y; UI.cqBox([f.x0, f.y0, x, y]); return true; }
+  if (Math.hypot(x - f.x0, y - f.y0) > 10) clearTimeout(f.lp); return false; }
+function cqUp(f) { if (mode !== 'conquest') return false; clearTimeout(f.lp);
+  if (f.ghost) { if (!f.moved) freeTap(f.x, f.y); return true; }
+  if (f.box) { UI.cqBoxEnd([f.x0, f.y0, f.x, f.y]); return true; } return false; }
 function freeTap(x, y) {
-  if (mode === 'conquest') { const q = R.pick(x, y); if (q) UI.cqTap(q); return; }
+  if (mode === 'conquest') { const q = R.pick(x, y); if (q) UI.cqTap(q, x, y); return; }
   const p = R.worldPick(x, y); if (!p) return;
   if (mode === 'village') { let best = null, bd = 2.4 * 2.4; for (const id of VB_ORDER) { if (!meta.village.b[id]) continue; const q = vPos(id), dd = (q.x - p.x) ** 2 + (q.z - p.z) ** 2; if (dd < bd) { bd = dd; best = id; } } if (best) { sfx.tap(); UI.openVB(best); } }
   else { let best = null, bd = 2.6 * 2.6; for (const [id, o] of Object.entries(R.worldObjs())) { const dd = (o.x - p.x) ** 2 + (o.z - p.z) ** 2; if (dd < bd) { bd = dd; best = id; } } if (best === 'home') { sfx.tap(); UI.show('village'); } else if (best) { sfx.tap(); UI.openNode(best); } }
@@ -329,7 +341,7 @@ function cqHandle(e) {
   switch (e.t) {
     case 'built': { const b = Cq.bldById(S, e.id); if (b && b.side === 'a') { UI.cqMsg(`${B[b.k].name} finished`); sfx.build(); } break; }
     case 'spawn': if (e.side === 'a') { sfx.skill(); if (e.k !== 'villager') UI.cqMsg(`${U[e.k].name} ready`); } break;
-    case 'drop': if (e.side === 'a') { const u = Cq.unitById(S, e.id); if (u && near(u.x, u.z)) sfx.wood(); } break;
+    case 'drop': if (e.side === 'a') { const u = Cq.unitById(S, e.id); if (u && near(u.x, u.z)) { sfx.wood(); const p = R.toScreen(u.x, 1.7, u.z); UI.cqFloat(p.x, p.y, e.n, e.k); } } break;
     case 'wave': if (e.side === 'b') { sfx.horn(); UI.cqMsg('The enemy army is on the march!'); } break;
     case 'age': if (e.side === 'a') { sfx.win(); UI.cqMsg(`You reached the ${Cq.CQ.AGES[e.age]}!`); } else UI.cqMsg(`The enemy reached the ${Cq.CQ.AGES[e.age]}`); break;
     case 'research': if (e.side === 'a') { sfx.skill(); UI.cqMsg(`${Cq.CQ.R[e.k].name} done`); } break;
