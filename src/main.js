@@ -320,6 +320,9 @@ function cqHandle(e) {
     case 'drop': if (e.side === 'a') { const u = Cq.unitById(S, e.id); if (u && near(u.x, u.z)) sfx.wood(); } break;
     case 'wave': { sfx.horn(); const army = S.units.filter(u => u.side === e.side && Cq.CQ.U[u.k].mil); const x = army.reduce((s, u) => s + u.x, 0) / Math.max(1, army.length), z = army.reduce((s, u) => s + u.z, 0) / Math.max(1, army.length);
       if (e.side === 'b') UI.cqAlert(x, z, 'The enemy army is marching on you!'); break; }
+    case 'age': if (e.side === 'a') { sfx.win(); UI.cqMsg(`You reached the ${Cq.CQ.AGES[e.age]}!`); } else UI.cqMsg(`The enemy reached the ${Cq.CQ.AGES[e.age]}`); break;
+    case 'research': if (e.side === 'a') { sfx.skill(); UI.cqMsg(`${Cq.CQ.R[e.k].name} done`); } break;
+    case 'boom': if (near(e.x, e.z)) sfx.boom(); break;
     case 'shot': if (near(e.x, e.z)) sfx.arrow(); break;
     case 'swing': { const u = Cq.unitById(S, e.id); if (u && near(u.x, u.z)) sfx.hit(); break; }
     case 'die': if (near(e.x, e.z)) sfx.die(); break;

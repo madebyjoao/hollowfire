@@ -747,8 +747,9 @@ export function render(dtReal, extra) {
 // ---------------------------------------------------------------- Conquest (v0.15): its own scene; shared effects (bars, particles, flipbooks, rings) move in while it is open
 let cq = null; const _up = new THREE.Vector3(0, 1, 0);
 const fxRoot = () => (cq ? cq.scene : world);
-const CQ_LOOK = { tc: ['castle', 4.4], house: ['home_A', 2.3], lumber: ['lumbermill', 2.7], mine: ['mine', 2.5], barracks: ['barracks', 3.0], range: ['archery', 2.7], tower: ['tower_A', 4.6] };
+const CQ_LOOK = { tc: ['castle', 4.4], house: ['home_A', 2.3], lumber: ['lumbermill', 2.7], mine: ['mine', 2.5], barracks: ['barracks', 3.0], range: ['archery', 2.7], tower: ['tower_A', 4.6], smith: ['blacksmith', 2.4], workshop: ['catapult', 3.6] };
 const CQ_UNIT = { villager: { h: 1.15 }, spear: { c: 'knight', h: 1.25, right: 'sword', left: 'shield' }, archer: { c: 'ranger', h: 1.2, left: 'bow' }, knight: { c: 'paladin_with_helmet', h: 1.45, right: 'sword2' } };
+const CQ_SIEGE = { ram: 1, catapult: 1 };
 export const CQ_TEAM = { a: '#5aa8ff', b: '#ffcf3a' };   // blue for you, gold for the enemy (colour-blind safe)
 export async function enterConquest(S, champs) {
   await loadCore(); await loadWorldSkins();
@@ -798,18 +799,37 @@ export function cqCenter() { const c = R.cams.conquest; return { x: c.x, z: c.z 
 export function cqFocus(x, z) { const c = R.cams.conquest; if (c) { c.x = x; c.z = z + 2; } }
 export function cqSelect(ids, bid) { if (cq) { cq.sel = ids || []; cq.selB = bid || null; } }
 export function cqGhost(g) { if (!cq) return; if (cq.ghost) { cq.scene.remove(cq.ghost.o); cq.ghost = null; } if (!g) return;
+  if (g.cells) { const o = new THREE.Group(); for (const c of g.cells) { const m = new THREE.Mesh(G.box, basic(c.ok ? '#d8ecff' : '#3a3a3a', c.ok ? 0.6 : 0.4, true)); m.scale.set(0.95, c.ok ? 1.1 : 0.4, 0.95); m.position.set(c.x, c.ok ? 0.55 : 0.2, c.z); o.add(m); } cq.scene.add(o); cq.ghost = { o }; return; }
   const L = CQ_LOOK[g.k], o = g.k === 'farm' ? farmModel(g.size) : model(L[0], L[1]); o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.material.transparent = true; m.material.opacity = g.ok ? 0.75 : 0.5; m.material.color.set(g.ok ? '#d8ecff' : '#3a3a3a'); m.material.depthWrite = false; } });
   if (!g.ok) { const x = new THREE.Mesh(G.ring, basic('#ff5a4a', 0.9, true)); x.scale.setScalar(g.size * 0.6); x.position.y = 0.06; o.add(x); }
   o.position.set(g.x, 0, g.z); cq.scene.add(o); cq.ghost = { o }; }
 function farmModel(size) { const g = new THREE.Group(); const p = new THREE.Mesh(new THREE.BoxGeometry(size * 0.95, 0.06, size * 0.95), patch(new THREE.MeshLambertMaterial({ color: '#7a5a34' }))); p.position.y = 0.03; p.receiveShadow = true; g.add(p);
   for (let i = 0; i < 5; i++) { const row = new THREE.Mesh(new THREE.BoxGeometry(size * 0.85, 0.12, 0.18), patch(new THREE.MeshLambertMaterial({ color: '#d8c050' }))); row.position.set(0, 0.1, (i - 2) * size * 0.18); g.add(row); }
   const sc = model('scarecrow', 1.2); sc.position.set(size * 0.3, 0.05, -size * 0.3); g.add(sc); return g; }
+const cqMat = {}; const cqM = (c) => cqMat[c] || (cqMat[c] = patch(new THREE.MeshLambertMaterial({ color: c, flatShading: true })));
+function wallModel(side, site) { const g = new THREE.Group(), st = new THREE.Mesh(G.box || (G.box = new THREE.BoxGeometry(1, 1, 1)), site ? basic('#c8c8d0', 0.4, true) : cqM('#a9a7b3'));
+  st.scale.set(1.02, site ? 0.5 : 1.25, 1.02); st.position.y = site ? 0.25 : 0.62; st.castShadow = st.receiveShadow = !site; g.add(st);
+  if (!site) { const cap = new THREE.Mesh(G.box, cqM(CQ_TEAM[side])); cap.scale.set(1.04, 0.14, 1.04); cap.position.y = 1.3; g.add(cap); for (const [dx, dz] of [[-0.3, -0.3], [0.3, 0.3]]) { const m = new THREE.Mesh(G.box, cqM('#8f8d99')); m.scale.set(0.34, 0.3, 0.34); m.position.set(dx, 1.5, dz); g.add(m); } }
+  return g; }
+function siegeModel(k, side) {
+  const g = new THREE.Group(), box = G.box || (G.box = new THREE.BoxGeometry(1, 1, 1)), wood = cqM('#7a5230'), dark = cqM('#4e3420'), team = cqM(CQ_TEAM[side]);
+  const add = (geo, m, sx, sy, sz, x, y, z, rx = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.scale.set(sx, sy, sz); o.position.set(x, y, z); o.rotation.set(rx, 0, rz); o.castShadow = true; g.add(o); return o; };
+  for (const [x, z] of [[-0.45, -0.42], [0.45, -0.42], [-0.45, 0.42], [0.45, 0.42]]) add(G.cyl, dark, 0.32, 0.12, 0.32, x, 0.18, z, Math.PI / 2);
+  if (k === 'ram') { add(box, wood, 1.5, 0.5, 0.9, 0, 0.55, 0); add(box, dark, 1.6, 0.12, 1.05, 0, 0.98, 0, 0, 0); add(box, team, 1.4, 0.1, 0.4, 0, 1.08, 0);
+    add(G.cyl, dark, 0.22, 2.0, 0.22, 0.35, 0.6, 0, 0, Math.PI / 2); add(G.sph, cqM('#6a6a72'), 0.32, 0.32, 0.32, 1.38, 0.6, 0); }
+  else { add(box, wood, 1.3, 0.22, 0.85, 0, 0.42, 0); add(box, dark, 0.15, 0.7, 0.15, -0.1, 0.85, 0.3); add(box, dark, 0.15, 0.7, 0.15, -0.1, 0.85, -0.3);
+    const arm = add(G.cyl, wood, 0.12, 1.5, 0.12, -0.2, 1.0, 0, 0, -0.9); arm.userData.arm = true; add(G.sph, dark, 0.34, 0.2, 0.34, -0.8, 1.42, 0); add(box, team, 1.3, 0.08, 0.3, 0, 0.56, 0); }
+  return g; }
+function siegeRig(u) { const root = new THREE.Group(), m = siegeModel(u.k, u.side); m.scale.setScalar(u.k === 'ram' ? 0.95 : 0.9); root.add(m); let roll = 0;
+  return { root, state() {}, update(dt) { }, once() { if (u.k === 'catapult') { roll = 0.5; } m.position.y = 0; }, carry() {}, siege: true }; }
 function cqBldModel(b) {
+  if (b.k === 'wall') return wallModel(b.side, false);
   const D = cq.S && b, k = b.k;
   if (k === 'farm') return farmModel(3);
   const L = CQ_LOOK[k]; return model(L[0], L[1], b.side === 'b' ? 'hex_gold' : null);
 }
 function cqUnitRig(u) {
+  if (CQ_SIEGE[u.k]) return siegeRig(u);
   if (u.k === 'champion') { const L = HERO_LOOK[u.hero]; if (!L || !charReady(L.c)) return null; return heroRig(u.hero, 1.55); }
   const L = CQ_UNIT[u.k], c = u.k === 'villager' ? (u.id % 2 ? 'farmer_a' : 'farmer_b') : L.c; if (!charReady(c)) return null;
   return makeChar(c, { height: L.h, right: u.k === 'villager' ? 'axe' : L.right, left: L.left, carry: u.k === 'villager', tint: u.side === 'a' ? '#c0d4ff' : '#ffe0a0' });
@@ -818,9 +838,11 @@ export function cqEvents(evs) {
   if (!cq) return; const S = cq.S;
   for (const e of evs) switch (e.t) {
     case 'gone': { const ti = cq.treeIdx.get(e.id); if (ti && cq.trees[ti[0]]) { cq.trees[ti[0]].hide(ti[1]); cq.trees[ti[0]].done(); fx('dust', e.x || 0, 0.5, e.z || 0, 1.5); } const o = cq.nodeObjs.get(e.id); if (o) { cq.scene.remove(o); cq.nodeObjs.delete(e.id); } break; }
-    case 'shot': { const a = new THREE.Mesh(G.cyl, basic('#fff2c0', 1, true)); a.scale.set(0.04, 0.5, 0.04); cq.scene.add(a); cq.arrows.push({ o: a, x0: e.x, z0: e.z, y0: e.y || 1.1, x1: e.tx, z1: e.tz, t: 0, d: Math.max(0.15, Math.hypot(e.tx - e.x, e.tz - e.z) / 18) }); break; }
+    case 'shot': { const rock = e.k === 'rock', a = new THREE.Mesh(rock ? G.sph : G.cyl, rock ? cqM('#77757f') : basic('#fff2c0', 1, true)); if (rock) a.scale.setScalar(0.32); else a.scale.set(0.04, 0.5, 0.04); a.userData.rock = rock; cq.scene.add(a); cq.arrows.push({ o: a, x0: e.x, z0: e.z, y0: e.y || 1.1, x1: e.tx, z1: e.tz, t: 0, d: Math.max(0.15, Math.hypot(e.tx - e.x, e.tz - e.z) / 18) }); break; }
     case 'swing': { const r = cq.units.get(e.id); if (r) r.once('slash', 0.45, 1.4); break; }
     case 'hit': if (e.tk === 'u') { const u = S.units.find(o => o.id === e.id); if (u) spark(u.x, 0.9, u.z, '#ffffff', 0.8, 3); } break;
+    case 'boom': fx('dust', e.x, 0.5, e.z, 2.2); spark(e.x, 0.5, e.z, '#c8b090', 1.4, 10); break;
+    case 'age': { const tc = S.blds.find(b => b.side === e.side && b.k === 'tc'); if (tc) { ring(tc.x, tc.z, 6, CQ_TEAM[e.side], 1.2); fx('heal', tc.x, 2, tc.z, 4); } break; }
     case 'die': fx('skull', e.x, 0.8, e.z, 1.2); spark(e.x, 0.6, e.z, e.side === 'a' ? CQ_TEAM.a : CQ_TEAM.b, 1.2, 8); break;
     case 'fall': fx('boom_s', e.x, 1.2, e.z, 3); fx('dust', e.x, 0.6, e.z, 3.5); R.shake = 0.25; break;
     case 'built': { const b = S.blds.find(o => o.id === e.id); if (b) { fx('dust', b.x, 0.5, b.z, 2.5); ring(b.x, b.z, 2.5, '#ffffff', 0.5); } break; }
@@ -845,13 +867,13 @@ function renderConquest(dt) {
   const bseen = new Set();
   for (const b of S.blds) { let o = cq.blds.get(b.id); const want = b.done ? 'done' : 'site';
     if (!o || o.state !== want) { if (o) cq.scene.remove(o.g); const g = new THREE.Group(); const D = CQ_SIZE[b.k];
-      if (want === 'done') g.add(cqBldModel(b)); else { const sf = model('scaffolding', 1.2 + D * 0.3); sf.scale.multiplyScalar(D / 2.2); g.add(sf); }
+      if (b.k === 'wall') g.add(wallModel(b.side, want !== 'done')); else if (want === 'done') g.add(cqBldModel(b)); else { const sf = model('scaffolding', 1.2 + D * 0.3); sf.scale.multiplyScalar(D / 2.2); g.add(sf); }
       const pad = new THREE.Mesh(G.disc, basic(CQ_TEAM[b.side], 0.35, true)); pad.scale.setScalar(D * 0.72); pad.position.y = 0.03; g.add(pad); g.userData.pad = pad;
       g.position.set(b.x, 0, b.z); cq.scene.add(g); o = { g, state: want }; cq.blds.set(b.id, o); }
     bseen.add(b.id); o.g.userData.pad.material.opacity = cq.selB === b.id ? 0.9 : 0.3; }
   for (const [id, o] of cq.blds) if (!bseen.has(id)) { cq.scene.remove(o.g); cq.blds.delete(id); }
   // arrows in flight
-  for (let i = cq.arrows.length - 1; i >= 0; i--) { const a = cq.arrows[i]; a.t += dt; const k = Math.min(1, a.t / a.d); a.o.position.set(a.x0 + (a.x1 - a.x0) * k, a.y0 + (1 - a.y0) * k + Math.sin(k * Math.PI) * 0.8, a.z0 + (a.z1 - a.z0) * k); a.o.rotation.set(Math.PI / 2, 0, -Math.atan2(a.z1 - a.z0, a.x1 - a.x0) + Math.PI / 2); if (k >= 1) { cq.scene.remove(a.o); cq.arrows.splice(i, 1); } }
+  for (let i = cq.arrows.length - 1; i >= 0; i--) { const a = cq.arrows[i]; a.t += dt; const k = Math.min(1, a.t / a.d); a.o.position.set(a.x0 + (a.x1 - a.x0) * k, a.y0 + (1 - a.y0) * k + Math.sin(k * Math.PI) * (a.o.userData.rock ? 3.2 : 0.8), a.z0 + (a.z1 - a.z0) * k); a.o.rotation.set(Math.PI / 2, 0, -Math.atan2(a.z1 - a.z0, a.x1 - a.x0) + Math.PI / 2); if (k >= 1) { cq.scene.remove(a.o); cq.arrows.splice(i, 1); } }
   // bars: green for yours, yellow on black for the enemy
   bars.n = 0;
   for (const u of S.units) if (u.hp < u.max || cq.sel.includes(u.id)) { const r = cq.units.get(u.id); bar(r ? r.px : u.x, u.k === 'champion' ? 2.1 : 1.6, r ? r.pz : u.z, u.k === 'champion' ? 1 : 0.7, u.hp / u.max, u.side === 'a' ? '#4cd964' : '#ffd23a'); }
@@ -864,7 +886,7 @@ function renderConquest(dt) {
   cq.sun.position.set(c.x - 14, 30, c.z + 10); cq.sun.target.position.set(c.x, 0, c.z);
   resize(); if (composer) { renderPass.scene = cq.scene; composer.render(); renderPass.scene = scene; } else renderer.render(cq.scene, camera);
 }
-const CQ_SIZE = { tc: 4, house: 2, farm: 3, lumber: 2, mine: 2, barracks: 3, range: 3, tower: 2 };
+const CQ_SIZE = { tc: 4, house: 2, farm: 3, lumber: 2, mine: 2, barracks: 3, range: 3, tower: 2, smith: 2, wall: 1, workshop: 3 };
 let lastW = 0, lastH = 0, lastPR = 0;
 function resize() {
   const c = renderer.domElement, w = c.clientWidth, h = c.clientHeight, pr = renderer.getPixelRatio(); if (w === lastW && h === lastH && pr === lastPR) return; lastW = w; lastH = h; lastPR = pr;

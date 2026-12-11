@@ -1,5 +1,5 @@
 // Conquest AI (v0.15): runs one side with the same commands the player has. Called about once a second.
-import { jobTo, CQ, BASE, popCap, popUsed, canPay, place, train, cmdGather, cmdFarm, cmdMove, cmdAttack, nearestNode, canPlace, snap, dist, autoJob, other } from './cq_sim.js';
+import { research, canResearch, ageOf, upOf, unlocked, jobTo, CQ, BASE, popCap, popUsed, canPay, place, train, cmdGather, cmdFarm, cmdMove, cmdAttack, nearestNode, canPlace, snap, dist, autoJob, other } from './cq_sim.js';
 const B = CQ.B, U = CQ.U;
 const mine = (S, side) => ({ u: S.units.filter(u => u.side === side), b: S.blds.filter(b => b.side === side) });
 const count = (L, k) => L.filter(x => x.k === k).length;
@@ -43,13 +43,23 @@ export function aiTick(S, side, opt = {}) {
   if (opt.towers !== false && n >= 18 && count(me.b, 'tower') < (S.diff === 'hard' ? 2 : 1) && !building.some(b => b.k === 'tower') && R.stone >= 150) build(S, side, 'tower', { x: tc.x * 0.8, z: tc.z * 0.8 }, free().slice(0, 1), 2, 6);
   // 4. army: keep the barracks and range busy, mixed by what we can afford
   if (n >= 10) for (const b of me.b.filter(b => b.done && (b.k === 'barracks' || b.k === 'range') && b.q.length < 2)) {
-    const pick = b.k === 'range' ? 'archer' : (R.gold > 150 && army.filter(u => u.k === 'knight').length < army.length / 3 ? 'knight' : 'spear');
+    const pick = b.k === 'range' ? 'archer' : (unlocked(S, side, 'knight') && R.gold > 150 && army.filter(u => u.k === 'knight').length < army.length / 3 ? 'knight' : 'spear');
     if (pick === 'archer' && R.gold < 60) continue;
     train(S, side, b.id, pick);
   }
+  // 4b. ages, Blacksmith upgrades, siege (v0.16)
+  const age = ageOf(S, side), age2 = opt.age2 ?? D.age2, age3 = opt.age3 ?? D.age3, upLv = opt.upLv ?? D.upLv, siege = opt.siege ?? D.siege;
+  if (age === 1 && age2 && now >= age2 && n >= 12 && !canResearch(S, side, 'age2')) research(S, side, tc.id, 'age2');
+  if (age === 2 && age3 && now >= age3 && n >= 18 && !canResearch(S, side, 'age3')) research(S, side, tc.id, 'age3');
+  if (age >= 2 && n >= 14 && !count(me.b, 'smith') && !building.some(b => b.k === 'smith')) build(S, side, 'smith', tc, free().slice(0, 1), 5, 13);
+  const smith = me.b.find(b => b.k === 'smith' && b.done);
+  if (smith && !smith.q.length && R.food > 350 && R.gold > 180) { const up = upOf(S, side), k = up.atk <= up.arm ? 'atk' : 'arm', lv = up[k] + 1; if (lv <= upLv) research(S, side, smith.id, k + lv); }
+  if (age >= 3 && siege && !count(me.b, 'workshop') && !building.some(b => b.k === 'workshop')) build(S, side, 'workshop', tc, free().slice(0, 2), 6, 13);
+  const ws = me.b.find(b => b.k === 'workshop' && b.done);
+  if (ws && ws.q.length < 1 && army.filter(u => U[u.k].siege).length < siege) train(S, side, ws.id, siege >= 3 && army.filter(u => u.k === 'catapult').length < 1 ? 'catapult' : 'ram');
   // 5. defend the base, then attack in waves
   const home = BASE[side], foe = S.units.filter(u => u.side !== side && dist(u.x, u.z, home.x, home.z) < 15);
-  if (foe.length) { const fighters = army.filter(u => !u.task || u.task.t !== 'attack' || u.task.auto); if (fighters.length) cmdAttack(S, fighters.map(u => u.id), 'u', foe[0].id); A.defending = true; return; }
+  if (foe.length) { const fighters = army.filter(u => !U[u.k].onlyBld && (!u.task || u.task.t !== 'attack' || u.task.auto)); if (fighters.length) cmdAttack(S, fighters.map(u => u.id), 'u', foe[0].id); A.defending = true; return; }
   A.defending = false;
   const first = opt.first ?? D.first, every = opt.every ?? D.every, wave = opt.wave ?? D.wave;
   if (A.nextWave === undefined) A.nextWave = first;

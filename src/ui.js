@@ -309,8 +309,8 @@ function expPicker(mid, sel) {
 let cqDiff = 'normal', cqChamp = null, cqSel = { u: [], b: null }, cqPlace = null, cqHudT = 0;
 const CQI = { wood: 'wood', food: 'food', stone: 'stone', gold: 'gold' };
 const cqCost = (c) => Object.entries(c).map(([k, n]) => `<span class="c">${I(CQI[k])}${n}</span>`).join('');
-const CQ_BI = { house: 'v_longhouse', farm: 'v_farm', lumber: 'v_lumber', mine: 'v_quarry', barracks: 'v_barracks', range: 'v_warhall', tower: 'v_tower', tc: 'v_keep' }, CQ_UI = { villager: 'i_wood', spear: 'i_tr_spear', archer: 'i_tr_archer', knight: 'i_tr_knight' };
-const CQ_DESC = { house: '+5 population', farm: 'Endless food for one villager', lumber: 'Drop wood here', mine: 'Drop stone and gold here', barracks: 'Trains spearmen and knights', range: 'Trains archers', tower: 'Shoots arrows at enemies', tc: 'Trains villagers, drop anything' };
+const CQ_BI = { house: 'v_longhouse', farm: 'v_farm', lumber: 'v_lumber', mine: 'v_quarry', barracks: 'v_barracks', range: 'v_warhall', tower: 'v_tower', tc: 'v_keep', smith: 'v_forge', wall: 'v_wall', workshop: 'v_workshop' }, CQ_UI = { villager: 'i_wood', spear: 'i_tr_spear', archer: 'i_tr_archer', knight: 'i_tr_knight', ram: 'v_workshop', catapult: 'i_stone' };
+const CQ_DESC = { house: '+5 population', farm: 'Endless food for one villager', lumber: 'Drop wood here', mine: 'Drop stone and gold here', barracks: 'Trains spearmen and knights', range: 'Trains archers', tower: 'Shoots arrows at enemies', tc: 'Trains villagers, drop anything', smith: 'Attack and armour upgrades for soldiers', wall: 'Blocks the way until it is broken', workshop: 'Builds rams and catapults' };
 function conquestPanel() {
   const m = app.meta, C = M.cqState(m), save = app.cqSave && app.cqSave(), team = m.team.filter(id => m.heroes[id]);
   if (!cqChamp || !m.heroes[cqChamp]) cqChamp = team[0] || Object.keys(m.heroes)[0];
@@ -335,31 +335,49 @@ function conquestPanel() {
 export function cqStart() { cqSel = { u: [], b: null }; cqPlace = null; cqPanelSig = ''; cqMiniInit(); cqGuideStart(); cqAlertAt = null; $('#hf-cqalert').classList.remove('on'); R_cqSelect(); cqButtons(); $('#hf-cqsp').textContent = '1x'; show('cq'); cqPanel(); }
 const R_cqSelect = () => app.cqRender.select(cqSel.u, cqSel.b);
 const cqS = () => app.cqS();
-function cqRes() { const S = cqS(); if (!S) return; const r = S.res.a; $('#hf-cqres').innerHTML = ['wood', 'food', 'gold', 'stone'].map(k => `<span>${I(CQI[k])}<b>${Math.floor(r[k])}</b></span>`).join('') + `<span class="pop">Pop <b>${Cq.popUsed(S, 'a')}/${Cq.popCap(S, 'a')}</b></span>`;
+function cqRes() { const S = cqS(); if (!S) return; const r = S.res.a; $('#hf-cqres').innerHTML = ['wood', 'food', 'gold', 'stone'].map(k => `<span>${I(CQI[k])}<b>${Math.floor(r[k])}</b></span>`).join('') + `<span class="pop">Pop <b>${Cq.popUsed(S, 'a')}/${Cq.popCap(S, 'a')}</b></span><span class="age">${cqAgeName(Cq.ageOf(S, 'a'))}</span>`;
   const t = Math.floor(S.t); $('#hf-cqt').textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; }
 export function cqHud(dt) { cqMini(dt); cqHudT -= dt; if (cqHudT > 0) return; cqHudT = 0.25; cqRes(); const S = cqS(); if (!S) return; cqGuide(S); cqAlertTick(S);
   cqSel.u = cqSel.u.filter(id => S.units.some(u => u.id === id)); if (cqSel.b && !S.blds.some(b => b.id === cqSel.b)) cqSel.b = null; R_cqSelect(); cqPanel(true); }
 let cqPanelSig = '';
+const cqItem = (k) => CQ.U[k] || CQ.R[k];
+const cqAgeName = (n) => CQ.AGES[n].replace(' Age', '');
+function cqPlaceWall(S) { const w = cqPlace; const cells = w.a ? Cq.wallCells(S, w.a.x, w.a.z, (w.b || w.a).x, (w.b || w.a).z) : []; w.n = cells.filter(c => c.ok).length; w.ok = w.n > 0;
+  app.cqRender.ghost(w.a ? { k: 'wall', cells } : null); }
 function cqPanel(soft) {
   const S = cqS(), el = $('#hf-cqp'); if (!S) return;
   const us = cqSel.u.map(id => S.units.find(u => u.id === id)).filter(Boolean), b = cqSel.b && S.blds.find(x => x.id === cqSel.b);
-  const vills = us.filter(u => u.k === 'villager');
-  let sig = cqPlace ? 'place' + cqPlace.k + cqPlace.ok : b ? `b${b.id}:${b.done}:${b.q.join(',')}:${Math.floor(S.res.a.wood / 25)}:${Math.floor(S.res.a.food / 25)}:${Math.floor(S.res.a.gold / 25)}:${Cq.popUsed(S, 'a')}` : `u${us.length}:${vills.length}:${us[0] ? us[0].k : ''}:${Math.floor(S.res.a.wood / 25)}:${Math.floor(S.res.a.stone / 25)}`;
-  if (b && b.q.length) { const pr = el.querySelector('.qbar i'); if (pr) pr.style.width = Math.min(100, b.qt / CQ.U[b.q[0]].time * 100) + '%'; }
+  const vills = us.filter(u => u.k === 'villager'), age = Cq.ageOf(S, 'a'), rs = (S.done && S.done.a || []).join(',');
+  const money = ['wood', 'food', 'gold', 'stone'].map(k => Math.floor(S.res.a[k] / 25)).join(':');
+  let sig = cqPlace ? `place${cqPlace.k}${cqPlace.ok}${cqPlace.n || ''}${cqPlace.a ? 1 : 0}` : b ? `b${b.id}:${b.done}:${b.q.join(',')}:${money}:${Cq.popUsed(S, 'a')}:${age}:${rs}` : `u${us.length}:${vills.length}:${us[0] ? us[0].k : ''}:${money}:${age}`;
+  if (b && b.q.length) { const pr = el.querySelector('.qbar i'); if (pr) pr.style.width = Math.min(100, b.qt / cqItem(b.q[0]).time * 100) + '%'; }
   if (soft && sig === cqPanelSig) return; cqPanelSig = sig;
-  if (cqPlace) { el.innerHTML = `<div class="row"><b>${CQ.B[cqPlace.k].name}</b><span class="sub">Tap the map to move it${cqPlace.ok ? '' : ': <span style="color:#ff8a6a">blocked here</span>'}</span><button class="B g sm" id="hf-cqok">Place</button><button class="B x sm" id="hf-cqno">Cancel</button></div>`;
-    $('#hf-cqok').onclick = () => { if (!cqPlace.ok) { app.sfx.deny(); toast('Pick a clear spot'); return; } const bb = Cq.place(S, 'a', cqPlace.k, cqPlace.x, cqPlace.z); if (!bb) { app.sfx.deny(); toast('Not enough resources'); return; } app.sfx.build ? app.sfx.build() : app.sfx.tap(); Cq.cmdBuild(S, cqSel.u, bb.id); cqPlace = null; app.cqRender.ghost(null); cqPanel(); };
+  if (cqPlace) { const wall = cqPlace.k === 'wall', hint = wall ? (!cqPlace.a ? 'Tap where the wall starts' : `Tap where it ends · ${cqPlace.n || 0} pieces, ${(cqPlace.n || 0) * CQ.B.wall.cost.stone} stone`) : `Tap the map to move it${cqPlace.ok ? '' : ': <span style="color:#ff8a6a">blocked here</span>'}`;
+    el.innerHTML = `<div class="row"><b>${CQ.B[cqPlace.k].name}</b><span class="sub">${hint}</span><button class="B g sm" id="hf-cqok">Place</button><button class="B x sm" id="hf-cqno">Cancel</button></div>`;
+    $('#hf-cqok').onclick = () => { if (!cqPlace.ok) { app.sfx.deny(); toast(wall ? 'Tap two points on the map first' : 'Pick a clear spot'); return; }
+      if (wall) { const ws = Cq.placeWall(S, 'a', cqPlace.a.x, cqPlace.a.z, (cqPlace.b || cqPlace.a).x, (cqPlace.b || cqPlace.a).z); if (!ws.length) { app.sfx.deny(); toast('Not enough stone'); return; } if (ws.length < cqPlace.n) toast(`Stone ran out: ${ws.length} pieces placed`); app.sfx.build(); const first = ws.slice().sort((p, q) => Math.hypot(p.x - vills[0].x, p.z - vills[0].z) - Math.hypot(q.x - vills[0].x, q.z - vills[0].z))[0]; Cq.cmdBuild(S, cqSel.u, first.id); }
+      else { const bb = Cq.place(S, 'a', cqPlace.k, cqPlace.x, cqPlace.z); if (!bb) { app.sfx.deny(); toast('Not enough resources'); return; } app.sfx.build(); Cq.cmdBuild(S, cqSel.u, bb.id); }
+      cqPlace = null; app.cqRender.ghost(null); cqPanel(); };
     $('#hf-cqno').onclick = () => { app.sfx.tap(); cqPlace = null; app.cqRender.ghost(null); cqPanel(); }; return; }
   if (b) { const D = CQ.B[b.k];
-    el.innerHTML = `<div class="row"><b>${D.name}</b><span class="sub">${Math.ceil(b.hp)}/${b.max}${b.done ? '' : ' · being built'}</span>${b.q.length ? `<span class="q">${b.q.map(k => CQ.U[k].name).join(', ')}<span class="qbar"><i></i></span></span><button class="B x sm" id="hf-cqcan">Cancel</button>` : ''}</div>
-      ${b.done && D.trains ? `<div class="btns">${D.trains.map(k => `<button class="B p sm" data-cqtr="${k}"><img src="assets/ui/${CQ_UI[k]}.png"><b>${CQ.U[k].name}</b>${cqCost(CQ.U[k].cost)}</button>`).join('')}<span class="sub">Tap the map to set where new units go</span></div>` : ''}`;
-    $$('[data-cqtr]').forEach(x => x.onclick = () => { const k = x.dataset.cqtr; if (Cq.popUsed(S, 'a') >= Cq.popCap(S, 'a')) { app.sfx.deny(); toast('Build houses for more population'); return; } if (!Cq.train(S, 'a', b.id, k)) { app.sfx.deny(); toast('Not enough resources'); return; } app.sfx.tap(); cqPanel(); });
+    // research buttons: the Town Center shows the next age, the Blacksmith the next Attack and Armour
+    const res = (D.research || []).filter(k => { const why = Cq.canResearch(S, 'a', k); return why !== 'done' && why !== 'need' && !(k.startsWith('age') && why === 'age' && CQ.R[k].age > age); })
+      .filter((k, i, L) => !L.some((j, jj) => jj < i && j.slice(0, 3) === k.slice(0, 3)));
+    const resBtn = (k) => { const r = CQ.R[k], why = Cq.canResearch(S, 'a', k); return `<button class="B ${why ? 'off' : 'g'} sm hf-cqr" data-cqrs="${k}"><b>${r.name}</b>${why === 'age' ? `<span class="c">${cqAgeName(r.age + (k.startsWith('age') ? 0 : 0))} Age</span>` : why === 'queued' ? '<span class="c">researching</span>' : cqCost(r.cost)}</button>`; };
+    const trBtn = (k) => { const ok = Cq.unlocked(S, 'a', k); return `<button class="B ${ok ? 'p' : 'off'} sm" data-cqtr="${k}"><img src="assets/ui/${CQ_UI[k]}.png"><b>${CQ.U[k].name}</b>${ok ? cqCost(CQ.U[k].cost) : `<span class="c">${cqAgeName(CQ.U[k].age)} Age</span>`}</button>`; };
+    el.innerHTML = `<div class="row"><b>${D.name}</b><span class="sub">${Math.ceil(b.hp)}/${b.max}${b.done ? '' : ' · being built'}</span>${b.q.length ? `<span class="q">${b.q.map(k => cqItem(k).name).join(', ')}<span class="qbar"><i></i></span></span><button class="B x sm" id="hf-cqcan">Cancel</button>` : ''}</div>
+      ${b.done && (D.trains || res.length) ? `<div class="btns">${(D.trains || []).map(trBtn).join('')}${res.map(resBtn).join('')}${D.trains ? '<span class="sub">Tap the map to set where new units go</span>' : `<span class="sub">${res.length ? CQ.R[res[0]].desc : 'All done'}</span>`}</div>` : ''}`;
+    $$('[data-cqtr]').forEach(x => x.onclick = () => { const k = x.dataset.cqtr; if (!Cq.unlocked(S, 'a', k)) { app.sfx.deny(); toast(`${CQ.U[k].name} needs the ${CQ.AGES[CQ.U[k].age]}: research it at the Town Center`); return; } if (Cq.popUsed(S, 'a') >= Cq.popCap(S, 'a')) { app.sfx.deny(); toast('Build houses for more population'); return; } if (!Cq.train(S, 'a', b.id, k)) { app.sfx.deny(); toast('Not enough resources'); return; } app.sfx.tap(); cqPanel(); });
+    $$('[data-cqrs]').forEach(x => x.onclick = () => { const k = x.dataset.cqrs, why = Cq.canResearch(S, 'a', k); if (why) { app.sfx.deny(); toast(why === 'age' ? `Needs the ${CQ.AGES[CQ.R[k].age]}` : why === 'queued' ? 'Already researching' : 'Not yet'); return; } if (!Cq.research(S, 'a', b.id, k)) { app.sfx.deny(); toast('Not enough resources'); return; } app.sfx.tap(); toast(CQ.R[k].desc, 1800); cqPanel(); });
     const can = $('#hf-cqcan'); if (can) can.onclick = () => { Cq.cancelTrain(S, 'a', b.id); app.sfx.tap(); cqPanel(); }; return; }
   if (vills.length) { el.innerHTML = `<div class="row"><b>${vills.length} villager${vills.length > 1 ? 's' : ''}${us.length > vills.length ? ` + ${us.length - vills.length}` : ''}</b><span class="sub">Tap a tree, bush or mine to gather, ground to move</span></div>
-      <div class="btns">${CQ.BUILD_ORDER.map(k => `<button class="B ${Cq.canPay(S, 'a', CQ.B[k].cost) ? 'o' : 'off'} sm" data-cqb="${k}"><img src="assets/ui/${CQ_BI[k]}.png"><b>${CQ.B[k].name}</b>${cqCost(CQ.B[k].cost)}</button>`).join('')}</div>`;
-    $$('[data-cqb]').forEach(x => x.onclick = () => { const k = x.dataset.cqb; if (!Cq.canPay(S, 'a', CQ.B[k].cost)) { app.sfx.deny(); toast(`${CQ.B[k].name}: ${CQ_DESC[k]}. Not enough resources`); return; } app.sfx.tap();
+      <div class="btns">${CQ.BUILD_ORDER.map(k => { const ok = Cq.unlocked(S, 'a', k); return `<button class="B ${ok && Cq.canPay(S, 'a', CQ.B[k].cost) ? 'o' : 'off'} sm" data-cqb="${k}"><img src="assets/ui/${CQ_BI[k]}.png"><b>${CQ.B[k].name}</b>${ok ? cqCost(CQ.B[k].cost) + (k === 'wall' ? '<span class="c">each</span>' : '') : `<span class="c">${cqAgeName(CQ.B[k].age)} Age</span>`}</button>`; }).join('')}</div>`;
+    $$('[data-cqb]').forEach(x => x.onclick = () => { const k = x.dataset.cqb;
+      if (!Cq.unlocked(S, 'a', k)) { app.sfx.deny(); toast(`${CQ.B[k].name} needs the ${CQ.AGES[CQ.B[k].age]}: research it at the Town Center`); return; }
+      if (!Cq.canPay(S, 'a', CQ.B[k].cost)) { app.sfx.deny(); toast(`${CQ.B[k].name}: ${CQ_DESC[k]}. Not enough resources`); return; } app.sfx.tap();
+      if (k === 'wall') { cqPlace = { k, a: null, b: null, ok: false, n: 0 }; app.cqRender.ghost(null); toast('Tap where the wall starts, then where it ends. Leave gaps for your units', 2600); cqPanel(); return; }
       const c = app.cqRender.center(), p = cqSpot(S, k, c.x, c.z); cqPlace = { k, x: p.x, z: p.z, ok: Cq.canPlace(S, k, p.x, p.z) }; app.cqRender.ghost({ k, x: p.x, z: p.z, ok: cqPlace.ok, size: CQ.B[k].size }); toast(CQ_DESC[k], 1400); cqPanel(); }); return; }
-  if (us.length) { const ch = us.find(u => u.k === 'champion'); el.innerHTML = `<div class="row"><b>${us.length === 1 ? (ch ? HEROES[ch.hero].name : CQ.U[us[0].k].name) : `${us.length} units`}</b><span class="sub">Tap the ground to move (they fight on the way), an enemy to attack</span><button class="B x sm" id="hf-cqstop">Stop</button></div>`;
+  if (us.length) { const ch = us.find(u => u.k === 'champion'); el.innerHTML = `<div class="row"><b>${us.length === 1 ? (ch ? HEROES[ch.hero].name : CQ.U[us[0].k].name) : `${us.length} units`}</b><span class="sub">${us.some(u => u.k === 'ram') ? 'Rams only attack buildings. ' : ''}Tap the ground to move (they fight on the way), an enemy to attack</span><button class="B x sm" id="hf-cqstop">Stop</button></div>`;
     $('#hf-cqstop').onclick = () => { for (const u of us) { u.task = null; u.path = null; } app.sfx.tap(); }; return; }
   el.innerHTML = '<div class="row"><span class="sub">Tap a unit or building to select it. Drag to look around, pinch to zoom.</span></div>';
 }
@@ -415,9 +433,13 @@ function cqGuide(S) { if (!cqG) return; const st = GUIDE[cqG.i]; cqG.t += 0.25;
 function cqSpot(S, k, x, z) { for (let r = 0; r <= 9; r++) for (let i = -r; i <= r; i++) for (const [dx, dz] of [[i, -r], [i, r], [-r, i], [r, i]]) { const p = Cq.snap(k, x + dx, z + dz); if (Cq.canPlace(S, k, p.x, p.z)) return p; } return Cq.snap(k, x, z); }
 export function cqTap(p) {
   const S = cqS(); if (!S || S.over) return;
+  if (cqPlace && cqPlace.k === 'wall') { const q = Cq.snap('wall', p.x, p.z); if (!cqPlace.a) cqPlace.a = q; else cqPlace.b = q; cqPlaceWall(S); app.sfx.tap(); cqPanel(); return; }
   if (cqPlace) { const q = Cq.snap(cqPlace.k, p.x, p.z); cqPlace.x = q.x; cqPlace.z = q.z; cqPlace.ok = Cq.canPlace(S, cqPlace.k, q.x, q.z); app.cqRender.ghost({ k: cqPlace.k, x: q.x, z: q.z, ok: cqPlace.ok, size: CQ.B[cqPlace.k].size }); cqPanel(); return; }
   const th = Cq.thingAt(S, p.x, p.z, 'a');
   if (th && th.k === 'u' && th.o.side === 'a') { const id = th.o.id; if (cqSel.u.length === 1 && cqSel.u[0] === id) { const all = S.units.filter(u => u.side === 'a' && u.k === th.o.k && Math.hypot(u.x - th.o.x, u.z - th.o.z) < 12).map(u => u.id); cqSel = { u: all, b: null }; } else cqSel = { u: [id], b: null }; app.sfx.tap(); R_cqSelect(); cqPanel(); return; }
+  // your own building: villagers build it or farm it; otherwise the tap selects the building
+  if (cqSel.u.length && th && th.k === 'b' && th.o.side === 'a') { const hasV = cqSel.u.some(id => cqUnit(id)?.k === 'villager'), b = th.o;
+    if (!(hasV && (!b.done || (CQ.B[b.k].farm)))) { cqSel = { u: [], b: b.id }; app.sfx.tap(); R_cqSelect(); cqPanel(); return; } }
   if (cqSel.u.length) { const r = Cq.smart(S, 'a', cqSel.u, p.x, p.z); app.cqRender.mark(p.x, p.z, r === 'attack'); app.sfx.tap(); if (r !== 'move') cqPanel(); return; }
   if (th && th.k === 'b' && th.o.side === 'a') { cqSel = { u: [], b: th.o.id }; app.sfx.tap(); R_cqSelect(); cqPanel(); return; }
   if (cqSel.b) { const b = S.blds.find(x => x.id === cqSel.b); if (b && CQ.B[b.k].trains) { const n = th && th.k === 'n' ? th.o : null; b.rally = { x: p.x, z: p.z, nid: n ? n.id : null }; app.cqRender.mark(p.x, p.z, false); app.sfx.tap(); return; } }

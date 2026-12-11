@@ -7,28 +7,46 @@ export const CQ = {
   RES: { tree: { k: 'wood', amt: 100, rate: 1.0 }, berry: { k: 'food', amt: 250, rate: 1.0 }, stone: { k: 'stone', amt: 800, rate: 0.75 }, gold: { k: 'gold', amt: 800, rate: 0.75 } },
   FARM_RATE: 0.8,
   B: {
-    tc:       { name: 'Town Center', size: 4, hp: 2400, cost: { wood: 275, stone: 100 }, time: 90, pop: 5, drop: ['wood', 'food', 'stone', 'gold'], trains: ['villager'], arrows: { dmg: 6, range: 8, cd: 1.6 }, sight: 9 },
+    tc:       { name: 'Town Center', size: 4, hp: 2400, cost: { wood: 275, stone: 100 }, time: 90, pop: 5, drop: ['wood', 'food', 'stone', 'gold'], trains: ['villager'], research: ['age2', 'age3'], arrows: { dmg: 6, range: 8, cd: 1.6 }, sight: 9, age: 2 },
     house:    { name: 'House', size: 2, hp: 500, cost: { wood: 30 }, time: 15, pop: 5, sight: 4 },
     farm:     { name: 'Farm', size: 3, hp: 300, cost: { wood: 60 }, time: 12, farm: true, walk: true, sight: 3 },
     lumber:   { name: 'Lumber Camp', size: 2, hp: 600, cost: { wood: 100 }, time: 20, drop: ['wood'], sight: 5 },
     mine:     { name: 'Mining Camp', size: 2, hp: 600, cost: { wood: 100 }, time: 20, drop: ['stone', 'gold'], sight: 5 },
     barracks: { name: 'Barracks', size: 3, hp: 1200, cost: { wood: 175 }, time: 35, trains: ['spear', 'knight'], sight: 6 },
     range:    { name: 'Archery Range', size: 3, hp: 1200, cost: { wood: 175 }, time: 35, trains: ['archer'], sight: 6 },
-    tower:    { name: 'Tower', size: 2, hp: 1000, cost: { wood: 50, stone: 125 }, time: 40, arrows: { dmg: 7, range: 7.5, cd: 1.4 }, sight: 9 },
+    tower:    { name: 'Tower', size: 2, hp: 1000, cost: { wood: 50, stone: 125 }, time: 40, arrows: { dmg: 7, range: 7.5, cd: 1.4 }, sight: 9, age: 2 },
+    smith:    { name: 'Blacksmith', size: 2, hp: 900, cost: { wood: 150 }, time: 30, research: ['atk1', 'atk2', 'atk3', 'arm1', 'arm2', 'arm3'], sight: 5, age: 2 },
+    wall:     { name: 'Stone Wall', size: 1, hp: 450, cost: { stone: 6 }, time: 4, wall: true, sight: 2, age: 2 },
+    workshop: { name: 'Siege Workshop', size: 3, hp: 1200, cost: { wood: 200, gold: 50 }, time: 40, trains: ['ram', 'catapult'], sight: 6, age: 3 },
   },
-  BUILD_ORDER: ['house', 'farm', 'lumber', 'mine', 'barracks', 'range', 'tower', 'tc'],
+  BUILD_ORDER: ['house', 'farm', 'lumber', 'mine', 'barracks', 'range', 'smith', 'tower', 'wall', 'tc', 'workshop'],
+  AGES: ['', 'Village Age', 'Castle Age', 'Kingdom Age'],
+  AGE_GATHER: 0.1,   // each age after the first: villagers gather 10% faster
+  // research: queued in a building like a unit, done once per side
+  R: {
+    age2: { name: 'Castle Age', cost: { food: 400, gold: 150 }, time: 50, age: 1, desc: 'Towers, knights, walls, Blacksmith; gather 10% faster' },
+    age3: { name: 'Kingdom Age', cost: { food: 700, gold: 350, stone: 100 }, time: 70, age: 2, desc: 'Siege Workshop, last upgrades; gather 10% faster' },
+    atk1: { name: 'Attack I', cost: { food: 100, gold: 50 }, time: 25, age: 2, desc: 'Soldiers +15% damage' },
+    atk2: { name: 'Attack II', cost: { food: 200, gold: 120 }, time: 35, age: 2, need: 'atk1', desc: 'Soldiers +15% damage' },
+    atk3: { name: 'Attack III', cost: { food: 300, gold: 220 }, time: 45, age: 3, need: 'atk2', desc: 'Soldiers +15% damage' },
+    arm1: { name: 'Armour I', cost: { food: 100, wood: 60 }, time: 25, age: 2, desc: 'Soldiers take 12% less damage' },
+    arm2: { name: 'Armour II', cost: { food: 200, wood: 120, gold: 60 }, time: 35, age: 2, need: 'arm1', desc: 'Soldiers take 12% less damage' },
+    arm3: { name: 'Armour III', cost: { food: 300, wood: 160, gold: 160 }, time: 45, age: 3, need: 'arm2', desc: 'Soldiers take 12% less damage' },
+  },
   U: {
     villager: { name: 'Villager', hp: 40, dmg: 3, range: 0.5, cd: 1.5, speed: 2.3, cost: { food: 50 }, time: 12, sight: 5 },
     spear:    { name: 'Spearman', hp: 55, dmg: 6, range: 0.6, cd: 1.4, speed: 2.5, cost: { food: 35, wood: 25 }, time: 11, bonus: { knight: 3, champion: 2 }, sight: 6, mil: true },
     archer:   { name: 'Archer', hp: 32, dmg: 5, range: 6, cd: 1.7, speed: 2.4, cost: { wood: 30, gold: 35 }, time: 13, sight: 7, ranged: true, mil: true },
-    knight:   { name: 'Knight', hp: 120, dmg: 10, range: 0.6, cd: 1.6, speed: 3.4, cost: { food: 60, gold: 70 }, time: 18, bonus: { archer: 1.6 }, sight: 6, mil: true },
+    knight:   { name: 'Knight', hp: 120, dmg: 10, range: 0.6, cd: 1.6, speed: 3.4, cost: { food: 60, gold: 70 }, time: 18, bonus: { archer: 1.6, catapult: 2 }, sight: 6, mil: true, age: 2 },
+    ram:      { name: 'Battering Ram', hp: 260, dmg: 30, range: 0.6, cd: 2.5, speed: 1.7, cost: { wood: 160, gold: 60 }, time: 24, sight: 4, mil: true, siege: true, onlyBld: true, pierce: 0.25, age: 3 },
+    catapult: { name: 'Catapult', hp: 80, dmg: 22, range: 8.5, cd: 4.5, speed: 1.4, cost: { wood: 150, gold: 110 }, time: 28, sight: 9, mil: true, siege: true, ranged: true, splash: 1.6, age: 3 },
     champion: { name: 'Champion', hp: 420, dmg: 15, range: 0.7, cd: 1.3, speed: 2.8, cost: {}, time: 0, sight: 7, mil: true, hero: true },
   },
-  BLD_DMG: { villager: 1, spear: 0.9, archer: 0.35, knight: 1.2, champion: 2 },   // damage against buildings
+  BLD_DMG: { villager: 1, spear: 0.9, archer: 0.35, knight: 1.2, champion: 2, ram: 3, catapult: 2.5 },   // damage against buildings
   DIFF: {
-    easy:   { gather: 0.75, vill: 14, first: 480, every: 200, wave: 4, champ: 10, name: 'Easy' },
-    normal: { gather: 1.0, vill: 22, first: 360, every: 160, wave: 6, champ: 30, name: 'Normal' },
-    hard:   { gather: 1.25, vill: 28, first: 270, every: 130, wave: 8, champ: 50, name: 'Hard' },
+    easy:   { gather: 0.75, vill: 14, first: 480, every: 200, wave: 4, champ: 10, name: 'Easy', age2: 420, age3: 0, upLv: 1, siege: 0 },
+    normal: { gather: 1.0, vill: 22, first: 360, every: 160, wave: 6, champ: 30, name: 'Normal', age2: 300, age3: 600, upLv: 2, siege: 2 },
+    hard:   { gather: 1.2, vill: 28, first: 300, every: 140, wave: 8, champ: 50, name: 'Hard', age2: 270, age3: 540, upLv: 3, siege: 3 },
   },
 };
 const U = CQ.U, B = CQ.B, N = CQ.N, H = N / 2;
@@ -79,7 +97,17 @@ function addBld(S, side, k, x, z, done) { const D = B[k], b = { id: S.nid++, sid
 
 // ---------------------------------------------------------------- queries
 export const popCap = (S, side) => Math.min(CQ.popMax, S.blds.filter(b => b.side === side && b.done).reduce((a, b) => a + (B[b.k].pop || 0), 0));
-export const popUsed = (S, side) => S.units.filter(u => u.side === side && u.k !== 'champion').length + S.blds.filter(b => b.side === side).reduce((a, b) => a + b.q.length, 0);
+export const popUsed = (S, side) => S.units.filter(u => u.side === side && u.k !== 'champion').length + S.blds.filter(b => b.side === side).reduce((a, b) => a + b.q.filter(k => U[k]).length, 0);
+export const ageOf = (S, side) => (S.age && S.age[side]) || 1;
+export const upOf = (S, side) => (S.up && S.up[side]) || { atk: 0, arm: 0 };
+export const done = (S, side, k) => !!(S.done && S.done[side] && S.done[side].includes(k));
+const queued = (S, side, k) => S.blds.some(b => b.side === side && b.q.includes(k));
+const itemOf = (k) => U[k] || CQ.R[k];
+// can this side research k now (age, prerequisite, not done or queued)? returns '' or the reason
+export function canResearch(S, side, k) { const r = CQ.R[k]; if (!r) return 'no'; if (done(S, side, k)) return 'done'; if (queued(S, side, k)) return 'queued';
+  if (k === 'age2' || k === 'age3') { if (ageOf(S, side) !== r.age) return ageOf(S, side) > r.age ? 'done' : 'age'; } else if (ageOf(S, side) < r.age) return 'age';
+  if (r.need && !done(S, side, r.need)) return 'need'; return ''; }
+export const unlocked = (S, side, k) => ageOf(S, side) >= ((B[k] || U[k] || {}).age || 1);
 export const canPay = (S, side, cost) => Object.entries(cost).every(([k, n]) => S.res[side][k] >= n);
 const pay = (S, side, cost) => { for (const [k, n] of Object.entries(cost)) S.res[side][k] -= n; };
 const refund = (S, side, cost) => { for (const [k, n] of Object.entries(cost)) S.res[side][k] += n; };
@@ -136,15 +164,31 @@ export function cmdGather(S, ids, nid) { for (const id of ids) { const u = unitB
 export function cmdBuild(S, ids, bid) { for (const id of ids) { const u = unitById(S, id); if (u && u.k === 'villager') setTask(S, u, { t: 'build', bid }); } }
 export function cmdFarm(S, ids, bid) { const u = unitById(S, ids[0]); if (u && u.k === 'villager') setTask(S, u, { t: 'farm', bid, ph: 'go' }); }
 export function place(S, side, k, x, z) {
-  const p = snap(k, x, z); if (!canPlace(S, k, p.x, p.z) || !canPay(S, side, B[k].cost)) return null;
+  const p = snap(k, x, z); if (!unlocked(S, side, k) || !canPlace(S, k, p.x, p.z) || !canPay(S, side, B[k].cost)) return null;
   pay(S, side, B[k].cost); const b = addBld(S, side, k, p.x, p.z, false); S.ev.push({ t: 'place', id: b.id, side }); return b;
 }
+// a line of wall pieces from (x0, z0) to (x1, z1); cells already blocked are skipped. Returns the new pieces
+export function wallCells(S, x0, z0, x1, z1) {
+  const out = [], seen = new Set(), n = Math.min(60, Math.ceil(dist(x0, z0, x1, z1) * 2) + 1);
+  for (let i = 0; i <= n; i++) { const t = n ? i / n : 0, p = snap('wall', x0 + (x1 - x0) * t, z0 + (z1 - z0) * t), key = p.x + ',' + p.z; if (seen.has(key)) continue; seen.add(key); out.push({ ...p, ok: canPlace(S, 'wall', p.x, p.z) }); if (out.length >= 30) break; }
+  return out;
+}
+export function placeWall(S, side, x0, z0, x1, z1) { const out = []; for (const c of wallCells(S, x0, z0, x1, z1)) { if (!c.ok) continue; const b = place(S, side, 'wall', c.x, c.z); if (!b) break; out.push(b); } return out; }
+export function research(S, side, bid, k) {
+  const b = bldById(S, bid); if (!b || b.side !== side || !b.done || !(B[b.k].research || []).includes(k) || b.q.length >= 5 || canResearch(S, side, k) || !canPay(S, side, CQ.R[k].cost)) return false;
+  pay(S, side, CQ.R[k].cost); b.q.push(k); return true;
+}
+function finishResearch(S, side, k) {
+  S.done = S.done || { a: [], b: [] }; S.done[side].push(k);
+  if (k === 'age2' || k === 'age3') { S.age = S.age || { a: 1, b: 1 }; S.age[side] = k === 'age2' ? 2 : 3; S.ev.push({ t: 'age', side, age: S.age[side] }); return; }
+  S.up = S.up || { a: { atk: 0, arm: 0 }, b: { atk: 0, arm: 0 } }; S.up[side][k.slice(0, 3)] = +k[3]; S.ev.push({ t: 'research', side, k });
+}
 export function train(S, side, bid, k) {
-  const b = bldById(S, bid); if (!b || b.side !== side || !b.done || !(B[b.k].trains || []).includes(k) || b.q.length >= 5) return false;
+  const b = bldById(S, bid); if (!b || b.side !== side || !b.done || !(B[b.k].trains || []).includes(k) || b.q.length >= 5 || !unlocked(S, side, k)) return false;
   if (popUsed(S, side) >= popCap(S, side) || !canPay(S, side, U[k].cost)) return false;
   pay(S, side, U[k].cost); b.q.push(k); return true;
 }
-export function cancelTrain(S, side, bid) { const b = bldById(S, bid); if (!b || !b.q.length) return false; const k = b.q.pop(); refund(S, side, U[k].cost); if (!b.q.length) b.qt = 0; return true; }
+export function cancelTrain(S, side, bid) { const b = bldById(S, bid); if (!b || !b.q.length) return false; const k = b.q.pop(); refund(S, side, itemOf(k).cost); if (!b.q.length) b.qt = 0; return true; }
 // what a tap at (x, z) means for these units
 export function thingAt(S, x, z, side) {
   let best = null, bd = 1e9;
@@ -181,28 +225,37 @@ function goTo(S, u, x, z, reach, dt) {
 }
 function enemyNear(S, u, r) {
   let best = null, bd = 1e9;
-  for (const o of S.units) { if (o.side === u.side || o.hp <= 0) continue; const d = dist(u.x, u.z, o.x, o.z); if (d < r && d < bd) { bd = d; best = { tk: 'u', o }; } }
+  if (!U[u.k].onlyBld) for (const o of S.units) { if (o.side === u.side || o.hp <= 0) continue; const d = dist(u.x, u.z, o.x, o.z); if (d < r && d < bd) { bd = d; best = { tk: 'u', o }; } }
   if (best) return best;
   for (const b of S.blds) { if (b.side === u.side || b.hp <= 0) continue; const d = dist(u.x, u.z, b.x, b.z) - B[b.k].size / 2; if (d < r && d < bd) { bd = d; best = { tk: 'b', o: b }; } }
   return best;
 }
 function hurt(S, o, tk, dmg, by) {
-  if (o.hp <= 0) return; o.hp -= dmg; o.hitT = 0.15; S.ev.push({ t: 'hit', tk, id: o.id, side: o.side, n: Math.round(dmg) });
-  if (tk === 'u' && by && o.task === null && U[o.k].mil) setTask(S, o, { t: 'attack', tk: by.tk, tid: by.id });
+  if (o.hp <= 0) return; if (tk === 'u' && U[o.k].mil) dmg *= 1 - 0.12 * upOf(S, o.side).arm; o.hp -= dmg; o.hitT = 0.15; S.ev.push({ t: 'hit', tk, id: o.id, side: o.side, n: Math.round(dmg) });
+  if (tk === 'u' && by && o.task === null && U[o.k].mil && !(U[o.k].onlyBld && by.tk === 'u')) setTask(S, o, { t: 'attack', tk: by.tk, tid: by.id });
   if (o.hp <= 0) { if (by) S.stats[by.side].kills++; S.stats[o.side].lost++; S.ev.push({ t: tk === 'u' ? 'die' : 'fall', id: o.id, x: o.x, z: o.z, k: o.k, side: o.side }); }
 }
 function strike(S, u, tk, o) {
   const D = U[u.k]; let dmg = D.dmg * (u.dk || 1);
   if (tk === 'u' && D.bonus && D.bonus[o.k]) dmg *= D.bonus[o.k];
   if (tk === 'b') dmg *= CQ.BLD_DMG[u.k];
-  if (D.ranged || u.rangeK) S.ev.push({ t: 'shot', from: u.id, x: u.x, z: u.z, tx: o.x, tz: o.z });
+  if (D.mil) dmg *= 1 + 0.15 * upOf(S, u.side).atk;
+  const rng = D.ranged || u.rangeK;
+  if (tk === 'u' && rng && U[o.k].pierce) dmg *= U[o.k].pierce;   // arrows barely hurt rams
+  if (rng) S.ev.push({ t: 'shot', from: u.id, x: u.x, z: u.z, tx: o.x, tz: o.z, k: D.splash ? 'rock' : 'arrow' });
   else S.ev.push({ t: 'swing', id: u.id });
-  hurt(S, o, tk, dmg, { side: u.side, tk: 'u', id: u.id });
+  const by = { side: u.side, tk: 'u', id: u.id };
+  hurt(S, o, tk, dmg, by);
+  if (D.splash) { // catapult: the others near the target take 60%
+    for (const e of S.units) if (e !== o && e.side !== u.side && e.hp > 0 && dist(e.x, e.z, o.x, o.z) < D.splash) hurt(S, e, 'u', D.dmg * 0.6 * (U[e.k].pierce || 1), by);
+    for (const b of S.blds) if (b !== o && b.side !== u.side && b.hp > 0 && dist(b.x, b.z, o.x, o.z) < D.splash + B[b.k].size / 2) hurt(S, b, 'b', D.dmg * 0.6 * CQ.BLD_DMG[u.k], by);
+    S.ev.push({ t: 'boom', x: o.x, z: o.z }); }
 }
 function stepUnit(S, u, dt) {
   const D = U[u.k]; u.moving = false; u.work = null; if (u.at > 0) u.at -= dt; if (u.hitT > 0) u.hitT -= dt;
   const range = D.range + (u.rangeK ? 5 : 0), T = u.task;
   // military units look for a fight when idle or on an attack-move
+  if (D.onlyBld && T && T.t === 'attack' && T.tk === 'u') { setTask(S, u, null); return; }
   if (D.mil && (!T || (T.t === 'move' && T.aggro))) { const e = enemyNear(S, u, D.sight); if (e) { setTask(S, u, { t: 'attack', tk: e.tk, tid: e.o.id, auto: true, back: T }); } }
   const t = u.task; if (!t) { if (u.k === 'villager' && u.side === 'a') u.idleT = (u.idleT || 0) + dt; return; }
   u.idleT = 0;
@@ -234,7 +287,7 @@ function stepUnit(S, u, dt) {
       if (dist(u.x, u.z, tx, tz) > reach + (farm ? 0.9 : 0.55)) { t.ph = 'go'; if (goTo(S, u, tx, tz, reach, dt) && !farm) { // cannot get there: try another for a while
         src.bad = S.t + 30; const nx = nearestNode(S, src.k, u.x, u.z, 14, src); if (nx) { t.nid = nx.id; u.path = null; } else setTask(S, u, null); } return; }
       t.ph = 'work'; u.work = farm ? 'farm' : src.k; u.face = Math.atan2(tz - u.z, tx - u.x); u.path = null;
-      const rate = (farm ? CQ.FARM_RATE : CQ.RES[src.k].rate) * (S.ai[u.side].gather || 1) * dt, n = farm ? rate : Math.min(rate, src.amt);
+      const rate = (farm ? CQ.FARM_RATE : CQ.RES[src.k].rate) * (S.ai[u.side].gather || 1) * (1 + CQ.AGE_GATHER * (ageOf(S, u.side) - 1)) * dt, n = farm ? rate : Math.min(rate, src.amt);
       if (!farm) { src.amt -= n; if (src.amt <= 0) { S.ev.push({ t: 'gone', id: src.id, x: src.x, z: src.z }); block(S, src.x, src.z, src.s, 0); S.nodes = S.nodes.filter(x => x !== src); } }
       u.carry = { k: rk, n: (u.carry ? u.carry.n : 0) + n };
       return;
@@ -249,6 +302,7 @@ function stepUnit(S, u, dt) {
 }
 // after building a camp or farm, start working there
 function autoAfterBuild(S, u, b) {
+  if (b && B[b.k].wall) { const nx = S.blds.filter(o => o.side === u.side && o.k === 'wall' && !o.done && o.hp > 0).sort((p, q) => dist(p.x, p.z, u.x, u.z) - dist(q.x, q.z, u.x, u.z))[0]; if (nx && dist(nx.x, nx.z, u.x, u.z) < 12) { setTask(S, u, { t: 'build', bid: nx.id }); return; } }
   if (!b || !b.done) return;
   if (B[b.k].farm && !S.units.some(o => o !== u && o.task && o.task.t === 'farm' && o.task.bid === b.id)) { setTask(S, u, { t: 'farm', bid: b.id, ph: 'go' }); return; }
   const k = b.k === 'lumber' ? 'tree' : b.k === 'mine' ? (nearestNode(S, 'gold', b.x, b.z, 8) ? 'gold' : 'stone') : null;
@@ -258,7 +312,8 @@ function stepBld(S, b, dt) {
   const D = B[b.k]; if (!b.done) return;
   if (b.q.length) {
     const k = b.q[0]; b.qt += dt;
-    if (b.qt >= U[k].time) {
+    if (CQ.R[k] && b.qt >= CQ.R[k].time) { b.qt = 0; b.q.shift(); finishResearch(S, b.side, k); }
+    else if (U[k] && b.qt >= U[k].time) {
       b.qt = 0; b.q.shift();
       const a = rnd(S) * Math.PI * 2, r0 = D.size / 2 + 0.8; let x = b.x + Math.cos(a) * r0, z = b.z + Math.sin(a) * r0;
       if (!walk(S, cellOf(x), cellOf(z))) for (let i = 0; i < 16; i++) { const a2 = (i / 16) * Math.PI * 2; x = b.x + Math.cos(a2) * (r0 + 0.5); z = b.z + Math.sin(a2) * (r0 + 0.5); if (walk(S, cellOf(x), cellOf(z))) break; }
@@ -268,7 +323,7 @@ function stepBld(S, b, dt) {
     }
   }
   if (D.arrows) { if (b.at > 0) b.at -= dt; if (b.at <= 0) { let best = null, bd = 1e9; for (const o of S.units) { if (o.side === b.side || o.hp <= 0) continue; const d = dist(o.x, o.z, b.x, b.z); if (d < D.arrows.range && d < bd) { bd = d; best = o; } }
-    if (best) { b.at = D.arrows.cd; S.ev.push({ t: 'shot', from: b.id, x: b.x, z: b.z, tx: best.x, tz: best.z, y: 3 }); hurt(S, best, 'u', D.arrows.dmg, { side: b.side, tk: 'b', id: b.id }); } } }
+    if (best) { b.at = D.arrows.cd; S.ev.push({ t: 'shot', from: b.id, x: b.x, z: b.z, tx: best.x, tz: best.z, y: 3 }); hurt(S, best, 'u', D.arrows.dmg * (U[best.k].pierce || 1), { side: b.side, tk: 'b', id: b.id }); } } }
 }
 // send a villager to a kind of work (food: a free farm or berries)
 export function jobTo(S, u, k) {
@@ -297,7 +352,7 @@ export function step(S, dt) {
   for (const u of us) { if (!walk(S, cellOf(u.x), cellOf(u.z)) && u.hp > 0) { // pushed into a wall: step out
     let best = null, bd = 1e9; const c = cellOf(u.x), d = cellOf(u.z); for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (walk(S, c + i, d + j)) { const dd = dist(u.x, u.z, cx2x(c + i), cx2x(d + j)); if (dd < bd) { bd = dd; best = [cx2x(c + i), cx2x(d + j)]; } } if (best) { u.x += (best[0] - u.x) * 0.3; u.z += (best[1] - u.z) * 0.3; } } }
   // the dead and the fallen
-  for (const b of S.blds) if (b.hp <= 0 && !b.gone) { b.gone = true; if (!B[b.k].walk) block(S, b.x, b.z, B[b.k].size, 0); for (const k of b.q) refund(S, b.side, U[k].cost); }
+  for (const b of S.blds) if (b.hp <= 0 && !b.gone) { b.gone = true; if (!B[b.k].walk) block(S, b.x, b.z, B[b.k].size, 0); for (const k of b.q) refund(S, b.side, itemOf(k).cost); }
   S.blds = S.blds.filter(b => !b.gone);
   S.units = S.units.filter(u => u.hp > 0);
   for (const side of ['a', 'b']) if (!S.blds.some(b => b.side === side && b.k === 'tc')) { S.over = true; S.win = other(side); S.ev.push({ t: 'end', win: S.win }); }
