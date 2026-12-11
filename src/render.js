@@ -21,8 +21,8 @@ const camT = new THREE.Vector3(), camOff = new THREE.Vector3(0, 13.2, 9.4);
 
 // ---------------------------------------------------------------- darkness: every lit material darkens outside the light circles
 const MAXL = 20;
-const HFU = { hfL: { value: Array.from({ length: MAXL }, () => new THREE.Vector4(0, 0, -10, 0)) }, hfN: { value: 1 }, hfT: { value: 0 }, hfDay: { value: 0 }, hfCam: { value: new THREE.Vector2() }, hfFog: { value: 0 } };
-const HF_HEAD = `uniform vec4 hfL[${MAXL}]; uniform int hfN; uniform float hfT; uniform float hfDay; uniform vec2 hfCam; uniform float hfFog; varying vec3 hfW;
+const HFU = { hfL: { value: Array.from({ length: MAXL }, () => new THREE.Vector4(0, 0, -10, 0)) }, hfN: { value: 1 }, hfT: { value: 0 }, hfDay: { value: 0 }, hfCam: { value: new THREE.Vector2() }, hfFog: { value: 0 }, hfVis: { value: null }, hfVisOn: { value: 0 } };
+const HF_HEAD = `uniform vec4 hfL[${MAXL}]; uniform int hfN; uniform float hfT; uniform float hfDay; uniform vec2 hfCam; uniform float hfFog; uniform sampler2D hfVis; uniform float hfVisOn; varying vec3 hfW;
 float hfLight(vec2 p, out float torch){ float lf=0., lt=0.; for(int i=0;i<${MAXL};i++){ if(i>=hfN) break; vec4 c=hfL[i]; float d=length(p-c.xy); float l=1.0-smoothstep(c.z-1.8, c.z+0.4, d); if(c.w>1.5) lt=max(lt,l); else lf=max(lf,l);} torch = lt/(lf+lt+1e-3); return max(max(lf,lt), hfDay); }`;
 function patch(m, ground) {
   if (!m || m.userData.hf) return m; m.userData.hf = true; const fade = !!m.userData.fade;
@@ -46,6 +46,8 @@ function patch(m, ground) {
       vec3 hfLit = gl_FragColor.rgb * mix(vec3(1.0), hfTint, 1.0 - hfDay);
       vec3 hfDark = mix(gl_FragColor.rgb * vec3(0.07,0.085,0.16) + vec3(0.003,0.005,0.014), mix(vec3(dot(gl_FragColor.rgb, vec3(0.3, 0.5, 0.2))), gl_FragColor.rgb, 0.35) * vec3(0.5, 0.56, 0.72), hfFog);
       gl_FragColor.rgb = mix(hfDark, hfLit, hfL0);
+      if (hfVisOn > 0.5) { float hv = texture2D(hfVis, hfW.xz / 72.0 + 0.5).r; vec3 g0 = gl_FragColor.rgb, gr = mix(vec3(dot(g0, vec3(0.3, 0.5, 0.2))), g0, 0.45) * 0.5;
+        gl_FragColor.rgb = mix(mix(g0 * 0.09, gr, smoothstep(0.12, 0.42, hv)), g0, smoothstep(0.58, 0.92, hv)); }
       ${m.userData.hfGlow ? 'gl_FragColor.rgb += totalEmissiveRadiance * (1.0 - hfL0) * 0.85;' : ''}
       ${ground ? `float hfD = length(hfW.xz - hfL[0].xy); float hfR = hfL[0].z;
       gl_FragColor.rgb += vec3(0.10,0.42,1.0) * ((1.0-smoothstep(0.0, 1.2, abs(hfD - hfR))) * 0.32 + (1.0-smoothstep(0.0, hfR, hfD)) * 0.05) * (1.0 - hfDay*0.7);` : ''}`);
@@ -54,6 +56,11 @@ function patch(m, ground) {
   return m;
 }
 setPatch((m) => patch(m));
+// fog of war texture for Conquest (72 x 72 cells: 0 unexplored, 128 explored, 255 in sight)
+const fogTex = new THREE.DataTexture(new Uint8Array(72 * 72).fill(255), 72, 72, THREE.RedFormat, THREE.UnsignedByteType); fogTex.magFilter = fogTex.minFilter = THREE.LinearFilter; fogTex.needsUpdate = true; HFU.hfVis.value = fogTex;
+let fogGrid = null;
+export function cqFog(grid) { fogGrid = grid; if (grid) { fogTex.image.data.set(grid); fogTex.needsUpdate = true; } }
+const fogAt = (x, z) => { if (!fogGrid) return 255; const c = Math.max(0, Math.min(71, Math.floor(x + 36))), d = Math.max(0, Math.min(71, Math.floor(z + 36))); return fogGrid[d * 72 + c]; };
 const lam = (c) => patch(new THREE.MeshLambertMaterial({ color: c }));
 const basic = (c, op = 1, add) => new THREE.MeshBasicMaterial({ color: c, transparent: op < 1 || !!add, opacity: op, depthWrite: !add && op >= 1, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, toneMapped: false });
 
@@ -770,12 +777,12 @@ export async function enterConquest(S, champs) {
     L.forEach((n, i) => { g.set(i, n.x + ((n.id * 13) % 7 - 3) * 0.04, 0, n.z + ((n.id * 17) % 7 - 3) * 0.04, 0.85 + (n.id % 5) * 0.08, n.id * 2.39); treeIdx.set(n.id, [v, i]); }); g.done(); return g; });
   const nodeObjs = new Map(), rocks = ['Rock_Medium_1', 'Rock_Medium_2', 'Rock_Medium_3'];
   for (const n of S.nodes) { if (n.k === 'tree') continue; const o = new THREE.Group();
-    if (n.k === 'berry') { const lm = patch(new THREE.MeshLambertMaterial({ color: '#3d8a36' })), lm2 = patch(new THREE.MeshLambertMaterial({ color: '#2f7230' })), bm = basic('#ff3b5c');
+    if (n.k === 'berry') { const lm = patch(new THREE.MeshLambertMaterial({ color: '#3d8a36' })), lm2 = patch(new THREE.MeshLambertMaterial({ color: '#2f7230' })), bm = patch(new THREE.MeshLambertMaterial({ color: '#ff3b5c', emissive: '#5a0c1c' }));
       for (let i = 0; i < 5; i++) { const a = i * 1.26 + n.id, r = i ? 0.32 : 0, d = new THREE.Mesh(G.sph, i % 2 ? lm : lm2); d.scale.set(0.62, 0.5, 0.62).multiplyScalar(i ? 0.9 : 1.15); d.position.set(Math.cos(a) * r, 0.28 + (i ? 0 : 0.12), Math.sin(a) * r); o.add(d); }
       for (let i = 0; i < 9; i++) { const d = new THREE.Mesh(G.sph, bm); d.scale.setScalar(0.12); const a = i * 0.8 + n.id; d.position.set(Math.cos(a) * 0.42, 0.3 + (i % 3) * 0.12, Math.sin(a) * 0.42); o.add(d); } }
     else { const rm = patch(new THREE.MeshLambertMaterial({ color: n.k === 'gold' ? '#ffc93a' : '#b4b2bc', emissive: n.k === 'gold' ? '#4a3000' : '#000000', flatShading: true }));
       for (let i = 0; i < 4; i++) { const r = model(rocks[(i + n.id) % 3], 0.55 + (i === 0 ? 0.45 : 0.1 * i)); r.position.set(i ? Math.cos(i * 2.1) * 0.55 : 0, 0, i ? Math.sin(i * 2.1) * 0.55 : 0); r.rotation.y = i * 1.3; r.traverse(m => { if (m.isMesh) m.material = rm; }); o.add(r); }
-      if (n.k === 'gold') for (let i = 0; i < 3; i++) { const sp = new THREE.Mesh(G.sph, basic('#fff3a0')); sp.scale.setScalar(0.1); sp.position.set(Math.cos(i * 2 + 1) * 0.35, 0.75 + i * 0.1, Math.sin(i * 2 + 1) * 0.35); o.add(sp); } }
+      if (n.k === 'gold') for (let i = 0; i < 3; i++) { const sp = new THREE.Mesh(G.sph, patch(new THREE.MeshLambertMaterial({ color: '#fff3a0', emissive: '#806a20' }))); sp.scale.setScalar(0.1); sp.position.set(Math.cos(i * 2 + 1) * 0.35, 0.75 + i * 0.1, Math.sin(i * 2 + 1) * 0.35); o.add(sp); } }
     o.position.set(n.x, 0, n.z); o.rotation.y = (n.id * 1.7) % TAU; o.traverse(m => { if (m.isMesh) m.castShadow = true; }); sc.add(o); nodeObjs.set(n.id, o); }
   { const rr = mulberry(S.seed || 7), pts = (k) => { const out = []; for (let i = 0; i < k; i++) out.push([(rr() - 0.5) * (N + 30), (rr() - 0.5) * (N + 30)]); return out; };
     for (const [name, k, h] of [['Flower_3_Group', 60, 0.35], ['Flower_2_Group', 50, 0.35]]) { const g = ig(name, k, { height: h, shadow: false }); if (!g) continue; pts(k).forEach(([x, z], i) => g.set(i, x, 0, z, 0.8 + rr() * 0.5, rr() * TAU)); g.done(); }
@@ -789,7 +796,7 @@ export async function enterConquest(S, champs) {
   R.mode = 'conquest';
 }
 export function exitConquest() {
-  if (!cq) return; for (const o of [particles, fxMesh, bars && bars.back, bars && bars.fill]) if (o) world.add(o); for (const o of ringPool) world.add(o.m);
+  if (!cq) return; for (const o of [particles, fxMesh, bars && bars.back, bars && bars.fill]) if (o) world.add(o); for (const o of ringPool) world.add(o.m); HFU.hfVisOn.value = 0; fogGrid = null;
   cq = null;
 }
 export function cqMark(x, z, atk) { if (cq) ring(x, z, 0.9, atk ? '#ff6a4a' : '#ffffff', 0.45); }
@@ -837,28 +844,28 @@ function cqUnitRig(u) {
 export function cqEvents(evs) {
   if (!cq) return; const S = cq.S;
   for (const e of evs) switch (e.t) {
-    case 'gone': { const ti = cq.treeIdx.get(e.id); if (ti && cq.trees[ti[0]]) { cq.trees[ti[0]].hide(ti[1]); cq.trees[ti[0]].done(); fx('dust', e.x || 0, 0.5, e.z || 0, 1.5); } const o = cq.nodeObjs.get(e.id); if (o) { cq.scene.remove(o); cq.nodeObjs.delete(e.id); } break; }
-    case 'shot': { const rock = e.k === 'rock', a = new THREE.Mesh(rock ? G.sph : G.cyl, rock ? cqM('#77757f') : basic('#fff2c0', 1, true)); if (rock) a.scale.setScalar(0.32); else a.scale.set(0.04, 0.5, 0.04); a.userData.rock = rock; cq.scene.add(a); cq.arrows.push({ o: a, x0: e.x, z0: e.z, y0: e.y || 1.1, x1: e.tx, z1: e.tz, t: 0, d: Math.max(0.15, Math.hypot(e.tx - e.x, e.tz - e.z) / 18) }); break; }
+    case 'gone': { const ti = cq.treeIdx.get(e.id); if (ti && cq.trees[ti[0]]) { cq.trees[ti[0]].hide(ti[1]); cq.trees[ti[0]].done(); if (fogAt(e.x || 0, e.z || 0) > 200) fx('dust', e.x || 0, 0.5, e.z || 0, 1.5); } const o = cq.nodeObjs.get(e.id); if (o) { cq.scene.remove(o); cq.nodeObjs.delete(e.id); } break; }
+    case 'shot': { if (fogAt(e.x, e.z) < 200 && fogAt(e.tx, e.tz) < 200) break; const rock = e.k === 'rock', a = new THREE.Mesh(rock ? G.sph : G.cyl, rock ? cqM('#77757f') : basic('#fff2c0', 1, true)); if (rock) a.scale.setScalar(0.32); else a.scale.set(0.04, 0.5, 0.04); a.userData.rock = rock; cq.scene.add(a); cq.arrows.push({ o: a, x0: e.x, z0: e.z, y0: e.y || 1.1, x1: e.tx, z1: e.tz, t: 0, d: Math.max(0.15, Math.hypot(e.tx - e.x, e.tz - e.z) / 18) }); break; }
     case 'swing': { const r = cq.units.get(e.id); if (r) r.once('slash', 0.45, 1.4); break; }
-    case 'hit': if (e.tk === 'u') { const u = S.units.find(o => o.id === e.id); if (u) spark(u.x, 0.9, u.z, '#ffffff', 0.8, 3); } break;
-    case 'boom': fx('dust', e.x, 0.5, e.z, 2.2); spark(e.x, 0.5, e.z, '#c8b090', 1.4, 10); break;
-    case 'age': { const tc = S.blds.find(b => b.side === e.side && b.k === 'tc'); if (tc) { ring(tc.x, tc.z, 6, CQ_TEAM[e.side], 1.2); fx('heal', tc.x, 2, tc.z, 4); } break; }
-    case 'die': fx('skull', e.x, 0.8, e.z, 1.2); spark(e.x, 0.6, e.z, e.side === 'a' ? CQ_TEAM.a : CQ_TEAM.b, 1.2, 8); break;
-    case 'fall': fx('boom_s', e.x, 1.2, e.z, 3); fx('dust', e.x, 0.6, e.z, 3.5); R.shake = 0.25; break;
-    case 'built': { const b = S.blds.find(o => o.id === e.id); if (b) { fx('dust', b.x, 0.5, b.z, 2.5); ring(b.x, b.z, 2.5, '#ffffff', 0.5); } break; }
-    case 'spawn': { const u = S.units.find(o => o.id === e.id); if (u) ring(u.x, u.z, 0.8, CQ_TEAM[u.side], 0.5); break; }
+    case 'hit': if (e.tk === 'u') { const u = S.units.find(o => o.id === e.id); if (u && fogAt(u.x, u.z) > 200) spark(u.x, 0.9, u.z, '#ffffff', 0.8, 3); } break;
+    case 'boom': if (fogAt(e.x, e.z) < 200) break; fx('dust', e.x, 0.5, e.z, 2.2); spark(e.x, 0.5, e.z, '#c8b090', 1.4, 10); break;
+    case 'age': { const tc = S.blds.find(b => b.side === e.side && b.k === 'tc'); if (tc && fogAt(tc.x, tc.z) > 200) { ring(tc.x, tc.z, 6, CQ_TEAM[e.side], 1.2); fx('heal', tc.x, 2, tc.z, 4); } break; }
+    case 'die': if (fogAt(e.x, e.z) < 200) break; fx('skull', e.x, 0.8, e.z, 1.2); spark(e.x, 0.6, e.z, e.side === 'a' ? CQ_TEAM.a : CQ_TEAM.b, 1.2, 8); break;
+    case 'fall': if (fogAt(e.x, e.z) < 200) break; fx('boom_s', e.x, 1.2, e.z, 3); fx('dust', e.x, 0.6, e.z, 3.5); R.shake = 0.25; break;
+    case 'built': { const b = S.blds.find(o => o.id === e.id); if (b && fogAt(b.x, b.z) > 200) { fx('dust', b.x, 0.5, b.z, 2.5); ring(b.x, b.z, 2.5, '#ffffff', 0.5); } break; }
+    case 'spawn': { const u = S.units.find(o => o.id === e.id); if (u && fogAt(u.x, u.z) > 200) ring(u.x, u.z, 0.8, CQ_TEAM[u.side], 0.5); break; }
   }
 }
 function renderConquest(dt) {
   const S = cq.S, c = R.cams.conquest, t = (lastT += dt);
-  HFU.hfN.value = 0; HFU.hfDay.value = 1; HFU.hfFog.value = 0; HFU.hfT.value = t; HFU.hfCam.value.set(1e4, 1e4);
+  HFU.hfN.value = 0; HFU.hfDay.value = 1; HFU.hfFog.value = 0; HFU.hfT.value = t; HFU.hfCam.value.set(1e4, 1e4); HFU.hfVisOn.value = fogGrid ? 1 : 0;
   // units
   const seen = new Set();
   for (const u of S.units) { let r = cq.units.get(u.id); if (!r) { r = cqUnitRig(u); if (!r) continue; cq.units.set(u.id, r); cq.scene.add(r.root);
       const ring0 = new THREE.Mesh(G.disc, basic(CQ_TEAM[u.side], 0.55, true)); ring0.rotation.x = 0; ring0.position.y = 0.04; ring0.scale.setScalar(u.k === 'champion' ? 0.7 : 0.42); r.root.add(ring0); r.team = ring0; }
     seen.add(u.id); if (r.px === undefined || Math.hypot(u.x - r.px, u.z - r.pz) > 3) { r.px = u.x; r.pz = u.z; r.pf = -u.face; }
     { const k = 1 - Math.exp(-dt * 16); r.px += (u.x - r.px) * k; r.pz += (u.z - r.pz) * k; let df = -u.face - r.pf; df = Math.atan2(Math.sin(df), Math.cos(df)); r.pf += df * (1 - Math.exp(-dt * 12)); }
-    r.root.position.set(r.px, 0, r.pz); r.root.rotation.y = r.pf;
+    r.root.position.set(r.px, 0, r.pz); r.root.rotation.y = r.pf; r.root.visible = u.side === 'a' || fogAt(u.x, u.z) > 200;
     if (u.k === 'villager') r.carry(!!(u.carry && u.carry.n > 3));
     r.state(u.moving ? 'walk' : u.work ? 'chop' : 'idle'); r.update(dt * (u.moving ? 1.2 : 1));
     if (r.team) r.team.material.opacity = cq.sel.includes(u.id) ? 1 : 0.45; }
@@ -870,14 +877,14 @@ function renderConquest(dt) {
       if (b.k === 'wall') g.add(wallModel(b.side, want !== 'done')); else if (want === 'done') g.add(cqBldModel(b)); else { const sf = model('scaffolding', 1.2 + D * 0.3); sf.scale.multiplyScalar(D / 2.2); g.add(sf); }
       const pad = new THREE.Mesh(G.disc, basic(CQ_TEAM[b.side], 0.35, true)); pad.scale.setScalar(D * 0.72); pad.position.y = 0.03; g.add(pad); g.userData.pad = pad;
       g.position.set(b.x, 0, b.z); cq.scene.add(g); o = { g, state: want }; cq.blds.set(b.id, o); }
-    bseen.add(b.id); o.g.userData.pad.material.opacity = cq.selB === b.id ? 0.9 : 0.3; }
+    bseen.add(b.id); o.g.visible = b.side === 'a' || fogAt(b.x, b.z) >= 100; o.g.userData.pad.material.opacity = cq.selB === b.id ? 0.9 : 0.3; }
   for (const [id, o] of cq.blds) if (!bseen.has(id)) { cq.scene.remove(o.g); cq.blds.delete(id); }
   // arrows in flight
   for (let i = cq.arrows.length - 1; i >= 0; i--) { const a = cq.arrows[i]; a.t += dt; const k = Math.min(1, a.t / a.d); a.o.position.set(a.x0 + (a.x1 - a.x0) * k, a.y0 + (1 - a.y0) * k + Math.sin(k * Math.PI) * (a.o.userData.rock ? 3.2 : 0.8), a.z0 + (a.z1 - a.z0) * k); a.o.rotation.set(Math.PI / 2, 0, -Math.atan2(a.z1 - a.z0, a.x1 - a.x0) + Math.PI / 2); if (k >= 1) { cq.scene.remove(a.o); cq.arrows.splice(i, 1); } }
   // bars: green for yours, yellow on black for the enemy
   bars.n = 0;
-  for (const u of S.units) if (u.hp < u.max || cq.sel.includes(u.id)) { const r = cq.units.get(u.id); bar(r ? r.px : u.x, u.k === 'champion' ? 2.1 : 1.6, r ? r.pz : u.z, u.k === 'champion' ? 1 : 0.7, u.hp / u.max, u.side === 'a' ? '#4cd964' : '#ffd23a'); }
-  for (const b of S.blds) if (b.hp < b.max || cq.selB === b.id) bar(b.x, CQ_SIZE[b.k] * 0.9 + 1.4, b.z, CQ_SIZE[b.k] * 0.6, b.hp / b.max, b.side === 'a' ? '#4cd964' : '#ffd23a');
+  for (const u of S.units) if ((u.hp < u.max || cq.sel.includes(u.id)) && (u.side === 'a' || fogAt(u.x, u.z) > 200)) { const r = cq.units.get(u.id); bar(r ? r.px : u.x, u.k === 'champion' ? 2.1 : 1.6, r ? r.pz : u.z, u.k === 'champion' ? 1 : 0.7, u.hp / u.max, u.side === 'a' ? '#4cd964' : '#ffd23a'); }
+  for (const b of S.blds) if ((b.hp < b.max || cq.selB === b.id) && (b.side === 'a' || fogAt(b.x, b.z) > 200)) bar(b.x, CQ_SIZE[b.k] * 0.9 + 1.4, b.z, CQ_SIZE[b.k] * 0.6, b.hp / b.max, b.side === 'a' ? '#4cd964' : '#ffd23a');
   bars.back.count = bars.fill.count = Math.min(260, bars.n); bars.back.instanceMatrix.needsUpdate = bars.fill.instanceMatrix.needsUpdate = true;
   if (bars.back.instanceColor) bars.back.instanceColor.needsUpdate = true; if (bars.fill.instanceColor) bars.fill.instanceColor.needsUpdate = true;
   stepParticles(dt); stepFx(dt); stepRings(dt);

@@ -68,7 +68,7 @@ const app = {
     openCq(S, { diff, champ });
   },
   resumeConquest() { try { const o = JSON.parse(localStorage.getItem(CQ_KEY)); openCq(Cq.deserialize(o.S), o.meta); } catch (e) { UI.toast('That save could not be loaded'); try { localStorage.removeItem(CQ_KEY); } catch (e2) { /* */ } } },
-  leaveConquest(keep) { if (keep && CQ.S && !CQ.S.over) saveCq(); else try { localStorage.removeItem(CQ_KEY); } catch (e) { /* */ } R.exitConquest(); CQ.S = null; mode = 'home'; R.setState(demo, 'home'); UI.show('home'); },
+  leaveConquest(keep) { R.cqFog(null); UI.cqFogSet(null); if (keep && CQ.S && !CQ.S.over) saveCq(); else try { localStorage.removeItem(CQ_KEY); } catch (e) { /* */ } R.exitConquest(); CQ.S = null; mode = 'home'; R.setState(demo, 'home'); UI.show('home'); },
   cqSurrender() { const S = CQ.S; if (!S) return; S.over = true; S.win = 'b'; endCq(); },
 
   isle: () => isle,
@@ -286,12 +286,23 @@ function keyMove() {
 }
 
 // ---------------------------------------------------------------- Conquest loop helpers
+// fog of war for your side: 0 unexplored, 128 explored, 255 in sight; explored cells are kept in the save (S.fog)
+const FOG = { grid: new Uint8Array(72 * 72), t: 0 };
+function fogLoad(S) { FOG.grid.fill(0); if (typeof S.fog === 'string' && S.fog.length === 72 * 72) for (let i = 0; i < FOG.grid.length; i++) if (S.fog.charCodeAt(i) === 49) FOG.grid[i] = 128; fogUpdate(S); }
+function fogUpdate(S) { const g = FOG.grid; for (let i = 0; i < g.length; i++) if (g[i] === 255) g[i] = 128;
+  const mark = (x, z, r) => { const c0 = Math.floor(x + 36), d0 = Math.floor(z + 36), rr = Math.ceil(r); for (let d = d0 - rr; d <= d0 + rr; d++) { if (d < 0 || d > 71) continue; for (let c = c0 - rr; c <= c0 + rr; c++) { if (c < 0 || c > 71) continue; const dx = c + 0.5 - (x + 36), dz = d + 0.5 - (z + 36); if (dx * dx + dz * dz <= r * r) g[d * 72 + c] = 255; } } };
+  for (const u of S.units) if (u.side === 'a') mark(u.x, u.z, (Cq.CQ.U[u.k].sight || 5) + 0.5);
+  for (const b of S.blds) if (b.side === 'a') mark(b.x, b.z, (b.done ? Cq.CQ.B[b.k].sight || 4 : 2) + Cq.CQ.B[b.k].size / 2);
+  R.cqFog(g); }
+const fogAt = (x, z) => FOG.grid[Math.max(0, Math.min(71, Math.floor(z + 36))) * 72 + Math.max(0, Math.min(71, Math.floor(x + 36)))];
+const fogStr = () => Array.from(FOG.grid, v => (v ? '1' : '0')).join('');
 const CQ_KEY = 'hollowfire.cq.v1', CQ = { S: null, speed: 1, paused: false, acc: 0, ai: 0, meta: null, ended: false };
-function saveCq() { if (!CQ.S || CQ.S.over) return; try { localStorage.setItem(CQ_KEY, JSON.stringify({ meta: CQ.meta, S: Cq.serialize(CQ.S) })); } catch (e) { /* full */ } }
+function saveCq() { if (!CQ.S || CQ.S.over) return; CQ.S.fog = fogStr(); try { localStorage.setItem(CQ_KEY, JSON.stringify({ meta: CQ.meta, S: Cq.serialize(CQ.S) })); } catch (e) { /* full */ } }
 async function openCq(S, m) {
   CQ.S = S; CQ.meta = m; CQ.speed = 1; CQ.paused = false; CQ.acc = 0; CQ.ai = 0; CQ.ended = false; app.busy = true; UI.toast('Marching to the valley…', 2500);
   const champs = S.units.filter(u => u.k === 'champion').map(u => u.hero);
   try { await R.enterConquest(S, champs); } catch (e) { app.busy = false; UI.toast('Could not load the map'); console.error(e); return; }
+  fogLoad(S); UI.cqFogSet({ at: fogAt });
   app.busy = false; mode = 'conquest'; const tc = S.blds.find(b => b.side === 'a' && b.k === 'tc'); R.cqFocus(tc.x + 2, tc.z - 3); UI.cqStart(); sfx.start ? sfx.start() : sfx.tap();
 }
 function endCq() {
@@ -306,6 +317,7 @@ function cqFrame(dt) {
     while (CQ.acc >= 0.1 && n < 8) { Cq.step(S, 0.1); CQ.ai += 0.1; if (CQ.ai >= 1) { CQ.ai = 0; aiTick(S, 'b'); } CQ.acc -= 0.1; n++; }
     if (n >= 8) CQ.acc = 0;
   }
+  FOG.t -= dt; if (FOG.t <= 0) { FOG.t = 0.2; fogUpdate(S); }
   if (S.ev.length) { const evs = S.ev.splice(0); R.cqEvents(evs); for (const e of evs) cqHandle(e); }
   UI.cqHud(dt);
   if (S.over && !CQ.ended) endCq();
@@ -318,14 +330,13 @@ function cqHandle(e) {
     case 'built': { const b = Cq.bldById(S, e.id); if (b && b.side === 'a') { UI.cqMsg(`${B[b.k].name} finished`); sfx.build(); } break; }
     case 'spawn': if (e.side === 'a') { sfx.skill(); if (e.k !== 'villager') UI.cqMsg(`${U[e.k].name} ready`); } break;
     case 'drop': if (e.side === 'a') { const u = Cq.unitById(S, e.id); if (u && near(u.x, u.z)) sfx.wood(); } break;
-    case 'wave': { sfx.horn(); const army = S.units.filter(u => u.side === e.side && Cq.CQ.U[u.k].mil); const x = army.reduce((s, u) => s + u.x, 0) / Math.max(1, army.length), z = army.reduce((s, u) => s + u.z, 0) / Math.max(1, army.length);
-      if (e.side === 'b') UI.cqAlert(x, z, 'The enemy army is marching on you!'); break; }
+    case 'wave': if (e.side === 'b') { sfx.horn(); UI.cqMsg('The enemy army is on the march!'); } break;
     case 'age': if (e.side === 'a') { sfx.win(); UI.cqMsg(`You reached the ${Cq.CQ.AGES[e.age]}!`); } else UI.cqMsg(`The enemy reached the ${Cq.CQ.AGES[e.age]}`); break;
     case 'research': if (e.side === 'a') { sfx.skill(); UI.cqMsg(`${Cq.CQ.R[e.k].name} done`); } break;
-    case 'boom': if (near(e.x, e.z)) sfx.boom(); break;
-    case 'shot': if (near(e.x, e.z)) sfx.arrow(); break;
-    case 'swing': { const u = Cq.unitById(S, e.id); if (u && near(u.x, u.z)) sfx.hit(); break; }
-    case 'die': if (near(e.x, e.z)) sfx.die(); break;
+    case 'boom': if (near(e.x, e.z) && fogAt(e.x, e.z) > 200) sfx.boom(); break;
+    case 'shot': if (near(e.x, e.z) && (fogAt(e.x, e.z) > 200 || fogAt(e.tx, e.tz) > 200)) sfx.arrow(); break;
+    case 'swing': { const u = Cq.unitById(S, e.id); if (u && near(u.x, u.z) && fogAt(u.x, u.z) > 200) sfx.hit(); break; }
+    case 'die': if (near(e.x, e.z) && fogAt(e.x, e.z) > 200) sfx.die(); break;
     case 'fall': sfx.ruin(); UI.cqMsg(e.side === 'a' ? `Your ${B[e.k].name} was destroyed` : `Enemy ${B[e.k].name} destroyed`); if (e.side === 'a') UI.cqAlert(e.x, e.z); break;
     case 'hit': if (e.side === 'a' && S.t - (cqSaid.hurt || -99) > 15) { const o = e.tk === 'b' ? Cq.bldById(S, e.id) : Cq.unitById(S, e.id); if (!o) break;
       // soldiers fighting in the field don't count, only the town: buildings, villagers, or anything near your Town Center
@@ -392,4 +403,4 @@ setInterval(() => {
   if (['world', 'home', 'village'].includes(UI.screen())) UI.refreshHome();
   if (mode === 'world') R.worldSync(meta);
 }, 1000);
-window.__hf = { get S() { return S; }, get CQ() { return CQ; }, Cq, meta, app, R, Sim, M, UI, VERSION, setSpeed(v) { speed = v; }, get mode() { return mode; } };
+window.__hf = { get S() { return S; }, get CQ() { return CQ; }, Cq, aiTick, meta, app, R, Sim, M, UI, VERSION, setSpeed(v) { speed = v; }, get mode() { return mode; } };

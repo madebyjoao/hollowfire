@@ -306,7 +306,7 @@ function expPicker(mid, sel) {
   $('#hf-exgo').onclick = () => { if (!ready) { app.sfx.deny(); toast(`Pick ${mis.n} hero${mis.n > 1 ? 'es' : ''}`); return; } if (!M.expSend(m, mid, sel)) { app.sfx.deny(); return; } app.sfx.ok ? app.sfx.ok() : app.sfx.tap(); app.saveMeta(); $('#hf-mexpp').classList.remove('on'); expeditions(); if (cur === 'heroes') heroes(); };
 }
 // ---------- Conquest (v0.15) ----------
-let cqDiff = 'normal', cqChamp = null, cqSel = { u: [], b: null }, cqPlace = null, cqHudT = 0;
+let cqDiff = null, cqChamp = null, cqSel = { u: [], b: null }, cqPlace = null, cqHudT = 0;
 const CQI = { wood: 'wood', food: 'food', stone: 'stone', gold: 'gold' };
 const cqCost = (c) => Object.entries(c).map(([k, n]) => `<span class="c">${I(CQI[k])}${n}</span>`).join('');
 const CQ_BI = { house: 'v_longhouse', farm: 'v_farm', lumber: 'v_lumber', mine: 'v_quarry', barracks: 'v_barracks', range: 'v_warhall', tower: 'v_tower', tc: 'v_keep', smith: 'v_forge', wall: 'v_wall', workshop: 'v_workshop' }, CQ_UI = { villager: 'i_wood', spear: 'i_tr_spear', archer: 'i_tr_archer', knight: 'i_tr_knight', ram: 'v_workshop', catapult: 'i_stone' };
@@ -314,6 +314,7 @@ const CQ_DESC = { house: '+5 population', farm: 'Endless food for one villager',
 function conquestPanel() {
   const m = app.meta, C = M.cqState(m), save = app.cqSave && app.cqSave(), team = m.team.filter(id => m.heroes[id]);
   if (!cqChamp || !m.heroes[cqChamp]) cqChamp = team[0] || Object.keys(m.heroes)[0];
+  if (!cqDiff) cqDiff = C.wins.easy ? 'normal' : 'easy';
   $('#hf-chaps').style.display = 'none';
   const el = $('#hf-mapv'); el.className = 'map'; const ch = M.cqChampion(m, cqChamp), R = M.CQ_REWARD[cqDiff];
   el.innerHTML = `<div class="P" style="position:absolute;inset:6px;padding:8px 12px;display:flex;gap:12px;background:rgba(20,14,40,.9)">
@@ -393,15 +394,19 @@ function cqMiniLayer(S) { const c = MM.layer || (MM.layer = document.createEleme
   for (const n of S.nodes) if (n.k === 'tree') { const [x, y] = mmXY(n.x, n.z); g.fillRect(x - k * 0.6, y - k * 0.6, k * 1.2, k * 1.2); }
   for (const n of S.nodes) if (n.k !== 'tree') { const [x, y] = mmXY(n.x, n.z); g.fillStyle = n.k === 'berry' ? '#ff5a8a' : n.k === 'gold' ? '#fff0a0' : '#d0d0d8'; g.beginPath(); g.arc(x, y, n.k === 'berry' ? k * 0.7 : k * 1.3, 0, 7); g.fill(); } }
 function cqMini(dt) { const S = cqS(), cv = $('#hf-cqmini'); if (!S || !cv) return; MM.t -= dt; if (MM.t <= 0 || !MM.layer) { MM.t = 4; cqMiniLayer(S); }
-  const g = cv.getContext('2d'), k = MM.S / MM.N, vis = S.vis;   // vis: fog of war (step 3), null = everything visible
+  const g = cv.getContext('2d'), k = MM.S / MM.N;
   g.drawImage(MM.layer, 0, 0);
-  if (vis) cqFogDraw(g, S);
-  for (const b of S.blds) { if (b.side === 'b' && vis && !b.seen) continue; const [x, y] = mmXY(b.x, b.z), w = (CQ.B[b.k].size || 2) * k + 2; g.fillStyle = '#000'; g.fillRect(x - w / 2 - 1.5, y - w / 2 - 1.5, w + 3, w + 3); g.fillStyle = b.side === 'a' ? '#5aa8ff' : '#ffcf3a'; g.fillRect(x - w / 2, y - w / 2, w, w); }
-  for (const u of S.units) { if (u.side === 'b' && vis && !cqSeen(S, u.x, u.z)) continue; const [x, y] = mmXY(u.x, u.z), r = u.k === 'champion' ? 5 : 3.2; g.fillStyle = '#000'; g.beginPath(); g.arc(x, y, r + 1.5, 0, 7); g.fill(); g.fillStyle = u.side === 'a' ? '#5aa8ff' : '#ffcf3a'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+  if (cqFogF) cqFogDraw(g);
+  for (const b of S.blds) { if (b.side === 'b' && !cqExp(b.x, b.z)) continue; const [x, y] = mmXY(b.x, b.z), w = (CQ.B[b.k].size || 2) * k + 2; g.fillStyle = '#000'; g.fillRect(x - w / 2 - 1.5, y - w / 2 - 1.5, w + 3, w + 3); g.fillStyle = b.side === 'a' ? '#5aa8ff' : '#ffcf3a'; g.fillRect(x - w / 2, y - w / 2, w, w); }
+  for (const u of S.units) { if (u.side === 'b' && !cqVis(u.x, u.z)) continue; const [x, y] = mmXY(u.x, u.z), r = u.k === 'champion' ? 5 : 3.2; g.fillStyle = '#000'; g.beginPath(); g.arc(x, y, r + 1.5, 0, 7); g.fill(); g.fillStyle = u.side === 'a' ? '#5aa8ff' : '#ffcf3a'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
   const v = app.cqRender.view(); if (v.length === 4) { g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.beginPath(); v.forEach((p, i) => { const [x, y] = mmXY(Math.max(-40, Math.min(40, p.x)), Math.max(-40, Math.min(40, p.z))); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); g.stroke(); }
   MM.pings = MM.pings.filter(p => { p.t -= dt; const [x, y] = mmXY(p.x, p.z), a = (p.t % 0.8) / 0.8; g.strokeStyle = '#fff'; g.lineWidth = 4; g.beginPath(); g.arc(x, y, 6 + (1 - a) * 16, 0, 7); g.stroke(); g.strokeStyle = '#ff4a3a'; g.lineWidth = 2.5; g.stroke(); return p.t > 0; }); }
-let cqFogDraw = () => {}, cqSeen = () => true;
-export function cqFogHooks(draw, seen) { cqFogDraw = draw; cqSeen = seen; }
+let cqFogF = null; const fogImg = { c: null };
+export function cqFogSet(f) { cqFogF = f; }
+const cqVis = (x, z) => !cqFogF || cqFogF.at(x, z) > 200, cqExp = (x, z) => !cqFogF || cqFogF.at(x, z) >= 100;
+function cqFogDraw(g) { const c = fogImg.c || (fogImg.c = document.createElement('canvas')); c.width = c.height = 72; const x = c.getContext('2d'), im = x.createImageData(72, 72);
+  for (let d = 0; d < 72; d++) for (let cc = 0; cc < 72; cc++) { const v = cqFogF.at(cc - 35.5, d - 35.5), i = (d * 72 + cc) * 4; im.data[i + 3] = v > 200 ? 0 : v >= 100 ? 110 : 235; }
+  x.putImageData(im, 0, 0); g.imageSmoothingEnabled = true; g.drawImage(c, 0, 0, MM.S, MM.S); }
 // ---- attack alert: a pulsing button that jumps to the fight, plus a ping on the minimap
 let cqAlertAt = null, cqAlertT = 0;
 export function cqAlert(x, z, text) { cqAlertAt = { x, z }; cqAlertT = 10; MM.pings.push({ x, z, t: 4 }); const b = $('#hf-cqalert'); b.classList.add('on'); b.onclick = () => { app.sfx.tap(); app.cqRender.focus(cqAlertAt.x, cqAlertAt.z); b.classList.remove('on'); }; if (text) cqMsg(text); }
@@ -435,11 +440,12 @@ export function cqTap(p) {
   const S = cqS(); if (!S || S.over) return;
   if (cqPlace && cqPlace.k === 'wall') { const q = Cq.snap('wall', p.x, p.z); if (!cqPlace.a) cqPlace.a = q; else cqPlace.b = q; cqPlaceWall(S); app.sfx.tap(); cqPanel(); return; }
   if (cqPlace) { const q = Cq.snap(cqPlace.k, p.x, p.z); cqPlace.x = q.x; cqPlace.z = q.z; cqPlace.ok = Cq.canPlace(S, cqPlace.k, q.x, q.z); app.cqRender.ghost({ k: cqPlace.k, x: q.x, z: q.z, ok: cqPlace.ok, size: CQ.B[cqPlace.k].size }); cqPanel(); return; }
-  const th = Cq.thingAt(S, p.x, p.z, 'a');
+  let th = Cq.thingAt(S, p.x, p.z, 'a'); let hidden = false; if (th && th.o.side === 'b' && (th.k === 'u' ? !cqVis(th.o.x, th.o.z) : !cqExp(th.o.x, th.o.z))) { th = null; hidden = true; }
   if (th && th.k === 'u' && th.o.side === 'a') { const id = th.o.id; if (cqSel.u.length === 1 && cqSel.u[0] === id) { const all = S.units.filter(u => u.side === 'a' && u.k === th.o.k && Math.hypot(u.x - th.o.x, u.z - th.o.z) < 12).map(u => u.id); cqSel = { u: all, b: null }; } else cqSel = { u: [id], b: null }; app.sfx.tap(); R_cqSelect(); cqPanel(); return; }
   // your own building: villagers build it or farm it; otherwise the tap selects the building
   if (cqSel.u.length && th && th.k === 'b' && th.o.side === 'a') { const hasV = cqSel.u.some(id => cqUnit(id)?.k === 'villager'), b = th.o;
     if (!(hasV && (!b.done || (CQ.B[b.k].farm)))) { cqSel = { u: [], b: b.id }; app.sfx.tap(); R_cqSelect(); cqPanel(); return; } }
+  if (cqSel.u.length && hidden) { Cq.cmdMove(S, cqSel.u, p.x, p.z, true); app.cqRender.mark(p.x, p.z, false); app.sfx.tap(); return; }
   if (cqSel.u.length) { const r = Cq.smart(S, 'a', cqSel.u, p.x, p.z); app.cqRender.mark(p.x, p.z, r === 'attack'); app.sfx.tap(); if (r !== 'move') cqPanel(); return; }
   if (th && th.k === 'b' && th.o.side === 'a') { cqSel = { u: [], b: th.o.id }; app.sfx.tap(); R_cqSelect(); cqPanel(); return; }
   if (cqSel.b) { const b = S.blds.find(x => x.id === cqSel.b); if (b && CQ.B[b.k].trains) { const n = th && th.k === 'n' ? th.o : null; b.rally = { x: p.x, z: p.z, nid: n ? n.id : null }; app.cqRender.mark(p.x, p.z, false); app.sfx.tap(); return; } }

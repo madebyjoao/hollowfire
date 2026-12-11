@@ -44,9 +44,9 @@ export const CQ = {
   },
   BLD_DMG: { villager: 1, spear: 0.9, archer: 0.35, knight: 1.2, champion: 2, ram: 3, catapult: 2.5 },   // damage against buildings
   DIFF: {
-    easy:   { gather: 0.75, vill: 14, first: 480, every: 200, wave: 4, champ: 10, name: 'Easy', age2: 420, age3: 0, upLv: 1, siege: 0 },
-    normal: { gather: 1.0, vill: 22, first: 360, every: 160, wave: 6, champ: 30, name: 'Normal', age2: 300, age3: 600, upLv: 2, siege: 2 },
-    hard:   { gather: 1.2, vill: 28, first: 300, every: 140, wave: 8, champ: 50, name: 'Hard', age2: 270, age3: 540, upLv: 3, siege: 3 },
+    easy:   { gather: 0.75, vill: 14, first: 480, every: 200, wave: 4, champ: 10, name: 'Easy', age2: 420, age3: 0, upLv: 1, siege: 0, smart: true, raid: 0, counter: false },
+    normal: { gather: 1.0, vill: 22, first: 360, every: 160, wave: 6, champ: 30, name: 'Normal', age2: 300, age3: 600, upLv: 2, siege: 2, smart: true, raid: 200, counter: true },
+    hard:   { gather: 1.2, vill: 28, first: 300, every: 140, wave: 8, champ: 50, name: 'Hard', age2: 270, age3: 540, upLv: 3, siege: 3, smart: true, raid: 140, counter: true },
   },
 };
 const U = CQ.U, B = CQ.B, N = CQ.N, H = N / 2;
@@ -231,7 +231,7 @@ function enemyNear(S, u, r) {
   return best;
 }
 function hurt(S, o, tk, dmg, by) {
-  if (o.hp <= 0) return; if (tk === 'u' && U[o.k].mil) dmg *= 1 - 0.12 * upOf(S, o.side).arm; o.hp -= dmg; o.hitT = 0.15; S.ev.push({ t: 'hit', tk, id: o.id, side: o.side, n: Math.round(dmg) });
+  if (o.hp <= 0) return; if (tk === 'u' && U[o.k].mil) dmg *= 1 - 0.12 * upOf(S, o.side).arm; o.hp -= dmg; o.lastHit = S.t; o.hitT = 0.15; S.ev.push({ t: 'hit', tk, id: o.id, side: o.side, n: Math.round(dmg) });
   if (tk === 'u' && by && o.task === null && U[o.k].mil && !(U[o.k].onlyBld && by.tk === 'u')) setTask(S, o, { t: 'attack', tk: by.tk, tid: by.id });
   if (o.hp <= 0) { if (by) S.stats[by.side].kills++; S.stats[o.side].lost++; S.ev.push({ t: tk === 'u' ? 'die' : 'fall', id: o.id, x: o.x, z: o.z, k: o.k, side: o.side }); }
 }
@@ -346,6 +346,10 @@ export function step(S, dt) {
   S.t += dt;
   for (const u of S.units) if (u.hp > 0) stepUnit(S, u, dt);
   for (const b of S.blds) if (b.hp > 0) stepBld(S, b, dt);
+  // healing (v0.17): soldiers rest by their Town Center, a champion heals slowly anywhere, 6 s after the last hit
+  if (Math.floor(S.t * 2) !== Math.floor((S.t - dt) * 2)) for (const u of S.units) { if (u.hp <= 0 || u.hp >= u.max || S.t - (u.lastHit || -99) < 6 || U[u.k].siege) continue;
+    let k = u.k === 'champion' ? 0.006 : 0; if (U[u.k].mil || u.k === 'villager') { const tc = S.blds.find(b => b.side === u.side && b.k === 'tc' && b.done && dist(b.x, b.z, u.x, u.z) < 8); if (tc) k = Math.max(k, 0.012); }
+    if (k) u.hp = Math.min(u.max, u.hp + u.max * k * 0.5); }
   // keep units apart a little
   const us = S.units; for (let i = 0; i < us.length; i++) { const a = us[i]; if (a.hp <= 0) continue; for (let j = i + 1; j < us.length; j++) { const b = us[j]; if (b.hp <= 0) continue; const dx = b.x - a.x, dz = b.z - a.z, d2 = dx * dx + dz * dz; if (d2 > 0.36 || d2 < 1e-6) continue; const d = Math.sqrt(d2), p = (0.6 - d) * 0.5; const ax = dx / d * p, az = dz / d * p;
     if (!a.work || a.moving) { a.x -= ax; a.z -= az; } if (!b.work || b.moving) { b.x += ax; b.z += az; } } }
