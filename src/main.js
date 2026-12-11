@@ -59,11 +59,11 @@ const app = {
   cqPause(p) { CQ.paused = p; },
   startConquest(diff, champ) {
     const heroes = Object.keys(meta.heroes), pool = Object.keys(HEROES).filter(id => HEROES[id].rar !== 'R' && id !== champ);
-    const ai = pool[Math.floor(Math.random() * pool.length)], aiK = { easy: 1.3, normal: 1.8, hard: 2.4 }[diff];
-    const ca = M.cqChampion(meta, champ), cb = { id: ai, k: aiK, ranged: !['tank', 'melee'].includes(HEROES[ai].role) };
-    const S = Cq.newMatch({ diff, seed: (Math.random() * 1e9) | 0, champ: { a: ca, b: cb } });
+    const aiK = { easy: 1.3, normal: 1.8, hard: 1.8 }[diff], pick = () => pool.splice(Math.floor(Math.random() * pool.length), 1)[0], lord = (id) => ({ id, k: aiK, ranged: !['tank', 'melee'].includes(HEROES[id].role) });
+    const ca = M.cqChampion(meta, champ);
+    const S = Cq.newMatch({ diff, seed: (Math.random() * 1e9) | 0, champ: { a: ca, b: lord(pick()), c: lord(pick()) } });
     // first match: the guide runs and the enemy's first attack comes 2 minutes later
-    if (!M.cqState(meta).tut) { S.tut = true; S.ai.b.nextWave = Cq.CQ.DIFF[diff].first + 120; }
+    if (!M.cqState(meta).tut) { S.tut = true; for (const k of Cq.sidesOf(S)) if (k !== 'a') S.ai[k].nextWave = (S.ai[k].nextWave || Cq.CQ.DIFF[diff].first) + 120; }
     try { localStorage.removeItem(CQ_KEY); } catch (e) { /* blocked */ }
     openCq(S, { diff, champ });
   },
@@ -326,7 +326,7 @@ function cqFrame(dt) {
   const S = CQ.S; if (!S) return;
   if (!CQ.paused && !S.over && !app.busy) {
     CQ.acc += dt * CQ.speed; let n = 0;
-    while (CQ.acc >= 0.1 && n < 8) { Cq.step(S, 0.1); CQ.ai += 0.1; if (CQ.ai >= 1) { CQ.ai = 0; aiTick(S, 'b'); } CQ.acc -= 0.1; n++; }
+    while (CQ.acc >= 0.1 && n < 8) { Cq.step(S, 0.1); CQ.ai += 0.1; if (CQ.ai >= 1) { CQ.ai = 0; for (const k of Cq.sidesOf(S)) if (k !== 'a' && !(S.dead && S.dead[k])) aiTick(S, k); } CQ.acc -= 0.1; n++; }
     if (n >= 8) CQ.acc = 0;
   }
   FOG.t -= dt; if (FOG.t <= 0) { FOG.t = 0.2; fogUpdate(S); }
@@ -342,7 +342,8 @@ function cqHandle(e) {
     case 'built': { const b = Cq.bldById(S, e.id); if (b && b.side === 'a') { UI.cqMsg(`${B[b.k].name} finished`); sfx.build(); } break; }
     case 'spawn': if (e.side === 'a') { sfx.skill(); if (e.k !== 'villager') UI.cqMsg(`${U[e.k].name} ready`); } break;
     case 'drop': if (e.side === 'a') { const u = Cq.unitById(S, e.id); if (u && near(u.x, u.z)) { sfx.wood(); const p = R.toScreen(u.x, 1.7, u.z); UI.cqFloat(p.x, p.y, e.n, e.k); } } break;
-    case 'wave': if (e.side === 'b') { sfx.horn(); UI.cqMsg('The enemy army is on the march!'); } break;
+    case 'defeat': sfx.win(); UI.cqMsg('An enemy lord has fallen!'); break;
+    case 'wave': if (e.side !== 'a') { sfx.horn(); UI.cqMsg('The enemy army is on the march!'); } break;
     case 'age': if (e.side === 'a') { sfx.win(); UI.cqMsg(`You reached the ${Cq.CQ.AGES[e.age]}!`); } else UI.cqMsg(`The enemy reached the ${Cq.CQ.AGES[e.age]}`); break;
     case 'research': if (e.side === 'a') { sfx.skill(); UI.cqMsg(`${Cq.CQ.R[e.k].name} done`); } break;
     case 'boom': if (near(e.x, e.z) && fogAt(e.x, e.z) > 200) sfx.boom(); break;

@@ -46,7 +46,8 @@ export const CQ = {
   DIFF: {
     easy:   { gather: 0.75, vill: 14, first: 480, every: 200, wave: 4, champ: 10, name: 'Easy', age2: 420, age3: 0, upLv: 1, siege: 0, smart: true, raid: 0, counter: false },
     normal: { gather: 1.0, vill: 22, first: 360, every: 160, wave: 6, champ: 30, name: 'Normal', age2: 300, age3: 600, upLv: 2, siege: 2, smart: true, raid: 200, counter: true },
-    hard:   { gather: 1.2, vill: 28, first: 300, every: 140, wave: 8, champ: 50, name: 'Hard', age2: 270, age3: 540, upLv: 3, siege: 3, smart: true, raid: 140, counter: true },
+    // Hard (v0.17.2): two allied lords (sides b and c), each playing exactly like Normal; no bonus resources
+    hard:   { gather: 1.0, vill: 22, first: 390, every: 170, wave: 6, champ: 30, name: 'Hard', age2: 300, age3: 600, upLv: 2, siege: 2, smart: true, raid: 220, counter: true, lords: 2, stagger: 85 },
   },
 };
 const U = CQ.U, B = CQ.B, N = CQ.N, H = N / 2;
@@ -57,18 +58,27 @@ const cellOf = (v) => Math.max(0, Math.min(N - 1, Math.floor(v + H)));
 const idx = (cx, cz) => cz * N + cx;
 const cx2x = (c) => c - H + 0.5;
 export const BASE = { a: { x: -24, z: 24 }, b: { x: 24, z: -24 } };
+// with two lords: you in one corner, the lords in the two corners next to you; the far corner is free land
+export const BASE3 = { a: { x: -24, z: 24 }, b: { x: 24, z: 24 }, c: { x: -24, z: -24 } };
 export const other = (side) => (side === 'a' ? 'b' : 'a');
+// the lords (b, c) are one team against you (a)
+export const ally = (p, q) => p === q || (p !== 'a' && q !== 'a');
+export const baseOf = (S, side) => (S.base || BASE)[side];
+export const sidesOf = (S) => S.sides || ['a', 'b'];
 
 // ---------------------------------------------------------------- new match
 export function newMatch(o = {}) {
   const seed = (o.seed ?? (Math.random() * 1e9)) | 0, r = rngOf(seed);
-  const S = { v: 1, seed, rs: seed ^ 0x9e3779b9, t: 0, nid: 1, diff: o.diff || 'normal', over: false, win: null,
-    res: { a: { ...CQ.start }, b: { ...CQ.start } }, units: [], blds: [], nodes: [], blk: new Array(N * N).fill(0), ev: [], ai: {}, stats: { a: { kills: 0, lost: 0, gathered: 0 }, b: { kills: 0, lost: 0, gathered: 0 } } };
-  // mirrored map: everything placed at (x, z) is also placed at (-x, -z)
+  const diff = o.diff || 'normal', quad = (CQ.DIFF[diff].lords || 1) > 1, sides = quad ? ['a', 'b', 'c'] : ['a', 'b'], BS = quad ? BASE3 : BASE;
+  const per = (f) => Object.fromEntries(sides.map(k => [k, f(k)]));
+  const S = { v: 1, seed, rs: seed ^ 0x9e3779b9, t: 0, nid: 1, diff, over: false, win: null, sides, base: BS, dead: {},
+    res: per(() => ({ ...CQ.start })), units: [], blds: [], nodes: [], blk: new Array(N * N).fill(0), ev: [], ai: {}, stats: per(() => ({ kills: 0, lost: 0, gathered: 0 })) };
+  // mirrored map: everything placed at (x, z) is also placed at (-x, -z); with two lords at all four mirror images
   const free = (x, z, s = 1) => { for (let i = 0; i < s; i++) for (let j = 0; j < s; j++) { const c = cellOf(x + i), d = cellOf(z + j); if (S.blk[idx(c, d)]) return false; } return Math.abs(x) < H - 2 && Math.abs(z) < H - 2; };
-  const nearBase = (x, z, r0) => dist(x, z, BASE.a.x, BASE.a.z) < r0 || dist(x, z, BASE.b.x, BASE.b.z) < r0;
+  const corners = quad ? [[-24, 24], [24, 24], [-24, -24], [24, -24]] : [[BASE.a.x, BASE.a.z], [BASE.b.x, BASE.b.z]];
+  const nearBase = (x, z, r0) => corners.some(([cx, cz]) => dist(x, z, cx, cz) < r0);
   const addNode = (k, x, z) => { const s = k === 'stone' || k === 'gold' ? 2 : 1; if (!free(x, z, s)) return false; const n = { id: S.nid++, k, x: Math.floor(x) + s / 2, z: Math.floor(z) + s / 2, amt: CQ.RES[k].amt, s }; S.nodes.push(n); block(S, n.x, n.z, s, 1); return true; };
-  const pair = (k, x, z) => { const s = k === 'stone' || k === 'gold' ? 2 : 1; x = Math.floor(x); z = Math.floor(z); if (addNode(k, x, z)) addNode(k, -x - s, -z - s); };
+  const pair = (k, x, z) => { const s = k === 'stone' || k === 'gold' ? 2 : 1; x = Math.floor(x); z = Math.floor(z); if (addNode(k, x, z)) { addNode(k, -x - s, -z - s); if (quad) { addNode(k, -x - s, z); addNode(k, x, -z - s); } } };
   // bases: Town Center, 4 villagers and a champion each (placed below, after the map)
   // home resources near each base (player side, mirrored for the AI)
   const bx = BASE.a.x, bz = BASE.a.z;
@@ -77,17 +87,18 @@ export function newMatch(o = {}) {
   // a forest edge behind each base, then forests across the map from noise
   for (let i = -10; i < 12; i++) for (let w = 0; w < 3; w++) { const x = bx - 12 - w + Math.floor(r() * 2), z = bz + i; if (r() < 0.85) pair('tree', x, z); }
   for (let i = -8; i < 10; i++) for (let w = 0; w < 3; w++) { const x = bx + i, z = bz + 9 + w; if (r() < 0.85) pair('tree', x, z); }
-  const blobs = []; for (let i = 0; i < 9; i++) blobs.push({ x: (r() - 0.5) * (N - 14), z: (r() - 0.5) * (N - 14), rr: 2.5 + r() * 4 });
+  const blobs = []; for (let i = 0; i < (quad ? 5 : 9); i++) blobs.push({ x: (r() - 0.5) * (N - 14), z: (r() - 0.5) * (N - 14), rr: 2.5 + r() * 4 });
   for (const b of blobs) for (let x = Math.floor(b.x - b.rr); x <= b.x + b.rr; x++) for (let z = Math.floor(b.z - b.rr); z <= b.z + b.rr; z++) { if (dist(x, z, b.x, b.z) > b.rr * (0.8 + r() * 0.3) || nearBase(x, z, 14) || nearBase(-x, -z, 14)) continue; pair('tree', x, z); }
   // contested mines in the middle
   pair('gold', 3 + Math.floor(r() * 4), -1 - Math.floor(r() * 4)); pair('stone', -9 - Math.floor(r() * 4), -6 - Math.floor(r() * 4)); pair('gold', 13 + Math.floor(r() * 4), 6 + Math.floor(r() * 4));
   // trees scattered along the map edge
   for (let i = 0; i < 160; i++) { const a = r() * Math.PI * 2, d = H - 2 - r() * 3, x = Math.cos(a) * d, z = Math.sin(a) * d; if (!nearBase(x, z, 12)) pair('tree', x, z); }
-  for (const side of ['a', 'b']) {
-    const P = BASE[side], tc = addBld(S, side, 'tc', P.x, P.z, true);
+  for (const side of sides) {
+    const P = BS[side], tc = addBld(S, side, 'tc', P.x, P.z, true);
     for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + 0.4; addUnit(S, side, 'villager', P.x + Math.cos(a) * 3.6, P.z + Math.sin(a) * 3.6); }
-    const ch = o.champ && o.champ[side]; if (ch) { const u = addUnit(S, side, 'champion', P.x + (side === 'a' ? 4 : -4), P.z + (side === 'a' ? -4 : 4)); u.hero = ch.id; u.max = u.hp = Math.round(U.champion.hp * ch.k); u.dk = ch.k; u.rangeK = ch.ranged ? 1 : 0; }
-    S.ai[side] = { gather: side === 'b' ? CQ.DIFF[S.diff].gather : 1 };
+    const ch = o.champ && o.champ[side]; if (ch) { const u = addUnit(S, side, 'champion', P.x - Math.sign(P.x) * 4, P.z - Math.sign(P.z) * 4); u.hero = ch.id; u.max = u.hp = Math.round(U.champion.hp * ch.k); u.dk = ch.k; u.rangeK = ch.ranged ? 1 : 0; }
+    S.ai[side] = { gather: side !== 'a' ? CQ.DIFF[S.diff].gather : 1 };
+    if (side === 'c') S.ai.c.nextWave = CQ.DIFF[S.diff].first + (CQ.DIFF[S.diff].stagger || 0);   // the two lords take turns
   }
   return S;
 }
@@ -179,9 +190,9 @@ export function research(S, side, bid, k) {
   pay(S, side, CQ.R[k].cost); b.q.push(k); return true;
 }
 function finishResearch(S, side, k) {
-  S.done = S.done || { a: [], b: [] }; S.done[side].push(k);
-  if (k === 'age2' || k === 'age3') { S.age = S.age || { a: 1, b: 1 }; S.age[side] = k === 'age2' ? 2 : 3; S.ev.push({ t: 'age', side, age: S.age[side] }); return; }
-  S.up = S.up || { a: { atk: 0, arm: 0 }, b: { atk: 0, arm: 0 } }; S.up[side][k.slice(0, 3)] = +k[3]; S.ev.push({ t: 'research', side, k });
+  S.done = S.done || {}; (S.done[side] = S.done[side] || []).push(k);
+  if (k === 'age2' || k === 'age3') { S.age = S.age || {}; S.age[side] = k === 'age2' ? 2 : 3; S.ev.push({ t: 'age', side, age: S.age[side] }); return; }
+  S.up = S.up || {}; S.up[side] = S.up[side] || { atk: 0, arm: 0 }; S.up[side][k.slice(0, 3)] = +k[3]; S.ev.push({ t: 'research', side, k });
 }
 export function train(S, side, bid, k) {
   const b = bldById(S, bid); if (!b || b.side !== side || !b.done || !(B[b.k].trains || []).includes(k) || b.q.length >= 5 || !unlocked(S, side, k)) return false;
@@ -200,7 +211,7 @@ export function thingAt(S, x, z, side) {
 }
 export function smart(S, side, ids, x, z) {
   const th = thingAt(S, x, z, side), vills = ids.filter(id => (unitById(S, id) || {}).k === 'villager'), army = ids.filter(id => !vills.includes(id));
-  if (th && th.o.side && th.o.side !== side) { cmdAttack(S, ids, th.k, th.o.id); return 'attack'; }
+  if (th && th.o.side && !ally(th.o.side, side)) { cmdAttack(S, ids, th.k, th.o.id); return 'attack'; }
   if (th && th.k === 'n') { cmdGather(S, vills, th.o.id); if (army.length) cmdMove(S, army, x, z); return vills.length ? 'gather' : 'move'; }
   if (th && th.k === 'b' && th.o.side === side) {
     const b = th.o; if (vills.length && !b.done) { cmdBuild(S, vills, b.id); if (army.length) cmdMove(S, army, x, z); return 'build'; }
@@ -225,9 +236,9 @@ function goTo(S, u, x, z, reach, dt) {
 }
 function enemyNear(S, u, r) {
   let best = null, bd = 1e9;
-  if (!U[u.k].onlyBld) for (const o of S.units) { if (o.side === u.side || o.hp <= 0) continue; const d = dist(u.x, u.z, o.x, o.z); if (d < r && d < bd) { bd = d; best = { tk: 'u', o }; } }
+  if (!U[u.k].onlyBld) for (const o of S.units) { if (ally(o.side, u.side) || o.hp <= 0) continue; const d = dist(u.x, u.z, o.x, o.z); if (d < r && d < bd) { bd = d; best = { tk: 'u', o }; } }
   if (best) return best;
-  for (const b of S.blds) { if (b.side === u.side || b.hp <= 0) continue; const d = dist(u.x, u.z, b.x, b.z) - B[b.k].size / 2; if (d < r && d < bd) { bd = d; best = { tk: 'b', o: b }; } }
+  for (const b of S.blds) { if (ally(b.side, u.side) || b.hp <= 0) continue; const d = dist(u.x, u.z, b.x, b.z) - B[b.k].size / 2; if (d < r && d < bd) { bd = d; best = { tk: 'b', o: b }; } }
   return best;
 }
 function hurt(S, o, tk, dmg, by) {
@@ -247,8 +258,8 @@ function strike(S, u, tk, o) {
   const by = { side: u.side, tk: 'u', id: u.id };
   hurt(S, o, tk, dmg, by);
   if (D.splash) { // catapult: the others near the target take 60%
-    for (const e of S.units) if (e !== o && e.side !== u.side && e.hp > 0 && dist(e.x, e.z, o.x, o.z) < D.splash) hurt(S, e, 'u', D.dmg * 0.6 * (U[e.k].pierce || 1), by);
-    for (const b of S.blds) if (b !== o && b.side !== u.side && b.hp > 0 && dist(b.x, b.z, o.x, o.z) < D.splash + B[b.k].size / 2) hurt(S, b, 'b', D.dmg * 0.6 * CQ.BLD_DMG[u.k], by);
+    for (const e of S.units) if (e !== o && !ally(e.side, u.side) && e.hp > 0 && dist(e.x, e.z, o.x, o.z) < D.splash) hurt(S, e, 'u', D.dmg * 0.6 * (U[e.k].pierce || 1), by);
+    for (const b of S.blds) if (b !== o && !ally(b.side, u.side) && b.hp > 0 && dist(b.x, b.z, o.x, o.z) < D.splash + B[b.k].size / 2) hurt(S, b, 'b', D.dmg * 0.6 * CQ.BLD_DMG[u.k], by);
     S.ev.push({ t: 'boom', x: o.x, z: o.z }); }
 }
 function stepUnit(S, u, dt) {
@@ -325,7 +336,7 @@ function stepBld(S, b, dt) {
       else if (k === 'villager') autoJob(S, u);
     }
   }
-  if (D.arrows) { if (b.at > 0) b.at -= dt; if (b.at <= 0) { let best = null, bd = 1e9; for (const o of S.units) { if (o.side === b.side || o.hp <= 0) continue; const d = dist(o.x, o.z, b.x, b.z); if (d < D.arrows.range && d < bd) { bd = d; best = o; } }
+  if (D.arrows) { if (b.at > 0) b.at -= dt; if (b.at <= 0) { let best = null, bd = 1e9; for (const o of S.units) { if (ally(o.side, b.side) || o.hp <= 0) continue; const d = dist(o.x, o.z, b.x, b.z); if (d < D.arrows.range && d < bd) { bd = d; best = o; } }
     if (best) { b.at = D.arrows.cd; S.ev.push({ t: 'shot', from: b.id, x: b.x, z: b.z, tx: best.x, tz: best.z, y: 3 }); hurt(S, best, 'u', D.arrows.dmg * (U[best.k].pierce || 1), { side: b.side, tk: 'b', id: b.id }); } } }
 }
 // send a villager to a kind of work (food: a free farm or berries)
@@ -362,7 +373,13 @@ export function step(S, dt) {
   for (const b of S.blds) if (b.hp <= 0 && !b.gone) { b.gone = true; if (!B[b.k].walk) block(S, b.x, b.z, B[b.k].size, 0); for (const k of b.q) refund(S, b.side, itemOf(k).cost); }
   S.blds = S.blds.filter(b => !b.gone);
   S.units = S.units.filter(u => u.hp > 0);
-  for (const side of ['a', 'b']) if (!S.blds.some(b => b.side === side && b.k === 'tc')) { S.over = true; S.win = other(side); S.ev.push({ t: 'end', win: S.win }); }
+  // a side whose last Town Center falls is out: a lord's remaining army and buildings go with it (v0.17.2)
+  S.dead = S.dead || {};
+  for (const side of sidesOf(S)) { if (S.dead[side] || S.blds.some(b => b.side === side && b.k === 'tc')) continue;
+    if (side === 'a') { S.over = true; S.win = 'b'; S.ev.push({ t: 'end', win: 'b' }); return; }
+    S.dead[side] = true; S.units = S.units.filter(u => u.side !== side); for (const b of S.blds) if (b.side === side) block(S, b.x, b.z, B[b.k].size, 0); S.blds = S.blds.filter(b => b.side !== side);
+    S.ev.push({ t: 'defeat', side });
+    if (sidesOf(S).every(k => k === 'a' || S.dead[k])) { S.over = true; S.win = 'a'; S.ev.push({ t: 'end', win: 'a' }); return; } }
 }
 export function serialize(S) { const c = Object.assign({}, S); c.ev = []; return JSON.stringify(c); }
 export function deserialize(str) { const S = JSON.parse(str); S.ev = []; return S; }

@@ -758,7 +758,7 @@ const fxRoot = () => (cq ? cq.scene : world);
 const CQ_LOOK = { tc: ['castle', 4.4], house: ['home_A', 2.3], lumber: ['lumbermill', 2.7], mine: ['mine', 2.5], barracks: ['barracks', 3.0], range: ['archery', 2.7], tower: ['tower_A', 4.6], smith: ['blacksmith', 2.4], workshop: ['catapult', 3.6] };
 const CQ_UNIT = { villager: { h: 1.15 }, spear: { c: 'knight', h: 1.25, right: 'sword', left: 'shield' }, archer: { c: 'ranger', h: 1.2, left: 'bow' }, knight: { c: 'paladin_with_helmet', h: 1.45, right: 'sword2' } };
 const CQ_SIEGE = { ram: 1, catapult: 1 };
-export const CQ_TEAM = { a: '#5aa8ff', b: '#ffcf3a' };   // blue for you, gold for the enemy (colour-blind safe)
+export const CQ_TEAM = { a: '#5aa8ff', b: '#ffcf3a', c: '#ffcf3a' };   // blue for you, gold for the enemy (colour-blind safe)
 export async function enterConquest(S, champs) {
   await loadCore(); await loadWorldSkins();
   await Promise.all(['farmer_a', 'farmer_b', 'knight', 'ranger', 'paladin_with_helmet', ...champs.filter(Boolean).map(id => HERO_LOOK[id].c)].map(loadChar));
@@ -837,7 +837,7 @@ function cqBldModel(b) {
   if (b.k === 'wall') return wallModel(b.side, false);
   const D = cq.S && b, k = b.k;
   if (k === 'farm') return farmModel(3);
-  const L = CQ_LOOK[k]; return model(L[0], L[1], b.side === 'b' ? 'hex_gold' : null);
+  const L = CQ_LOOK[k]; return model(L[0], L[1], b.side !== 'a' ? 'hex_gold' : null);
 }
 function cqUnitRig(u) {
   if (CQ_SIEGE[u.k]) return siegeRig(u);
@@ -854,7 +854,7 @@ export function cqEvents(evs) {
     case 'hit': if (e.tk === 'u') { const u = S.units.find(o => o.id === e.id); if (u && fogAt(u.x, u.z) > 200) spark(u.x, 0.9, u.z, '#ffffff', 0.8, 3); } break;
     case 'boom': if (fogAt(e.x, e.z) < 200) break; fx('dust', e.x, 0.5, e.z, 2.2); spark(e.x, 0.5, e.z, '#c8b090', 1.4, 10); break;
     case 'age': { const tc = S.blds.find(b => b.side === e.side && b.k === 'tc'); if (tc && fogAt(tc.x, tc.z) > 200) { ring(tc.x, tc.z, 6, CQ_TEAM[e.side], 1.2); fx('heal', tc.x, 2, tc.z, 4); } break; }
-    case 'die': if (fogAt(e.x, e.z) < 200) break; fx('skull', e.x, 0.8, e.z, 1.2); spark(e.x, 0.6, e.z, e.side === 'a' ? CQ_TEAM.a : CQ_TEAM.b, 1.2, 8); break;
+    case 'die': if (fogAt(e.x, e.z) < 200) break; fx('skull', e.x, 0.8, e.z, 1.2); spark(e.x, 0.6, e.z, CQ_TEAM[e.side] || CQ_TEAM.b, 1.2, 8); break;
     case 'fall': if (fogAt(e.x, e.z) < 200) break; fx('boom_s', e.x, 1.2, e.z, 3); fx('dust', e.x, 0.6, e.z, 3.5); R.shake = 0.25; break;
     case 'built': { const b = S.blds.find(o => o.id === e.id); if (b && fogAt(b.x, b.z) > 200) { fx('dust', b.x, 0.5, b.z, 2.5); ring(b.x, b.z, 2.5, '#ffffff', 0.5); } break; }
     case 'spawn': { const u = S.units.find(o => o.id === e.id); if (u && fogAt(u.x, u.z) > 200) ring(u.x, u.z, 0.8, CQ_TEAM[u.side], 0.5); break; }
