@@ -792,6 +792,8 @@ export function exitConquest() {
   cq = null;
 }
 export function cqMark(x, z, atk) { if (cq) ring(x, z, 0.9, atk ? '#ff6a4a' : '#ffffff', 0.45); }
+// ground points under the 4 screen corners (for the minimap's view box)
+export function cqView() { const c = renderer.domElement.getBoundingClientRect(); return [[c.left, c.top], [c.right, c.top], [c.right, c.bottom], [c.left, c.bottom]].map(([x, y]) => pick(x, y)).filter(Boolean); }
 export function cqCenter() { const c = R.cams.conquest; return { x: c.x, z: c.z - 1.5 }; }
 export function cqFocus(x, z) { const c = R.cams.conquest; if (c) { c.x = x; c.z = z + 2; } }
 export function cqSelect(ids, bid) { if (cq) { cq.sel = ids || []; cq.selB = bid || null; } }
@@ -832,7 +834,9 @@ function renderConquest(dt) {
   const seen = new Set();
   for (const u of S.units) { let r = cq.units.get(u.id); if (!r) { r = cqUnitRig(u); if (!r) continue; cq.units.set(u.id, r); cq.scene.add(r.root);
       const ring0 = new THREE.Mesh(G.disc, basic(CQ_TEAM[u.side], 0.55, true)); ring0.rotation.x = 0; ring0.position.y = 0.04; ring0.scale.setScalar(u.k === 'champion' ? 0.7 : 0.42); r.root.add(ring0); r.team = ring0; }
-    seen.add(u.id); r.root.position.set(u.x, 0, u.z); r.root.rotation.y = -u.face;
+    seen.add(u.id); if (r.px === undefined || Math.hypot(u.x - r.px, u.z - r.pz) > 3) { r.px = u.x; r.pz = u.z; r.pf = -u.face; }
+    { const k = 1 - Math.exp(-dt * 16); r.px += (u.x - r.px) * k; r.pz += (u.z - r.pz) * k; let df = -u.face - r.pf; df = Math.atan2(Math.sin(df), Math.cos(df)); r.pf += df * (1 - Math.exp(-dt * 12)); }
+    r.root.position.set(r.px, 0, r.pz); r.root.rotation.y = r.pf;
     if (u.k === 'villager') r.carry(!!(u.carry && u.carry.n > 3));
     r.state(u.moving ? 'walk' : u.work ? 'chop' : 'idle'); r.update(dt * (u.moving ? 1.2 : 1));
     if (r.team) r.team.material.opacity = cq.sel.includes(u.id) ? 1 : 0.45; }
@@ -850,7 +854,7 @@ function renderConquest(dt) {
   for (let i = cq.arrows.length - 1; i >= 0; i--) { const a = cq.arrows[i]; a.t += dt; const k = Math.min(1, a.t / a.d); a.o.position.set(a.x0 + (a.x1 - a.x0) * k, a.y0 + (1 - a.y0) * k + Math.sin(k * Math.PI) * 0.8, a.z0 + (a.z1 - a.z0) * k); a.o.rotation.set(Math.PI / 2, 0, -Math.atan2(a.z1 - a.z0, a.x1 - a.x0) + Math.PI / 2); if (k >= 1) { cq.scene.remove(a.o); cq.arrows.splice(i, 1); } }
   // bars: green for yours, yellow on black for the enemy
   bars.n = 0;
-  for (const u of S.units) if (u.hp < u.max || cq.sel.includes(u.id)) bar(u.x, u.k === 'champion' ? 2.1 : 1.6, u.z, u.k === 'champion' ? 1 : 0.7, u.hp / u.max, u.side === 'a' ? '#4cd964' : '#ffd23a');
+  for (const u of S.units) if (u.hp < u.max || cq.sel.includes(u.id)) { const r = cq.units.get(u.id); bar(r ? r.px : u.x, u.k === 'champion' ? 2.1 : 1.6, r ? r.pz : u.z, u.k === 'champion' ? 1 : 0.7, u.hp / u.max, u.side === 'a' ? '#4cd964' : '#ffd23a'); }
   for (const b of S.blds) if (b.hp < b.max || cq.selB === b.id) bar(b.x, CQ_SIZE[b.k] * 0.9 + 1.4, b.z, CQ_SIZE[b.k] * 0.6, b.hp / b.max, b.side === 'a' ? '#4cd964' : '#ffd23a');
   bars.back.count = bars.fill.count = Math.min(260, bars.n); bars.back.instanceMatrix.needsUpdate = bars.fill.instanceMatrix.needsUpdate = true;
   if (bars.back.instanceColor) bars.back.instanceColor.needsUpdate = true; if (bars.fill.instanceColor) bars.fill.instanceColor.needsUpdate = true;

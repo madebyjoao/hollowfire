@@ -46,6 +46,7 @@ export const sfx = {
   lose: () => [392, 330, 262, 196].forEach((f, i) => tone(f, 0.5, 'triangle', 0.2, 0, i * 0.18)),
   summon: () => [330, 440, 554, 659, 880].forEach((f, i) => tone(f, 0.35, 'sine', 0.14, 0, i * 0.08)),
   ssr: () => [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, 0.5, 'triangle', 0.16, 0, i * 0.07)),
+  horn: () => { tone(147, 1.1, 'sawtooth', 0.13, 1.03); tone(220, 0.8, 'sawtooth', 0.07, 1.02, 0.3); tone(110, 1.3, 'sine', 0.15, 1, 0.1); },
   warn: () => th('wa', 1500) && [880, 660].forEach((f, i) => tone(f, 0.15, 'square', 0.08, 0, i * 0.18)),
 };
 // ambient: a low drone that swells at night

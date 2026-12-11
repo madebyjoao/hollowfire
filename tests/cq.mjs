@@ -23,6 +23,7 @@ const v = await p.evaluate(() => { const u = window.__hf.CQ.S.units.find(u => u.
 await p.evaluate(() => window.__hf.app.cqPause(true));
 const v2 = await p.evaluate((id) => { const u = window.__hf.CQ.S.units.find(u => u.id === id); return [u.x, u.z]; }, v[2]);
 await tapAt(v2[0], v2[1]);
+console.log('guide:', await p.evaluate(() => document.querySelector('#hf-cqguide').innerText.replace(/\n/g, ' / ')));
 console.log('panel after villager tap:', await p.evaluate(() => document.querySelector('#hf-cqp').innerText.slice(0, 60).replace(/\n/g, ' | ')));
 await p.screenshot({ path: `${OUT}/cq_vill_${SIZE}.png` });
 await p.tap('[data-cqb="house"]'); await p.waitForTimeout(400);
@@ -37,6 +38,8 @@ await p.tap('#hf-cqhome'); await p.waitForTimeout(400); await p.tap('[data-cqtr=
 await p.screenshot({ path: `${OUT}/cq_tc_${SIZE}.png` });
 await p.evaluate(() => { window.__hf.CQ.speed = 3; }); await p.waitForTimeout(12000);
 console.log('t', await p.evaluate(() => Math.round(window.__hf.CQ.S.t)), 'units', await p.evaluate(() => window.__hf.CQ.S.units.filter(u => u.side === 'a').length), 'res', await p.evaluate(() => JSON.stringify(window.__hf.CQ.S.res.a, (k, v) => typeof v === 'number' ? Math.round(v) : v)));
+console.log('guide2:', await p.evaluate(() => document.querySelector('#hf-cqguide').innerText.replace(/\n/g, ' / ')));
+await p.evaluate(() => { const S = window.__hf.CQ.S; const v = S.units.find(u => u.side === 'a' && u.k === 'villager'); v.hp = v.max - 5; S.ev.push({ t: 'hit', tk: 'u', id: v.id, side: 'a', n: 5 }); }); await p.waitForTimeout(600); await p.screenshot({ path: `${OUT}/cq_alert_${SIZE}.png` });
 await p.tap('#hf-cqarmy'); await p.waitForTimeout(500); await p.screenshot({ path: `${OUT}/cq_army_${SIZE}.png` });
 // pan + zoom
 await p.evaluate(() => window.__hf.R.zoomBy(1.6)); await p.waitForTimeout(400); await p.screenshot({ path: `${OUT}/cq_zoomout_${SIZE}.png` });

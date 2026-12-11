@@ -54,7 +54,7 @@ const app = {
   // ---- Conquest (v0.15)
   cqS: () => CQ.S,
   cqSave() { try { const s = localStorage.getItem(CQ_KEY); return s ? JSON.parse(s).meta : null; } catch (e) { return null; } },
-  cqRender: { select: (u, b) => R.cqSelect(u, b), ghost: (g) => R.cqGhost(g), center: () => R.cqCenter(), focus: (x, z) => R.cqFocus(x, z), mark: (x, z, a) => R.cqMark(x, z, a) },
+  cqRender: { view: () => R.cqView(), select: (u, b) => R.cqSelect(u, b), ghost: (g) => R.cqGhost(g), center: () => R.cqCenter(), focus: (x, z) => R.cqFocus(x, z), mark: (x, z, a) => R.cqMark(x, z, a) },
   cqSpeed() { CQ.speed = CQ.speed === 1 ? 2 : CQ.speed === 2 ? 3 : 1; return CQ.speed; },
   cqPause(p) { CQ.paused = p; },
   startConquest(diff, champ) {
@@ -62,6 +62,8 @@ const app = {
     const ai = pool[Math.floor(Math.random() * pool.length)], aiK = { easy: 1.3, normal: 1.8, hard: 2.4 }[diff];
     const ca = M.cqChampion(meta, champ), cb = { id: ai, k: aiK, ranged: !['tank', 'melee'].includes(HEROES[ai].role) };
     const S = Cq.newMatch({ diff, seed: (Math.random() * 1e9) | 0, champ: { a: ca, b: cb } });
+    // first match: the guide runs and the enemy's first attack comes 2 minutes later
+    if (!M.cqState(meta).tut) { S.tut = true; S.ai.b.nextWave = Cq.CQ.DIFF[diff].first + 120; }
     try { localStorage.removeItem(CQ_KEY); } catch (e) { /* blocked */ }
     openCq(S, { diff, champ });
   },
@@ -310,13 +312,23 @@ function cqFrame(dt) {
 }
 const cqSaid = {};
 function cqHandle(e) {
-  const S = CQ.S;
-  if (e.t === 'built' && e.side === 'a') { const b = Cq.bldById(S, e.id); if (b) UI.cqMsg(`${Cq.CQ.B[b.k].name} finished`); sfx.coin ? sfx.coin() : 0; }
-  else if (e.t === 'spawn' && e.side === 'a') sfx.tap();
-  else if (e.t === 'wave') { UI.cqMsg('The enemy is attacking!'); sfx.horn ? sfx.horn() : sfx.deny(); }
-  else if (e.t === 'fall' && e.side === 'a') UI.cqMsg(`Your ${Cq.CQ.B[e.k].name} was destroyed`);
-  else if (e.t === 'fall' && e.side === 'b') UI.cqMsg(`Enemy ${Cq.CQ.B[e.k].name} destroyed`);
-  else if (e.t === 'hit' && e.side === 'a' && (e.tk === 'b' || Cq.unitById(S, e.id)?.k === 'villager') && S.t - (cqSaid.hurt || -99) > 20) { cqSaid.hurt = S.t; UI.cqMsg('Your town is under attack!'); }
+  const S = CQ.S, c = R.cams.conquest, near = (x, z) => x !== undefined && Math.hypot(x - c.x, z - (c.z - 2)) < 16 + 10 * c.zoom;
+  const B = Cq.CQ.B, U = Cq.CQ.U;
+  switch (e.t) {
+    case 'built': { const b = Cq.bldById(S, e.id); if (b && b.side === 'a') { UI.cqMsg(`${B[b.k].name} finished`); sfx.build(); } break; }
+    case 'spawn': if (e.side === 'a') { sfx.skill(); if (e.k !== 'villager') UI.cqMsg(`${U[e.k].name} ready`); } break;
+    case 'drop': if (e.side === 'a') { const u = Cq.unitById(S, e.id); if (u && near(u.x, u.z)) sfx.wood(); } break;
+    case 'wave': { sfx.horn(); const army = S.units.filter(u => u.side === e.side && Cq.CQ.U[u.k].mil); const x = army.reduce((s, u) => s + u.x, 0) / Math.max(1, army.length), z = army.reduce((s, u) => s + u.z, 0) / Math.max(1, army.length);
+      if (e.side === 'b') UI.cqAlert(x, z, 'The enemy army is marching on you!'); break; }
+    case 'shot': if (near(e.x, e.z)) sfx.arrow(); break;
+    case 'swing': { const u = Cq.unitById(S, e.id); if (u && near(u.x, u.z)) sfx.hit(); break; }
+    case 'die': if (near(e.x, e.z)) sfx.die(); break;
+    case 'fall': sfx.ruin(); UI.cqMsg(e.side === 'a' ? `Your ${B[e.k].name} was destroyed` : `Enemy ${B[e.k].name} destroyed`); if (e.side === 'a') UI.cqAlert(e.x, e.z); break;
+    case 'hit': if (e.side === 'a' && S.t - (cqSaid.hurt || -99) > 15) { const o = e.tk === 'b' ? Cq.bldById(S, e.id) : Cq.unitById(S, e.id); if (!o) break;
+      // soldiers fighting in the field don't count, only the town: buildings, villagers, or anything near your Town Center
+      const tc = S.blds.find(b => b.side === 'a' && b.k === 'tc'), home = tc && Math.hypot(o.x - tc.x, o.z - tc.z) < 16;
+      if (e.tk === 'b' || o.k === 'villager' || home) { cqSaid.hurt = S.t; sfx.warn(); UI.cqAlert(o.x, o.z, e.tk === 'b' ? `Your ${B[o.k].name} is under attack!` : o.k === 'villager' ? 'Your villagers are under attack!' : 'Your town is under attack!'); } } break;
+  }
 }
 
 // ---------------------------------------------------------------- loop
